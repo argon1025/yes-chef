@@ -212,12 +212,12 @@ yes-chef supports **Claude** and **Codex**. Install only the CLI you plan to use
 
 ## Quick Start
 
-yes-chef 0.0.1 is a beta release. Run it from source while installers are in development.
+yes-chef 0.0.1 is a beta release. Download the macOS installer from [Releases](https://github.com/argon1025/yes-chef/releases/latest). The app is not code signed, so macOS may show a warning when you open it. If you prefer not to use the installer, build and run yes-chef from source as shown below.
 
 > [!WARNING]
 > By default, workflow agent nodes skip approval for commands and file changes. Codex also runs without a sandbox. Run only trusted workflows. Check **Run settings → Permissions and session** before the first run.
 
-You need Node.js 24 or later and pnpm 10.16 or later. To use an agent, put its [authenticated CLI](#authentication-and-usage) on your `PATH`. You can check agent status in **Settings**.
+To run from source, you need Node.js 24 or later and pnpm 10.16 or later. To use an agent, put its [authenticated CLI](#authentication-and-usage) on your `PATH`. You can check agent status in **Settings**.
 
 Choose an agent and model for each agent node. The app keeps your selection across installation and login changes. Nodes can share a session only when both selections match. Codex requires a CLI with App Server and dynamic tool support.
 
