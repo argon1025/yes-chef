@@ -212,7 +212,13 @@ yes-chef supports **Claude** and **Codex**. Install only the CLI you plan to use
 
 ## Quick Start
 
-yes-chef 0.0.1 is a beta release. Download the macOS installer from [Releases](https://github.com/argon1025/yes-chef/releases/latest). The app is not code signed, so macOS may show a warning when you open it. If you prefer not to use the installer, build and run yes-chef from source as shown below.
+yes-chef 0.0.1 is a beta release. Download the macOS installer from [Releases](https://github.com/argon1025/yes-chef/releases/latest). If you prefer not to use the installer, build and run yes-chef from source as shown below.
+
+The app is not signed with an Apple developer certificate or notarized, so macOS blocks the first launch and says Apple could not verify that it is free of malware. To open it:
+
+1. Move **Yes Chef** to Applications and open it. When the warning appears, select **Done**, not **Move to Trash**.
+2. Open **System Settings → Privacy & Security** and scroll down to **Security**.
+3. Select **Open Anyway** next to the message about Yes Chef, then confirm with your password or Touch ID.
 
 > [!WARNING]
 > By default, workflow agent nodes skip approval for commands and file changes. Codex also runs without a sandbox. Run only trusted workflows. Check **Run settings → Permissions and session** before the first run.
