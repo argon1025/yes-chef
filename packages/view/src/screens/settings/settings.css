@@ -1,0 +1,35 @@
+@reference '../../index.css';
+
+.st-preview {
+  @apply relative isolate flex h-23 overflow-hidden rounded-w-md border border-w-line-2 bg-w-page py-[7px] pr-[7px] pl-0;
+  @apply text-[0px] peer-checked:outline-2 peer-checked:outline-offset-2 peer-checked:outline-w-blue;
+  box-shadow: var(--w-shadow-sm);
+  transition:
+    transform var(--w-motion),
+    box-shadow var(--w-motion);
+}
+
+.st-preview::before {
+  @apply absolute inset-0 -z-1;
+  background: var(--w-wallpaper);
+  content: '';
+}
+
+.st-choice:hover .st-preview {
+  transform: translateY(-2px);
+}
+
+.st-choice input:checked ~ .st-option .st-check {
+  @apply border-transparent bg-w-blue text-w-on-accent;
+  animation: w-pop var(--w-motion);
+}
+
+.st-section {
+  @apply grid grid-cols-[minmax(155px,29%)_minmax(0,1fr)] items-start gap-x-6 border-b border-w-line py-[23px] last:border-0;
+  @apply @max-[540px]:grid-cols-1 @max-[540px]:gap-y-3 @max-[540px]:py-4.5 [&_.w-hint]:wrap-anywhere [&_.w-hint]:break-keep;
+}
+
+.st-option {
+  @apply mt-2.5 flex items-center gap-[7px] px-0.5 py-0 font-medium text-w-fg-2;
+  @apply peer-checked:text-w-fg peer-focus-visible:rounded-[5px] peer-focus-visible:outline-2 peer-focus-visible:outline-offset-[3px] peer-focus-visible:outline-w-blue;
+}

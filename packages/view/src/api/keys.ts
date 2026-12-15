@@ -1,0 +1,38 @@
+import type { Language } from '@yes-chef/core/api';
+import type { TaskFilter } from './client';
+
+export const queryKeys = {
+  health: ['health'] as const,
+  config: ['config'] as const,
+  agents: ['agents'] as const,
+  plugins: ['plugins'] as const,
+  pluginList: (language?: Language) => ['plugins', language ?? null] as const,
+  markets: ['plugin-markets'] as const,
+  catalog: (market: string) => ['market-catalog', market] as const,
+  pluginFolder: ['plugin-folder'] as const,
+  profiles: ['profiles'] as const,
+  workflows: {
+    all: ['workflows'] as const,
+    list: ['workflows', 'list'] as const,
+    detail: (id: string) => ['workflows', 'detail', id] as const,
+    triggers: (id: string) => ['workflows', 'triggers', id] as const,
+  },
+  tasks: {
+    all: ['tasks'] as const,
+    lists: ['tasks', 'list'] as const,
+    list: (filter: TaskFilter = {}) => ['tasks', 'list', filter] as const,
+    details: ['tasks', 'detail'] as const,
+    detail: (id: string) => ['tasks', 'detail', id] as const,
+    events: (id: string) => ['tasks', 'events', id] as const,
+  },
+  chats: {
+    all: ['chats'] as const,
+    list: ['chats', 'list'] as const,
+    detail: (id: string) => ['chats', 'detail', id] as const,
+    events: (id: string) => ['chats', 'events', id] as const,
+  },
+  list: (workflow: string, trigger: string) => ['workflows', 'triggers', workflow, trigger] as const,
+  update: ['update'] as const,
+  cliLink: ['cli-link'] as const,
+  a2uiCatalog: ['a2ui-catalog'] as const,
+};

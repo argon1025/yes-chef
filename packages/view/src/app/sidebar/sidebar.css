@@ -1,0 +1,30 @@
+@reference '../../index.css';
+
+.w-side {
+  @apply flex min-h-0 shrink-0 flex-col bg-(--w-sidebar) px-0 pt-2 pb-2.5;
+  --color-w-fg-3: var(--w-sidebar-muted);
+  width: clamp(218px, 19vw, 254px);
+}
+
+.w-connection {
+  @apply flex items-center gap-2 text-[12px] text-w-fg-2;
+}
+
+.w-connection .w-dot {
+  @apply size-[7px];
+  box-shadow: 0 0 0 3px --alpha(var(--tone) / 14%);
+}
+
+.w-theme-option {
+  @apply grid h-[23px] w-7 place-items-center rounded-w-sm text-w-fg-2 hover:text-w-fg;
+  @apply aria-pressed:bg-(--w-switcher-active) aria-pressed:text-w-fg aria-pressed:shadow-(--w-shadow-sm);
+  transition:
+    background var(--w-motion),
+    color var(--w-motion);
+}
+.w-theme-option[aria-pressed='true'] svg {
+  animation: w-pop var(--w-enter);
+}
+.w-side-brand img {
+  transition: transform var(--w-enter);
+}

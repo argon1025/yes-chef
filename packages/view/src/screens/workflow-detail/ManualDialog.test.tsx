@@ -1,0 +1,290 @@
+import type { QueryClient } from '@tanstack/react-query';
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import type { JsonSchema, TriggerDefinition } from '@yes-chef/core/api';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { createQueryClient } from '../../api';
+import { json, stubFetch, type FakeRequest } from '../../test/fetch';
+import { renderWithClient } from '../../test/query';
+import { agentRun, task } from '../../test/records';
+import { ManualDialog } from './ManualDialog';
+
+let client: QueryClient;
+
+beforeEach(() => {
+  client = createQueryClient();
+});
+
+const CREATE = 'POST /api/workflows/pr-review/tasks';
+const trigger: TriggerDefinition = { id: 'manual', on: 'manual' };
+
+function setup(
+  schema: JsonSchema | undefined,
+  reply: unknown = task({ id: 'new', current: agentRun({ node: 'n1' }) }),
+) {
+  const onClose = vi.fn();
+  const requests = stubFetch({ [CREATE]: reply });
+  renderWithClient(
+    <ManualDialog
+      workflowId="pr-review"
+      trigger={trigger}
+      schema={schema}
+      onClose={onClose}
+    />,
+    client,
+  );
+  const dialog = screen.getByRole('dialog', { name: '직접 입력' });
+  const submit = within(dialog).getByRole('button', { name: '작업 만들기' });
+  return { dialog, submit, onClose, requests };
+}
+
+const created = (requests: FakeRequest[]) =>
+  requests.filter((request) => request.method === 'POST');
+
+describe('ManualDialog', () => {
+  it('returns multi-line text task and closes window when no input schema', async () => {
+    const { dialog, submit, onClose, requests } = setup(undefined);
+    const input = within(dialog).getByRole('textbox', { name: '입력' });
+    expect(input).toHaveFocus();
+    expect(input).toHaveAccessibleDescription(
+      '입력한 텍스트를 그대로 사용합니다.',
+    );
+
+    await userEvent.type(input, 'PR 123{Enter}description');
+    await userEvent.click(submit);
+
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(created(requests)[0]?.body).toEqual({
+      trigger: 'manual',
+      input: 'PR 123\ndescription',
+    });
+  });
+
+  it('keeps prompt to fill field when empty string provided', async () => {
+    const { dialog, submit, onClose, requests } = setup(undefined);
+
+    await userEvent.click(submit);
+
+    expect(
+      within(dialog).getByRole('textbox', { name: '입력' }),
+    ).toHaveAccessibleDescription(
+      expect.stringContaining('필수 입력 항목입니다.'),
+    );
+    expect(created(requests)).toEqual([]);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('creates input fields with name description and required status per schema property and submits values in correct format', async () => {
+    const { dialog, submit, onClose, requests } = setup({
+      type: 'object',
+      properties: {
+        pr: {
+          type: 'string',
+          title: 'PR 주소',
+          description: 'https://로 시작',
+        },
+        count: { type: 'integer', title: '횟수', default: 1 },
+        draft: { type: 'boolean', title: '초안' },
+        mode: { enum: ['fast', 'slow'], title: '방식' },
+        note: { type: 'string' },
+      },
+      required: ['pr', 'mode'],
+    });
+    const pr = within(dialog).getByRole('textbox', { name: 'PR 주소 (필수)' });
+    expect(pr).toHaveAccessibleDescription('https://로 시작');
+    expect(pr).toBeRequired();
+    const count = within(dialog).getByRole('textbox', { name: '횟수' });
+    expect(count).toHaveValue('1');
+    const mode = within(dialog).getByRole('combobox', { name: '방식 (필수)' });
+    expect(
+      within(mode)
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+    ).toEqual(['선택하세요', 'fast', 'slow']);
+
+    await userEvent.type(pr, 'https://x/1');
+    await userEvent.clear(count);
+    await userEvent.type(count, '3');
+    await userEvent.click(within(dialog).getByRole('switch', { name: '초안' }));
+    await userEvent.selectOptions(mode, 'slow');
+    await userEvent.click(submit);
+
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(created(requests)[0]?.body).toEqual({
+      trigger: 'manual',
+      input: { pr: 'https://x/1', count: 3, draft: true, mode: 'slow' },
+    });
+  });
+
+  it('shows problem below field when required field is empty or non-numeric in number field and does not submit', async () => {
+    const { dialog, submit, requests } = setup({
+      type: 'object',
+      properties: {
+        pr: { type: 'string' },
+        count: { type: 'number' },
+      },
+      required: ['pr'],
+    });
+
+    await userEvent.type(
+      within(dialog).getByRole('textbox', { name: 'count' }),
+      'ten',
+    );
+    await userEvent.click(submit);
+
+    expect(
+      within(dialog).getByRole('textbox', { name: 'pr (필수)' }),
+    ).toHaveAccessibleDescription('필수 입력 항목입니다.');
+    expect(
+      within(dialog).getByRole('textbox', { name: 'count' }),
+    ).toHaveAccessibleDescription('숫자를 입력하세요.');
+    expect(created(requests)).toEqual([]);
+  });
+
+  it('groups nested object by name and inputs separate values for same-named sub-properties', async () => {
+    const shape = {
+      type: 'object',
+      properties: { b: { type: 'integer' } },
+      required: ['b'],
+    };
+    const { dialog, submit, requests, onClose } = setup({
+      type: 'object',
+      properties: { a: shape, extra: { ...shape, title: '추가 옵션' } },
+      required: ['a'],
+    });
+    const a = within(dialog).getByRole('group', { name: 'a' });
+    const b = within(a).getByRole('textbox', { name: 'b (필수)' });
+    await userEvent.click(submit);
+    expect(b).toHaveAccessibleDescription('필수 입력 항목입니다.');
+    expect(created(requests)).toEqual([]);
+    await userEvent.type(b, '17');
+    const optional = within(dialog).getByRole('switch', {
+      name: '추가 옵션 포함',
+    });
+    expect(optional).not.toBeChecked();
+    await userEvent.click(optional);
+    const extra = within(dialog).getByRole('group', { name: '추가 옵션' });
+    await userEvent.type(
+      within(extra).getByRole('textbox', { name: 'b (필수)' }),
+      '0',
+    );
+    await userEvent.click(submit);
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(created(requests)[0]?.body).toEqual({
+      trigger: 'manual',
+      input: { a: { b: 17 }, extra: { b: 0 } },
+    });
+  });
+  it('adds input items to array property and passes as actual data type', async () => {
+    const { dialog, submit, onClose, requests } = setup({
+      type: 'object',
+      properties: {
+        tags: { type: 'array', items: { type: 'string' } },
+        counts: { type: 'array', items: { type: 'integer' } },
+        flags: { type: 'array', items: { type: 'boolean' } },
+      },
+    });
+    const add = async (name: string) =>
+      userEvent.click(
+        within(dialog).getByRole('button', { name: name + ' 항목 추가' }),
+      );
+    await add('tags');
+    await userEvent.keyboard('검토');
+    await add('counts');
+    await userEvent.keyboard('12');
+    await add('flags');
+    await userEvent.selectOptions(
+      within(dialog).getByRole('combobox', { name: 'flags 항목 1' }),
+      'true',
+    );
+    await userEvent.click(submit);
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(created(requests)[0]?.body).toEqual({
+      trigger: 'manual',
+      input: { tags: ['검토'], counts: [12], flags: [true] },
+    });
+  });
+
+  it('passes top-level array without wrapping by property name', async () => {
+    const { dialog, submit, onClose, requests } = setup({
+      type: 'array',
+      items: { type: 'string' },
+      default: ['First'],
+    });
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: '입력 (필수) 항목 추가' }),
+    );
+    await userEvent.keyboard('Second');
+    await userEvent.click(submit);
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(created(requests)[0]?.body).toEqual({
+      trigger: 'manual',
+      input: ['First', 'Second'],
+    });
+  });
+
+  it('returns JSON format otherwise shows rationale and expands input schema', async () => {
+    const schema = { type: 'array', items: { type: ['string', 'number'] } };
+    const { dialog, submit, onClose, requests } = setup(schema);
+    const input = within(dialog).getByRole('textbox', { name: '입력 (JSON)' });
+
+    await userEvent.click(within(dialog).getByText('입력 스키마 보기'));
+    expect(dialog).toHaveTextContent('"items"');
+
+    await userEvent.click(input);
+    await userEvent.paste('["a",');
+    await userEvent.click(submit);
+
+    expect(input).toHaveAccessibleDescription(
+      expect.stringContaining('JSON 형식이 올바르지 않습니다.'),
+    );
+    expect(created(requests)).toEqual([]);
+
+    await userEvent.clear(input);
+    await userEvent.paste('["a", "b"]');
+    await userEvent.click(submit);
+
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(created(requests)[0]?.body).toEqual({
+      trigger: 'manual',
+      input: ['a', 'b'],
+    });
+  });
+
+  it('keeps rationale visible in the window when workflow engine receives no input', async () => {
+    const { dialog, submit, onClose } = setup(
+      undefined,
+      json(
+        {
+          error: {
+            code: 'INVALID',
+            message:
+              'The input does not match the workflow input schema: pr is missing',
+          },
+        },
+        422,
+      ),
+    );
+
+    await userEvent.type(
+      within(dialog).getByRole('textbox', { name: '입력' }),
+      'PR 123',
+    );
+    await userEvent.click(submit);
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'The input does not match the workflow input schema: pr is missing',
+    );
+    expect(onClose).not.toHaveBeenCalled();
+    expect(submit).toBeEnabled();
+  });
+
+  it('closes on cancel without creating a task', async () => {
+    const { dialog, onClose, requests } = setup(undefined);
+
+    await userEvent.click(within(dialog).getByRole('button', { name: '취소' }));
+
+    expect(onClose).toHaveBeenCalled();
+    expect(created(requests)).toEqual([]);
+  });
+});

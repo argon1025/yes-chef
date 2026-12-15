@@ -1,0 +1,84 @@
+import type { ConditionErrors } from './types.js';
+import { sameValue, defined, toText, type JsonValue } from '../json.js';
+import { EMPTY_OPS, type ConditionNode, type ConditionOp } from '../workflow/types.js';
+import { resolveRef, type Resolved, type ValueLookup } from './bindings.js';
+
+interface ConditionJudgement {
+  left?: JsonValue;
+  result: boolean;
+}
+
+export function judgeCondition(
+  node: ConditionNode,
+  lookup: ValueLookup,
+  reason: ConditionErrors,
+): Resolved<ConditionJudgement> {
+  const found = resolveRef(node.left, lookup);
+  if (!found.ok && !(found.missing && EMPTY_OPS.includes(node.op))) {
+    return { ok: false, error: found.error };
+  }
+  const left = found.ok ? found.value : undefined;
+  const result = evaluateCondition(left, node.op, node.right, reason);
+  return result.ok ? { ok: true, value: defined({ left, result: result.value }) } : result;
+}
+
+export function evaluateCondition(
+  left: JsonValue | undefined,
+  op: ConditionOp,
+  right: JsonValue | undefined,
+  reason: ConditionErrors,
+): Resolved<boolean> {
+  if (op === 'empty' || op === 'not-empty') {
+    return { ok: true, value: isEmpty(left) === (op === 'empty') };
+  }
+  if (left === undefined) return { ok: false, error: reason.conditionMissing('left') };
+  if (right === undefined) return { ok: false, error: reason.conditionMissing('right') };
+  const ok = (value: boolean) => ({ ok: true as const, value });
+  switch (op) {
+    case 'eq':
+    case 'ne':
+      return ok(equals(left, right) === (op === 'eq'));
+    case 'contains':
+    case 'not-contains': {
+      if (typeof left !== 'string' && !Array.isArray(left))
+        return { ok: false, error: reason.conditionContains(op, shown(left)) };
+      const found = typeof left === 'string' ? left.includes(toText(right)) : left.some((item) => equals(item, right));
+      return ok(found === (op === 'contains'));
+    }
+    case 'starts-with':
+      return ok(toText(left).startsWith(toText(right)));
+    case 'ends-with':
+      return ok(toText(left).endsWith(toText(right)));
+  }
+  const a = toNumber(left);
+  const b = toNumber(right);
+  if (a === undefined) return { ok: false, error: reason.conditionNumber('left', shown(left)) };
+  if (b === undefined) return { ok: false, error: reason.conditionNumber('right', shown(right)) };
+  return ok({ gt: a > b, gte: a >= b, lt: a < b, lte: a <= b }[op]);
+}
+
+function isEmpty(value: JsonValue | undefined): boolean {
+  if (value === undefined || value === null || value === '') return true;
+  if (Array.isArray(value)) return value.length === 0;
+  return typeof value === 'object' && Object.keys(value).length === 0;
+}
+
+const NUMBER_TEXT = /^[+-]?(\d+(\.\d*)?|\.\d+)(e[+-]?\d+)?$/i;
+
+function toNumber(value: JsonValue): number | undefined {
+  if (typeof value === 'number') return value;
+  if (typeof value !== 'string') return undefined;
+  const text = value.trim();
+  return NUMBER_TEXT.test(text) ? Number(text) : undefined;
+}
+
+function equals(a: JsonValue, b: JsonValue): boolean {
+  if (typeof a === 'number' && typeof b === 'string') return a === toNumber(b);
+  if (typeof a === 'string' && typeof b === 'number') return toNumber(a) === b;
+  return sameValue(a, b);
+}
+
+function shown(value: JsonValue): string {
+  const text = JSON.stringify(value);
+  return text.length > 80 ? `${text.slice(0, 80)}…` : text;
+}

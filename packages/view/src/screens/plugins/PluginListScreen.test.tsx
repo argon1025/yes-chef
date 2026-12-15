@@ -1,0 +1,456 @@
+import { Preferences } from '../../app/Preferences';
+import type { QueryClient } from '@tanstack/react-query';
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { createQueryClient } from '../../api';
+import { apiError, stubFetch, type FakeRequest } from '../../test/fetch';
+import { renderWithClient } from '../../test/query';
+import {
+  brokenPlugin,
+  config,
+  corePlugin,
+  pluginList,
+  profileInfo,
+  telegramPlugin,
+} from '../../test/records';
+import { PluginListScreen } from './PluginListScreen';
+
+let client: QueryClient;
+
+beforeEach(() => {
+  client = createQueryClient();
+});
+
+function setup(handlers: Record<string, unknown> = {}) {
+  const requests = stubFetch({
+    'GET /api/plugin-markets': [],
+    'GET /api/plugins': pluginList(),
+    'GET /api/profiles': [],
+    ...handlers,
+  });
+  renderWithClient(<PluginListScreen />, client);
+  return requests;
+}
+
+const list = async () =>
+  screen.findByRole('list', { name: '플러그인' }) as Promise<HTMLElement>;
+
+/** Card linking to details. The entire card is a link */
+const card = async (name: RegExp) =>
+  within(await list()).getByRole('link', { name });
+
+const posts = (requests: FakeRequest[]) =>
+  requests.filter((request) => request.method === 'POST');
+
+describe('PluginListScreen: displays list', () => {
+  it('subscribes to each plugin and profile once, regardless of card count', async () => {
+    setup({
+      'GET /api/plugins': Array.from({ length: 20 }, (_, i) =>
+        telegramPlugin({ id: 'bot-' + i }),
+      ),
+    });
+    expect(within(await list()).getAllByRole('link')).toHaveLength(20);
+    for (const name of ['plugins', 'profiles']) {
+      expect(
+        client
+          .getQueryCache()
+          .find({ queryKey: [name], exact: false })
+          ?.getObserversCount(),
+        name,
+      ).toBe(1);
+    }
+  });
+
+  it('title is plugin', () => {
+    setup();
+
+    expect(
+      screen.getByRole('heading', { level: 1, name: '플러그인' }),
+    ).toBeInTheDocument();
+  });
+
+  it('shows loading indicator while loading', () => {
+    setup({ 'GET /api/plugins': () => new Promise(() => {}) });
+
+    expect(
+      screen.getByRole('status', { name: '불러오는 중' }),
+    ).toBeInTheDocument();
+  });
+
+  it('displays reason when unable to load and allows retry', async () => {
+    let fail = true;
+    setup({
+      'GET /api/plugins': () =>
+        fail ? apiError('INTERNAL', 'Could not read directory', 500) : [],
+    });
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('플러그인 목록을 불러오지 못했습니다');
+    expect(alert).toHaveTextContent('Could not read directory');
+
+    fail = false;
+    await userEvent.click(
+      within(alert).getByRole('button', { name: '다시 시도' }),
+    );
+
+    expect(await screen.findByText('플러그인이 없습니다')).toBeInTheDocument();
+  });
+
+  it('shows one detailed card per plugin in the order provided by workflow engine', async () => {
+    setup();
+
+    const items = within(await list()).getAllByRole('listitem');
+    const links = within(await list()).getAllByRole('link');
+
+    expect(items).toHaveLength(3);
+    expect(links.map((link) => link.getAttribute('href'))).toEqual([
+      '#/plugins/chef-core',
+      '#/plugins/jira',
+      '#/plugins/telegram',
+    ]);
+  });
+
+  it('moves plugin folder path to settings screen and does not ask in this screen', async () => {
+    const requests = setup();
+    await list();
+
+    expect(
+      screen.queryByRole('heading', { name: '플러그인 폴더' }),
+    ).not.toBeInTheDocument();
+    expect(requests.map((request) => request.url)).not.toContain(
+      '/api/plugins/folder',
+    );
+  });
+
+  it('card displays icon, current language name, version, and truncated description', async () => {
+    setup();
+
+    const telegram = await card(/^Telegram/);
+
+    expect(telegram).toHaveAttribute('href', '#/plugins/telegram');
+    const icon = telegram.querySelector('img');
+    expect(icon).toHaveAttribute('src', '/api/plugins/telegram/icon');
+    expect(icon).toHaveAttribute('width', '40');
+    expect(within(telegram).getByText('Telegram')).toBeInTheDocument();
+    expect(within(telegram).getByText('1.0.0')).toHaveClass('w-mono');
+    expect(
+      within(telegram).getByText('텔레그램 봇으로 메시지를 보내고 받습니다'),
+    ).toHaveClass('line-clamp-2');
+    expect(
+      within(telegram).queryByText('내장 플러그인'),
+    ).not.toBeInTheDocument();
+    expect(
+      within(telegram).queryByText('불러오기 실패'),
+    ).not.toBeInTheDocument();
+    // Number of node, data source, and plugin profiles is viewed in details
+    expect(telegram).not.toHaveTextContent(/노드|플러그인 설정 프로필/);
+  });
+
+  it('base plugin shows built-in indicator and uses server-provided name and description', async () => {
+    setup();
+
+    const core = await card(/^셰프의 도구/);
+
+    expect(within(core).getByText('내장 플러그인')).toBeInTheDocument();
+    expect(within(core).getByText('0.1.0')).toBeInTheDocument();
+    expect(
+      within(core).getByText('yes-chef에서 제공하는 기본 도구 모음'),
+    ).toBeInTheDocument();
+  });
+
+  it('shows the load error and still links to the plugin details', async () => {
+    setup({
+      'GET /api/plugins': [brokenPlugin({ description: 'Create Jira issues' })],
+    });
+
+    const jira = await card(/^Jira/);
+
+    expect(within(jira).getByText('불러오기 실패')).toBeInTheDocument();
+    expect(
+      within(jira).getByText('Could not read index.js: Unexpected token'),
+    ).toBeInTheDocument();
+    expect(within(jira).queryByText('Create Jira issues')).toBe(null);
+    expect(within(jira).getByText('0.3.0')).toBeInTheDocument();
+    // Plugins without icons use the default icon (puzzle piece)
+    expect(jira.querySelector('img')).toBe(null);
+    expect(jira.querySelector('svg')).not.toBe(null);
+    expect(jira).toHaveAttribute('href', '#/plugins/jira');
+  });
+
+  it('if version or description is missing, leaves the slot empty', async () => {
+    setup({
+      'GET /api/plugins': [
+        telegramPlugin({ version: undefined, description: undefined }),
+      ],
+    });
+
+    const telegram = await card(/^Telegram/);
+
+    expect(telegram).toHaveAccessibleName('Telegram');
+    expect(telegram.querySelector('.w-mono')).toBeNull();
+    expect(telegram.querySelector('.line-clamp-2')).toBeNull();
+    for (const id of telegram.getAttribute('aria-describedby')?.split(' ') ??
+      []) {
+      expect(document.getElementById(id)).toBeInTheDocument();
+    }
+    expect(await within(telegram).findByText('설정 필요')).toBeInTheDocument();
+  });
+
+  it('if name is empty, uses plugin ID', async () => {
+    setup({ 'GET /api/plugins': [telegramPlugin({ name: '' })] });
+
+    expect(await card(/^telegram/)).toHaveAttribute(
+      'href',
+      '#/plugins/telegram',
+    );
+  });
+
+  it('in English view uses English text and server-provided English name', async () => {
+    // Server sends text translated to the set language (`%key%` → package.nls.json)
+    stubFetch({
+      'GET /api/config': config({ language: 'en' }),
+      'GET /api/plugins': [
+        corePlugin({
+          name: "Chef's Tools",
+          description: 'Basic tools provided by yes-chef',
+        }),
+        brokenPlugin(),
+      ],
+    });
+    renderWithClient(
+      <Preferences>
+        <PluginListScreen />
+      </Preferences>,
+      client,
+    );
+
+    const core = await screen.findByRole('link', { name: /^Chef's Tools/ });
+    expect(within(core).getByText('Built-in plugin')).toBeInTheDocument();
+    expect(
+      within(core).getByText('Basic tools provided by yes-chef'),
+    ).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('link', { name: /^Jira/ })).getByText(
+        'Failed to load',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Reload plugins' }),
+    ).toBeInTheDocument();
+  });
+});
+
+describe('PluginListScreen: refresh plugins', () => {
+  it('on tap reloads plugin folder, disables button and shows loading indicator during read', async () => {
+    let finish: (value: unknown) => void = () => {};
+    const requests = setup({
+      'POST /api/plugins/reload': () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    });
+    await list();
+    const reload = screen.getByRole('button', {
+      name: '플러그인 다시 불러오기',
+    });
+
+    await userEvent.click(reload);
+
+    expect(reload).toBeDisabled();
+    expect(
+      screen.getByRole('status', { name: '플러그인을 다시 불러오는 중' }),
+    ).toBeInTheDocument();
+    expect(posts(requests)).toEqual([
+      { method: 'POST', url: '/api/plugins/reload', body: undefined },
+    ]);
+
+    finish([corePlugin(), telegramPlugin({ version: '1.1.0' })]);
+
+    await waitFor(() => expect(reload).toBeEnabled());
+    expect(
+      screen.queryByRole('status', { name: '플러그인을 다시 불러오는 중' }),
+    ).not.toBeInTheDocument();
+    // Switches to a read list
+    expect(await card(/^Telegram/)).toHaveTextContent('1.1.0');
+    expect(within(await list()).queryByRole('link', { name: /^Jira/ })).toBe(
+      null,
+    );
+  });
+
+  it('keeps task list visible when unable to read and removes it on successful read', async () => {
+    let fail = true;
+    setup({
+      'POST /api/plugins/reload': () =>
+        fail
+          ? apiError('INTERNAL', 'Cannot access plugin directory', 500)
+          : pluginList(),
+    });
+    await list();
+
+    await userEvent.click(
+      screen.getByRole('button', { name: '플러그인 다시 불러오기' }),
+    );
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(
+      '플러그인을 다시 불러오지 못했습니다. Cannot access plugin directory',
+    );
+    // Retains the received list as is
+    expect(within(await list()).getAllByRole('link')).toHaveLength(3);
+
+    fail = false;
+    await userEvent.click(
+      screen.getByRole('button', { name: '플러그인 다시 불러오기' }),
+    );
+
+    await waitFor(() =>
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument(),
+    );
+  });
+});
+
+it('detects load failure, allows usage without settings, and distinguishes when no secrets are registered', async () => {
+  setup({ 'GET /api/profiles': [profileInfo({ secrets: [] })] });
+  expect(await screen.findByText('필수 시크릿 입력 필요')).toBeInTheDocument();
+  expect(screen.getByText('사용 가능')).toBeInTheDocument();
+  expect(screen.getByText('불러오기 실패')).toBeInTheDocument();
+});
+
+describe('plugin marketplace', () => {
+  const market = {
+    id: 'official',
+    name: '공식 플러그인 마켓',
+    url: 'https://example.org/plugins.git',
+  };
+  const privateMarket = { ...market, id: 'office', name: '사내 플러그인 마켓' };
+  const plugin = {
+    id: 'telegram',
+    name: { ko: '텔레그램', en: 'Telegram' },
+    description: { ko: '봇 연결', en: 'Connect a bot' },
+    icon: '',
+    version: '1.1.0',
+    supported: true,
+  };
+  const catalog = {
+    revision: 'abc',
+    plugins: [plugin],
+  };
+  const installed = telegramPlugin({ version: '1.1.0', market: market.id });
+  it('checks only when tab is opened, installs after search and source verification, separates marketplace errors', async () => {
+    const requests = setup({
+      'GET /api/plugin-markets': [market, privateMarket],
+      'GET /api/plugin-markets/official': catalog,
+      'GET /api/plugin-markets/office': () =>
+        apiError('CONFLICT', 'Check access permissions.', 409),
+      'GET /api/plugins': [corePlugin()],
+      'POST /api/plugins/change': () => {
+        return [corePlugin(), installed];
+      },
+    });
+    const tab = await screen.findByRole('tab', { name: market.name });
+    expect(requests.map((r) => r.url)).not.toContain(
+      '/api/plugin-markets/official',
+    );
+    await userEvent.click(
+      await screen.findByRole('tab', { name: privateMarket.name }),
+    );
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'access permissions',
+    );
+    await userEvent.click(tab);
+    const search = await screen.findByRole('searchbox');
+    await userEvent.type(search, 'none');
+    expect(screen.queryByText('텔레그램')).toBeNull();
+    await userEvent.clear(search);
+    await userEvent.type(search, 'telegram');
+    await userEvent.click(screen.getByRole('button', { name: '설치' }));
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toHaveTextContent(market.url);
+    expect(posts(requests)).toEqual([]);
+    await userEvent.click(within(dialog).getByRole('button', { name: '설치' }));
+    expect(await screen.findByText('설치됨')).toBeInTheDocument();
+    expect(
+      requests.filter((r) => r.url === '/api/plugin-markets/official'),
+    ).toHaveLength(1);
+    expect(posts(requests)[0]?.body).toEqual({
+      action: 'install',
+      id: 'telegram',
+      market: 'official',
+      version: '1.1.0',
+      revision: 'abc',
+    });
+    await userEvent.click(screen.getByRole('tab', { name: '설치된 플러그인' }));
+    expect(await card(/Telegram/)).toBeInTheDocument();
+  });
+  it('displays previous version and shows usage context for deletion refusal reasons', async () => {
+    const requests = setup({
+      'GET /api/plugin-markets': [market],
+      'GET /api/plugin-markets/official': catalog,
+      'GET /api/plugins': [
+        telegramPlugin({ market: 'official', version: '1.0.0' }),
+      ],
+      'POST /api/plugins/change': ({ body }: FakeRequest) =>
+        Response.json(
+          {
+            error: {
+              code: 'CONFLICT',
+              message: '사용 중',
+              issues: [
+                {
+                  code:
+                    (body as { action: string }).action === 'update'
+                      ? 'plugin-incompatible'
+                      : 'plugin-in-use',
+                  message: 'Deployment report · telegram/ask',
+                },
+              ],
+            },
+          },
+          { status: 409 },
+        ),
+    });
+    await userEvent.click(
+      await screen.findByRole('tab', { name: market.name }),
+    );
+    await userEvent.click(
+      await screen.findByRole('button', { name: '업데이트' }),
+    );
+    expect(screen.getByRole('dialog')).toHaveTextContent('1.0.0 → 1.1.0');
+    await userEvent.click(
+      within(screen.getByRole('dialog')).getByRole('button', {
+        name: '업데이트',
+      }),
+    );
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Deployment report',
+    );
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      '새 버전이 현재 버전과 호환되지 않아 업데이트할 수 없습니다.',
+    );
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      '개발자에게 문의하세요',
+    );
+    await userEvent.keyboard('{Escape}');
+    await userEvent.click(screen.getByRole('button', { name: '삭제' }));
+    await userEvent.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: '삭제' }),
+    );
+    expect(await screen.findByRole('alert')).toHaveTextContent('telegram/ask');
+    expect(posts(requests).map((r) => r.body)).toEqual([
+      {
+        action: 'update',
+        id: 'telegram',
+        market: 'official',
+        version: '1.1.0',
+        revision: 'abc',
+      },
+      {
+        action: 'remove',
+        id: 'telegram',
+        market: 'official',
+        version: '1.0.0',
+      },
+    ]);
+  });
+});

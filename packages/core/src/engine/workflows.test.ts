@@ -1,0 +1,785 @@
+import { readdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { TaskState } from '../records.js';
+import type {
+  Issue,
+  ValidateWorkflow,
+  WorkflowDefinition,
+} from '../workflow/types.js';
+import { AgentUnavailableError } from '../agents/adapter.js';
+import { FakeAdapter } from '../test-support/fake-adapter.js';
+import { MemoryWorkflowRepo } from '../test-support/fakes.js';
+import {
+  createTestEngine,
+  type TestEngine,
+} from '../test-support/test-engine.js';
+import {
+  agentNode,
+  conditionNode,
+  workflow,
+} from '../test-support/workflows.js';
+import { checkTrigger } from '../triggers/index.js';
+import { validateWorkflow } from '../workflow/validate.js';
+import { randomId } from './ids.js';
+
+let t: TestEngine;
+afterEach(async () => {
+  await t.cleanup();
+});
+
+const issue = (code: string): Issue => ({ code, message: `${code} issue` });
+
+/** If the name is "error", throw an error. If "warning", emit a warning during validation. */
+const validate: ValidateWorkflow = (input) => {
+  const definition = input as WorkflowDefinition;
+  if (definition.name === 'Invalid') {
+    return { definition: null, errors: [issue('bad')], warnings: [] };
+  }
+  return {
+    definition,
+    errors: [],
+    warnings: definition.name === 'Warning' ? [issue('warn')] : [],
+  };
+};
+
+const daily = (name = 'Daily') =>
+  workflow([agentNode('n1')], {
+    name,
+    triggers: [{ id: 'cron', on: 'cron', cron: '0 9 * * *' }],
+  });
+
+describe('validateWorkflow', () => {
+  it('keeps definition intact without agent but halts only when path is actually executed', async () => {
+    t = await createTestEngine({ adapters: [], validate: validateWorkflow });
+    const definition = workflow(
+      [conditionNode('check', 'input', 'run'), agentNode('work')],
+      { edges: [{ from: 'check', when: true, to: 'work' }] },
+    );
+    expect(await t.engine.listAgents()).toEqual([]);
+    const saved = await t.engine.createWorkflow('w', definition);
+    expect(saved.definition).toEqual(definition);
+    expect(saved.warnings).toContainEqual(
+      expect.objectContaining({ code: 'unknown-agent', node: 'work' }),
+    );
+    const skipped = await t.engine.createTask('w', {
+      trigger: 'manual',
+      input: 'skip',
+    });
+    const blocked = await t.engine.createTask('w', {
+      trigger: 'manual',
+      input: 'run',
+    });
+    await t.engine.idle();
+    expect(t.task(skipped.id)).toMatchObject({
+      status: 'finished',
+      reason: 'done',
+    });
+    expect(t.task(blocked.id)).toMatchObject({
+      status: 'stopped',
+      reason: 'error',
+      current: { node: 'work', agent: 'claude', model: 'sonnet' },
+    });
+  });
+
+  it('uses only queried state for warnings and re-fetches or replaces model only during save or run', async () => {
+    const adapter = new FakeAdapter({
+      models: [{ id: 'opus', label: 'Opus' }],
+    });
+    const probe = vi.spyOn(adapter, 'models');
+    t = await createTestEngine({
+      adapters: [adapter],
+      validate: validateWorkflow,
+    });
+    const definition = workflow([agentNode('work')]);
+    expect((await t.engine.validateWorkflow(definition)).warnings).toEqual([]);
+    expect(probe).not.toHaveBeenCalled();
+    await t.engine.listAgents();
+    const saved = await t.engine.createWorkflow('w', definition);
+    expect(saved.warnings).toMatchObject([
+      { code: 'unknown-model', node: 'work' },
+    ]);
+    expect(saved.definition).toEqual(definition);
+    await t.engine.createTask('w', { trigger: 'manual', input: 'run' });
+    await t.engine.idle();
+    expect(adapter.last.options.model).toBe('sonnet');
+    expect(probe).toHaveBeenCalledOnce();
+    adapter.modelList = [{ id: 'sonnet', label: 'Sonnet' }];
+    await t.engine.listAgents();
+    expect((await t.engine.getWorkflow('w')).warnings).toEqual([]);
+    expect(probe).toHaveBeenCalledTimes(2);
+  });
+
+  it('distinguishes between uninstalled, login required, no model, and fetch failure per agent', async () => {
+    t = await createTestEngine({
+      adapters: [
+        new FakeAdapter({
+          id: 'absent',
+          models: new AgentUnavailableError('None', 'not-installed'),
+        }),
+        new FakeAdapter({
+          id: 'login',
+          models: new AgentUnavailableError('Auth', 'login-required'),
+        }),
+        new FakeAdapter({
+          id: 'empty',
+          models: [{ id: 'default', label: 'Default' }],
+        }),
+        new FakeAdapter({ id: 'error', models: new Error('Query failed') }),
+        new FakeAdapter(),
+      ],
+      validate: validateWorkflow,
+    });
+    expect((await t.engine.listAgents()).map((a) => a.status)).toEqual([
+      'not-installed',
+      'login-required',
+      'no-models',
+      'error',
+      'available',
+    ]);
+    const definition = workflow([agentNode('work', { agent: 'absent' })], {
+      triggers: [
+        {
+          id: 't',
+          on: 'manual',
+          from: { agent: { agent: 'login', model: 'opus', prompt: 'List' } },
+        },
+      ],
+    });
+    const saved = await t.engine.createWorkflow('w', definition);
+    expect(saved.warnings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ code: 'agent-unavailable', trigger: 't' }),
+        expect.objectContaining({ code: 'agent-unavailable', node: 'work' }),
+      ]),
+    );
+    expect(saved.definition).toEqual(definition);
+  });
+
+  it('passes through adapter, loaded plugin, plugin config profile, and cron checks for validation', async () => {
+    let context: Parameters<ValidateWorkflow>[1] | undefined;
+    t = await createTestEngine({
+      adapters: [new FakeAdapter(), new FakeAdapter({ id: 'codex' })],
+      validate: (_input, received) => {
+        context = received;
+        return { definition: null, errors: [], warnings: [] };
+      },
+    });
+    await t.engine.createProfile({
+      plugin: 'test',
+      type: 'bot',
+      name: 'Bot',
+      values: { token: 's3cret-token' },
+    });
+    await t.engine.validateWorkflow({ any: 1 });
+    expect(context).toMatchObject({
+      agents: ['claude', 'codex'],
+      profiles: [{ id: 'profile_1', plugin: 'test', type: 'bot' }],
+    });
+    expect(context).not.toHaveProperty('defaultAgent');
+    expect(context!.pluginNodes.map((node) => node.use)).toEqual([
+      'test/echo',
+      'test/send',
+      'test/notify',
+    ]);
+    expect(context!.pluginNodes[1]).toMatchObject({
+      use: 'test/send',
+      profile: 'bot',
+    });
+    expect(context!.pluginSources).toEqual([
+      expect.objectContaining({ use: 'test/issues' }),
+    ]);
+    expect(JSON.stringify(context!.profiles)).not.toContain('s3cret-token');
+    expect(context!.checkCron('bad')).toBe('Invalid cron expression');
+    expect(context!.checkTrigger).toBe(checkTrigger);
+  });
+
+  it('errors for fixed input in periodic triggers when mismatched with input schema', async () => {
+    t = await createTestEngine({ validate: validateWorkflow });
+    const definition = workflow([agentNode('n1')], {
+      input: {
+        type: 'object',
+        properties: { pr: { type: 'string' } },
+        required: ['pr'],
+      },
+      triggers: [
+        {
+          id: 'daily',
+          on: 'cron',
+          cron: '0 9 * * *',
+          input: { value: 'Scheduled check' },
+        },
+      ],
+    });
+
+    const result = await t.engine.validateWorkflow(definition);
+
+    expect(result.errors).toEqual([
+      { code: 'cron-input', message: expect.any(String), trigger: 'daily' },
+    ]);
+    await expect(
+      t.engine.createWorkflow('daily', definition),
+    ).rejects.toMatchObject({
+      code: 'INVALID',
+      issues: [expect.objectContaining({ code: 'cron-input' })],
+    });
+    expect(t.cron.entries).toEqual([]);
+  });
+});
+
+describe('createWorkflow', () => {
+  it('validates on save and notifies after reconfiguring the interval', async () => {
+    t = await createTestEngine({ validate });
+    const detail = await t.engine.createWorkflow('daily', daily('Warning'));
+    expect(detail).toEqual({
+      id: 'daily',
+      definition: daily('Warning'),
+      errors: [],
+      warnings: [issue('warn')],
+    });
+    expect((await t.workflows.get('daily'))!.definition).toEqual(
+      daily('Warning'),
+    );
+    expect(t.cron.entries).toEqual([{ key: 'daily/cron', cron: '0 9 * * *' }]);
+    expect(t.stream).toContainEqual({ type: 'workflows' });
+  });
+
+  it('returns INVALID for wrong ID, CONFLICT if already exists, and INVALID with error details if error occurs', async () => {
+    t = await createTestEngine({ validate, workflows: { daily: daily() } });
+    await expect(
+      t.engine.createWorkflow('../x', daily()),
+    ).rejects.toMatchObject({ code: 'INVALID' });
+    await expect(
+      t.engine.createWorkflow('daily', daily()),
+    ).rejects.toMatchObject({ code: 'CONFLICT' });
+    await expect(
+      t.engine.createWorkflow('new', daily('Invalid')),
+    ).rejects.toMatchObject({ code: 'INVALID', issues: [issue('bad')] });
+    expect(await t.workflows.get('new')).toBeNull();
+  });
+});
+
+describe('generates a workflow ID when none is provided', () => {
+  it('returns a workflow_id starting with workflow_ and consisting of lowercase letters and digits, 8 characters long', async () => {
+    t = await createTestEngine({ validate, ids: randomId });
+
+    const detail = await t.engine.createWorkflow(undefined, daily());
+
+    expect(detail.id).toMatch(/^workflow_[0-9a-z]{8}$/);
+    expect(detail.definition).toEqual(daily());
+    expect((await t.workflows.get(detail.id))!.definition).toEqual(daily());
+    expect(t.cron.entries).toEqual([
+      { key: `${detail.id}/cron`, cron: '0 9 * * *' },
+    ]);
+  });
+
+  it('does not overwrite an existing workflow when the same ID is generated simultaneously', async () => {
+    const ids = ['workflow_same', 'workflow_same', 'workflow_next'];
+    t = await createTestEngine({ validate, ids: () => ids.shift()! });
+    const [a, b] = await Promise.all(
+      ['A', 'B'].map((name) => t.engine.createWorkflow(undefined, daily(name))),
+    );
+    expect(a!.id).not.toBe(b!.id);
+    expect((await t.engine.getWorkflow(a!.id)).definition.name).toBe('A');
+    expect((await t.engine.getWorkflow(b!.id)).definition.name).toBe('B');
+  });
+
+  it('keeps trying a new ID if it conflicts with an existing workflow ID, treats unopened workflow folders as existing', async () => {
+    const drawn = [
+      'workflow_aaaaaaaa',
+      'workflow_bbbbbbbb',
+      'workflow_cccccccc',
+    ];
+    const workflows = new MemoryWorkflowRepo({ workflow_aaaaaaaa: daily() });
+    workflows.breakFile('workflow_bbbbbbbb');
+    t = await createTestEngine({
+      validate,
+      workflows,
+      ids: (kind) => (kind === 'workflow' ? drawn.shift()! : `${kind}-1`),
+    });
+
+    const detail = await t.engine.createWorkflow(undefined, daily('New'));
+
+    expect(detail.id).toBe('workflow_cccccccc');
+    expect(drawn).toEqual([]);
+    expect((await t.workflows.get('workflow_aaaaaaaa'))!.definition).toEqual(
+      daily(),
+    );
+    expect((await t.workflows.get('workflow_cccccccc'))!.definition).toEqual(
+      daily('New'),
+    );
+  });
+
+  it('returns INVALID if definition has errors and does not save anything', async () => {
+    t = await createTestEngine({ validate });
+
+    await expect(
+      t.engine.createWorkflow(undefined, daily('Invalid')),
+    ).rejects.toMatchObject({ code: 'INVALID', issues: [issue('bad')] });
+    expect(await t.workflows.list()).toEqual([]);
+  });
+
+  it('fails if ID generation function keeps producing duplicate IDs without stopping', async () => {
+    t = await createTestEngine({
+      validate,
+      workflows: { workflow_same: daily() },
+      ids: (kind) => (kind === 'workflow' ? 'workflow_same' : `${kind}-1`),
+    });
+
+    await expect(t.engine.createWorkflow(undefined, daily())).rejects.toThrow(
+      /unique workflow ID/,
+    );
+  });
+});
+
+describe('updateWorkflow, deleteWorkflow', () => {
+  it('returns the latest cycle list instead of overwriting during slow retrieval', async () => {
+    t = await createTestEngine({ validate });
+    const started = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const list = t.workflows.list.bind(t.workflows);
+    vi.spyOn(t.workflows, 'list').mockImplementationOnce(async () => {
+      const snapshot = await list();
+      started.resolve();
+      await release.promise;
+      return snapshot;
+    });
+    const first = t.engine.createWorkflow('first', daily());
+    await started.promise;
+    const second = t.engine.createWorkflow('second', daily());
+    // Allows two consecutive operations in the memory store, including the subsequent actions after the second
+    // save.
+    await new Promise((resolve) => setImmediate(resolve));
+    release.resolve();
+    await Promise.all([first, second]);
+    expect(t.cron.entries.map(({ key }) => key)).toEqual([
+      'first/cron',
+      'second/cron',
+    ]);
+  });
+
+  it('keeps the cycle updated after each edit and deletion', async () => {
+    t = await createTestEngine({ validate, workflows: { daily: daily() } });
+    expect(t.cron.entries).toHaveLength(1);
+    await t.engine.updateWorkflow(
+      'daily',
+      workflow([agentNode('n1')], { name: 'Daily' }),
+    );
+    expect(t.cron.entries).toEqual([]);
+    await t.engine.updateWorkflow('daily', daily());
+    expect(t.cron.entries).toHaveLength(1);
+    await t.engine.deleteWorkflow('daily');
+    expect(t.cron.entries).toEqual([]);
+    expect(await t.workflows.get('daily')).toBeNull();
+    expect(t.stream.filter((event) => event.type === 'workflows')).toHaveLength(
+      3,
+    );
+  });
+
+  it('returns NOT_FOUND for a non-existent workflow', async () => {
+    t = await createTestEngine({ validate });
+    await expect(
+      t.engine.updateWorkflow('nope', daily()),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    await expect(t.engine.deleteWorkflow('nope')).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+    });
+  });
+
+  it('keeps from saving when an error occurs during editing', async () => {
+    t = await createTestEngine({ validate, workflows: { daily: daily() } });
+    await expect(
+      t.engine.updateWorkflow('daily', daily('Invalid')),
+    ).rejects.toMatchObject({ code: 'INVALID' });
+    expect((await t.workflows.get('daily'))!.definition!.name).toBe('Daily');
+  });
+});
+
+describe('deletes a workflow along with the task', () => {
+  /**
+   * Creates a task to interrupt and immediately updates the status in the store. Deletion only checks the saved
+   * state.
+   */
+  async function taskIn(state: TaskState, workflowId = 'w'): Promise<string> {
+    const task = await t.engine.createTask(workflowId, {
+      trigger: 'manual',
+      input: 'x',
+    });
+    await t.engine.idle();
+    await t.engine.interrupt(task.id);
+    const record = t.task(task.id);
+    delete record.reason;
+    delete record.message;
+    await t.tasks.save({ ...record, ...state });
+    await t.engine.idle();
+    return task.id;
+  }
+
+  const folder = (workflowId: string) => join(t.paths.workflows, workflowId);
+
+  /**
+   * Remaining items in the workflow folder. The test workflow repository exists in memory, so folders are not
+   * deleted. After deleting workflow and list repositories, only empty folders remain. The core.test.ts file
+   * handles the full deletion of the folder.
+   */
+  const left = (workflowId: string) =>
+    readdir(folder(workflowId)).catch(() => [] as string[]);
+
+  /** A workflow with both direct input and Cron triggers. */
+  const both = () =>
+    workflow([agentNode('n1')], {
+      triggers: [
+        { id: 'manual', on: 'manual' },
+        { id: 'cron', on: 'cron', cron: '0 9 * * *' },
+      ],
+    });
+
+  it.each<[string, TaskState]>([
+    ['Queued', { status: 'queued' }],
+    ['Running', { status: 'running' }],
+    ['Waiting for a response', { status: 'waiting' }],
+    ['Tool approval', { status: 'action-required', reason: 'approval' }],
+  ])(
+    'rejects and does not delete if a task with %s exists',
+    async (_name, state) => {
+      t = await createTestEngine({ workflows: { w: both() } });
+      const finished = await taskIn({ status: 'finished', reason: 'done' });
+      const live = await taskIn(state);
+      const notices = t.stream.length;
+
+      const error = await t.engine.deleteWorkflow('w').then(
+        () => null,
+        (reason: unknown) => reason,
+      );
+      expect(error).toMatchObject({ code: 'CONFLICT' });
+      expect((error as Error).message).toContain(live);
+      expect((error as Error).message).not.toContain(finished);
+      expect(await t.workflows.get('w')).not.toBeNull();
+      expect(t.cron.entries).toHaveLength(1);
+      expect(t.tasks.list().map((task) => task.id)).toEqual([finished, live]);
+      expect(await readdir(join(folder('w'), 'tasks'))).toHaveLength(2);
+      expect(t.stream.slice(notices)).toEqual([]);
+    },
+  );
+
+  it("records and deletes a task if it's a question, completion confirmation, pause, or end without blocking", async () => {
+    t = await createTestEngine({
+      workflows: { w: both(), other: workflow([agentNode('n1')]) },
+    });
+    const ids = [
+      await taskIn({ status: 'action-required', reason: 'question' }),
+      await taskIn({ status: 'action-required', reason: 'review' }),
+      await taskIn({ status: 'stopped', reason: 'error' }),
+      await taskIn({ status: 'finished', reason: 'closed' }),
+    ];
+    const kept = await taskIn({ status: 'finished', reason: 'done' }, 'other');
+    await t.deps.lists.set('w', 'prs', {
+      items: [],
+      fetchedAt: '2026-12-01T00:00:00.000Z',
+    });
+    expect((await readdir(folder('w'))).sort()).toEqual(['tasks', 'triggers']);
+    const notices = t.stream.length;
+
+    await t.engine.deleteWorkflow('w');
+
+    expect(await t.workflows.get('w')).toBeNull();
+    expect(await left('w')).toEqual([]);
+    expect(t.tasks.list().map((task) => task.id)).toEqual([kept]);
+    for (const id of ids) {
+      expect(() => t.engine.getTask(id)).toThrow(
+        expect.objectContaining({ code: 'NOT_FOUND' }),
+      );
+    }
+    expect(await t.deps.lists.get('w', 'prs')).toBeNull();
+    expect(t.cron.entries).toEqual([]);
+    // The interface receives this notification and then re-reads the workflow and task lists.
+    expect(t.stream.slice(notices)).toEqual([{ type: 'workflows' }]);
+
+    // Tasks deleted cannot be restored even if re-enabled.
+    t = await t.restart();
+    expect(t.tasks.list().map((task) => task.id)).toEqual([kept]);
+  });
+
+  it('returns NOT_FOUND for a newly created task during deletion and does not recreate the deleted folder', async () => {
+    t = await createTestEngine({ workflows: { w: both() } });
+    await taskIn({ status: 'finished', reason: 'done' });
+
+    const deleting = t.engine.deleteWorkflow('w');
+    const creating = t.engine.createTask('w', {
+      trigger: 'manual',
+      input: 'x',
+    });
+    await deleting;
+    await expect(creating).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    await t.engine.idle();
+    expect(await left('w')).toEqual([]);
+    expect(t.tasks.list()).toEqual([]);
+  });
+});
+
+describe('getWorkflow, listWorkflows', () => {
+  it('returns the definition and current issue', async () => {
+    t = await createTestEngine({
+      validate,
+      workflows: { daily: daily('Warning') },
+    });
+    t.workflows.breakFile('broken', 'Broken file');
+    expect(await t.engine.getWorkflow('daily')).toEqual({
+      id: 'daily',
+      definition: daily('Warning'),
+      errors: [],
+      warnings: [issue('warn')],
+    });
+    await expect(t.engine.getWorkflow('nope')).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+    });
+    await expect(t.engine.getWorkflow('broken')).rejects.toMatchObject({
+      code: 'INVALID',
+      message: 'Broken file',
+    });
+  });
+
+  it('allows reading the saved icon from the workflow list', async () => {
+    const icon = { name: 'git-pull-request', color: 'violet' };
+    t = await createTestEngine({
+      workflows: { review: { ...daily('Review pending'), ui: { icon } } },
+    });
+    expect(await t.engine.listWorkflows()).toMatchObject([
+      { id: 'review', icon },
+    ]);
+  });
+
+  it('counts tasks by workflow and status', async () => {
+    t = await createTestEngine({
+      workflows: { w: workflow([agentNode('n1')], { name: 'Review' }) },
+      config: { maxConcurrentAgents: 1 },
+    });
+    t.workflows.breakFile('broken', 'Broken file');
+    const create = async () => {
+      const task = await t.engine.createTask('w', {
+        trigger: 'manual',
+        input: 'x',
+      });
+      await t.engine.idle();
+      return task.id;
+    };
+    const done = await create();
+    const running = await create();
+    await t.engine.declareDone(t.adapter.last.runId, 'r');
+    t.adapter.last.tryStop();
+    await t.engine.idle();
+    const interrupted = await create();
+    const closed = await create();
+    await t.engine.interrupt(interrupted);
+    await t.engine.close(closed);
+    // Since only the visible states in the list matter, external response waiting is directly updated in the
+    // repository.
+    const waiting = await create();
+    await t.engine.interrupt(waiting);
+    const record = t.task(waiting);
+    delete record.reason;
+    delete record.message;
+    await t.tasks.save({ ...record, status: 'waiting' });
+    await t.engine.idle();
+    expect(
+      [done, running, interrupted, closed, waiting].map((id) => {
+        const { status, reason } = t.task(id);
+        return reason ? `${status}/${reason}` : status;
+      }),
+    ).toEqual([
+      'finished/done',
+      'running',
+      'stopped/interrupted',
+      'finished/closed',
+      'waiting',
+    ]);
+
+    expect(await t.engine.listWorkflows()).toEqual([
+      {
+        id: 'broken',
+        name: 'broken',
+        error: 'Broken file',
+        file: '/data/workflows/broken/workflow.json',
+        triggers: [],
+        counts: { active: 0, attention: 0, finished: 0 },
+      },
+      {
+        id: 'w',
+        name: 'Review',
+        triggers: [{ id: 'manual', on: 'manual' }],
+        // A task waiting for an external response counts as active.
+        counts: { active: 2, attention: 1, finished: 2 },
+      },
+    ]);
+  });
+});
+
+describe('retrieves a task', () => {
+  it('lists tasks ordered by newest, filtered by workflow and status', async () => {
+    t = await createTestEngine({
+      workflows: {
+        w: workflow([agentNode('n1')]),
+        v: workflow([agentNode('n1')]),
+      },
+    });
+    t.clock.advance(1000);
+    await t.engine.createTask('w', { trigger: 'manual', input: 'a' });
+    t.clock.advance(1000);
+    await t.engine.createTask('v', { trigger: 'manual', input: 'b' });
+    t.clock.advance(1000);
+    await t.engine.createTask('w', { trigger: 'manual', input: 'c' });
+    await t.engine.idle();
+    await t.engine.interrupt('task_3');
+    expect(t.engine.listTasks().map((task) => task.id)).toEqual([
+      'task_3',
+      'task_2',
+      'task_1',
+    ]);
+    expect(
+      t.engine.listTasks({ workflow: 'w' }).map((task) => task.id),
+    ).toEqual(['task_3', 'task_1']);
+    expect(
+      t.engine.listTasks({ status: 'running' }).map((task) => task.id),
+    ).toEqual(['task_2', 'task_1']);
+  });
+
+  it('returns the most recent result for each task and node', async () => {
+    t = await createTestEngine({
+      workflows: {
+        w: workflow([agentNode('n1', { name: 'Review' }), agentNode('n2')]),
+      },
+    });
+    const { id } = await t.engine.createTask('w', {
+      trigger: 'manual',
+      input: 'a',
+    });
+    await t.engine.idle();
+    await t.engine.declareDone(t.adapter.last.runId, 'Result');
+    t.adapter.last.tryStop();
+    await t.engine.idle();
+    const detail = t.engine.getTask(id);
+    expect(detail.task.id).toBe(id);
+    expect(detail.results).toEqual({
+      n1: { name: 'Review', result: 'Result' },
+    });
+    expect(detail.runs).toHaveLength(1);
+    expect(() => t.engine.getTask('nope')).toThrow(
+      expect.objectContaining({ code: 'NOT_FOUND' }),
+    );
+  });
+
+  it('finds the active task by node execution ID', async () => {
+    t = await createTestEngine({
+      workflows: { w: workflow([agentNode('n1'), agentNode('n2')]) },
+    });
+    const { id } = await t.engine.createTask('w', {
+      trigger: 'manual',
+      input: 'a',
+    });
+    await t.engine.idle();
+    const run = t.adapter.last.runId;
+    expect(t.engine.getTaskByRunId(run).task.id).toBe(id);
+    await t.engine.declareDone(run, 'r');
+    t.adapter.last.tryStop();
+    await t.engine.idle();
+    expect(() => t.engine.getTaskByRunId(run)).toThrow(
+      expect.objectContaining({ code: 'NOT_FOUND' }),
+    );
+  });
+
+  it('returns records in reverse order, returns NOT_FOUND for missing tasks', async () => {
+    t = await createTestEngine({
+      workflows: { w: workflow([agentNode('n1')]) },
+    });
+    const { id } = await t.engine.createTask('w', {
+      trigger: 'manual',
+      input: 'a',
+    });
+    await t.engine.idle();
+    const all = await t.engine.getTaskEvents(id);
+    expect(
+      (await t.engine.getTaskEvents(id, 2)).map((event) => event.seq),
+    ).toEqual(all.slice(2).map((event) => event.seq));
+    await expect(t.engine.getTaskEvents('nope')).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+    });
+  });
+});
+
+describe('settings, agent', () => {
+  it('notifies on setting change, marks invalid values as INVALID', async () => {
+    t = await createTestEngine();
+    const config = await t.engine.updateConfig({ language: 'en' });
+    expect(config.language).toBe('en');
+    expect(t.engine.getConfig().language).toBe('en');
+    expect(t.stream).toContainEqual({ type: 'config', config });
+    await expect(
+      t.engine.updateConfig({ maxConcurrentAgents: 0 }),
+    ).rejects.toMatchObject({ code: 'INVALID' });
+  });
+
+  it('an adapter that cannot query permissions still blocks access to other agent options', async () => {
+    const broken = new FakeAdapter({ id: 'broken' });
+    broken.permissionModes = () => {
+      throw new Error('Configuration error');
+    };
+    t = await createTestEngine({ adapters: [broken, new FakeAdapter()] });
+    expect(await t.engine.listAgents()).toMatchObject([
+      {
+        id: 'broken',
+        permissionModes: [],
+        models: [],
+        error: 'Configuration error',
+      },
+      {
+        id: 'claude',
+        permissionModes: [{ id: 'auto' }],
+        models: [{ id: 'model-a' }],
+      },
+    ]);
+  });
+
+  it('provides model and permission mode per adapter, attaches reason if model is unavailable', async () => {
+    t = await createTestEngine({
+      adapters: [
+        new FakeAdapter(),
+        new FakeAdapter({ id: 'codex', models: new Error('Sign in required') }),
+      ],
+    });
+    expect(await t.engine.listAgents()).toEqual([
+      {
+        id: 'claude',
+        name: 'Mock claude',
+        status: 'available',
+        supports: { compact: true, stopHook: true },
+        models: [{ id: 'model-a', label: 'Model A', default: true }],
+        permissionModes: [{ id: 'auto', label: 'Auto', default: true }],
+      },
+      {
+        id: 'codex',
+        name: 'Mock codex',
+        status: 'error',
+        supports: { compact: true, stopHook: true },
+        models: [],
+        permissionModes: [{ id: 'auto', label: 'Auto', default: true }],
+        error: 'Sign in required',
+      },
+    ]);
+  });
+});
+
+describe('getWorkflowSchema', () => {
+  it('copies the JSON schema used for validation', async () => {
+    t = await createTestEngine();
+    const schema = t.engine.getWorkflowSchema();
+
+    expect(schema).toMatchObject({
+      type: 'object',
+      required: ['version', 'name', 'triggers', 'start', 'nodes', 'edges'],
+      additionalProperties: false,
+    });
+    expect(JSON.stringify(schema)).toContain('"agent"');
+    schema.required = [];
+    expect(t.engine.getWorkflowSchema().required).toContain('version');
+  });
+});

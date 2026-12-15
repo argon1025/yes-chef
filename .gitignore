@@ -1,0 +1,11 @@
+node_modules/
+dist/
+release/
+coverage/
+.vitest/
+*.tsbuildinfo
+.DS_Store
+.env
+.env.*
+!/.env
+packages/*/src/build-config.generated.ts

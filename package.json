@@ -1,0 +1,38 @@
+{
+  "name": "yes-chef",
+  "private": true,
+  "version": "0.0.1",
+  "license": "MIT",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/argon1025/yes-chef.git"
+  },
+  "engines": {
+    "node": ">=24.0.0",
+    "pnpm": ">=10.16.0"
+  },
+  "packageManager": "pnpm@10.33.2",
+  "scripts": {
+    "prepare": "node scripts/build-config.js",
+    "dev": "pnpm --filter @yes-chef/cli build && pnpm --parallel --filter @yes-chef/core --filter @yes-chef/view dev",
+    "build": "pnpm -r build",
+    "build:desktop": "pnpm --filter @yes-chef/core --filter @yes-chef/cli --filter @yes-chef/view build && pnpm --filter @yes-chef/desktop build",
+    "test": "pnpm test:architecture && pnpm -r test",
+    "typecheck": "pnpm -r typecheck",
+    "lint": "node scripts/build-config.js && eslint . && prettier --check .",
+    "format": "prettier --write .",
+    "test:architecture": "node scripts/build-config.js && node --test test/*.test.js",
+    "size": "node scripts/size.js"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.16.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^17.15.0",
+    "prettier": "^3.10.2",
+    "prettier-plugin-tailwindcss": "^0.8.1",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.74.0"
+  }
+}

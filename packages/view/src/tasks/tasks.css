@@ -1,0 +1,105 @@
+@reference '../index.css';
+
+.tk-card {
+  @apply -mx-2 my-[3px] flex min-w-0 flex-1 flex-col gap-[5px] rounded-w px-2 py-[11px];
+  transition: background var(--w-motion);
+  animation: w-rise var(--w-enter);
+}
+
+.tk-card:hover,
+.tk-card:focus-visible {
+  background: var(--color-w-hover);
+}
+
+.tk-state {
+  @apply inline-flex items-center gap-[5px] rounded-w-sm px-[7px] py-0.5 text-w-sm font-[550] text-(--tone);
+  @apply whitespace-nowrap;
+  background: --alpha(var(--tone) / 9%);
+}
+
+.tk-card-meta > * {
+  flex-shrink: 0;
+}
+.tk-card-meta > * + *::before {
+  padding: 0 5px;
+  content: '·';
+}
+
+.tk-card-meta > [data-shrink] {
+  @apply shrink overflow-hidden text-ellipsis;
+}
+
+@container (width < 530px) {
+  .tk-card-meta > :not(:first-child) {
+    display: none;
+  }
+  .tk-card-meta {
+    flex-shrink: 0;
+  }
+}
+@container (width < 350px) {
+  .tk-meter {
+    display: none;
+  }
+}
+
+/* Progress */
+/*
+ * Completed cells are fully filled with light gray. Current cell is half-filled in gray. Remaining cells have
+ * only a translucent background. Although the color distinction is not visible due to contrast differences, the
+ * shapes (full, half, empty) still allow clear differentiation.
+ */
+.tk-meter {
+  @apply relative ml-[3px] flex h-1 w-13.5 shrink-0 gap-0.5;
+  --tone: var(--color-w-fg-3);
+}
+
+.tk-meter-seg[data-state='current'],
+.tk-meter-now {
+  background: linear-gradient(
+    90deg,
+    var(--tone) 50%,
+    --alpha(var(--tone) / 28%) 50%
+  );
+  box-shadow: inset 0 0 0 1px var(--tone);
+}
+
+/* Each row shares columns from the parent grid, enabling vertical alignment of the visual layout. */
+.tk-history-row {
+  @apply col-span-full grid min-h-12 grid-cols-subgrid items-center rounded-w px-2 py-[9px] text-w-fg;
+  transition: background var(--w-motion);
+}
+
+.tk-history-row:hover {
+  background: var(--color-w-hover);
+}
+
+.tk-history-row:focus-visible {
+  outline: var(--w-focus-outline);
+  outline-offset: -1px;
+}
+
+.tk-history-row .tk-history-info {
+  opacity: 0;
+  transition: opacity var(--w-motion);
+}
+
+.tk-history-row:is(:hover, :focus-visible) .tk-history-info {
+  opacity: 1;
+}
+
+.tk-history-row > time {
+  transform: translateY(50%);
+  transition: transform var(--w-motion);
+}
+.tk-history-row:is(:hover, :focus-visible) > time {
+  transform: none;
+}
+@media (hover: none) {
+  .tk-history-row .tk-history-info {
+    opacity: 1;
+  }
+  .tk-history-row > time {
+    transform: none;
+  }
+}

@@ -1,0 +1,269 @@
+@reference '../index.css';
+
+/*
+ * The shape of the workflow graph. React Flow's default shape (base.css) is defined inside `@layer xyflow`, and this
+ * rule always overrides those outside the layer. The start block also has the same shape as the node card (.yc-node).
+ * The width and minimum height of the node card must match NODE_WIDTH and NODE_HEIGHT from layout.ts, the handle
+ * height must match HANDLE_Y and FALSE_HANDLE_Y, and the internal card dimensions must match CARD from card.ts.
+ */
+
+.yc-graph {
+  @apply relative size-full min-h-[240px];
+  container-type: inline-size;
+}
+
+.yc-graph .react-flow {
+  --xy-background-color: transparent;
+  --xy-background-pattern-color: var(--color-w-grid);
+  --xy-edge-stroke: var(--color-w-edge);
+  --xy-edge-stroke-width: 1.4;
+  --xy-edge-stroke-selected: var(--color-w-blue);
+  --xy-connectionline-stroke: var(--color-w-blue);
+  --xy-connectionline-stroke-width: 1.4;
+  --xy-attribution-background-color: transparent;
+  color: var(--color-w-fg);
+}
+
+.yc-graph .react-flow__node {
+  border-radius: 12px;
+  transition: opacity var(--w-motion);
+}
+
+.yc-graph .react-flow__node:focus-visible {
+  outline: var(--w-focus-outline);
+  outline-offset: 3px;
+}
+
+.yc-graph .react-flow__node.yc-dimmed {
+  opacity: 0.45;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .yc-graph .react-flow__node {
+    transition: none;
+  }
+}
+
+/* Card top and bottom padding is 12px when border is included (CARD.padding in card.ts) */
+.yc-node-box {
+  @apply relative flex min-h-21.5 w-[280px] flex-col rounded-w-lg border border-w-line-2 bg-w-raised;
+  @apply px-3 py-[11px];
+  box-shadow: var(--w-shadow-card);
+  transition:
+    border-color var(--w-motion),
+    box-shadow var(--w-motion);
+}
+.yc-node:not([data-selected], [data-mark]):hover .yc-node-box {
+  border-color: --alpha(var(--color-w-fg) / 28%);
+  box-shadow: var(--w-shadow-menu);
+}
+.yc-node-icon :is(svg, img) {
+  transition: transform var(--w-motion);
+}
+.yc-node:hover .yc-node-icon :is(svg, img) {
+  transform: scale(1.08);
+}
+.yc-graph .react-flow__edge-path {
+  transition: stroke var(--w-motion);
+}
+.yc-graph .react-flow__edge:is(:hover, :focus-visible) .react-flow__edge-path {
+  stroke: var(--color-w-blue);
+}
+
+/* Condition node leaves space for true/false label names on the right side */
+.yc-node[data-type='condition'] .yc-node-box {
+  padding-right: 44px;
+}
+
+.yc-node:has(.yc-node-below > *[data-signal='blue']) {
+  --yc-glow: var(--color-w-blue);
+}
+.yc-node:has(.yc-node-below > *[data-signal='amber']) {
+  --yc-glow: light-dark(
+    color-mix(in srgb, var(--color-w-amber), var(--color-w-orange)),
+    var(--color-w-amber)
+  );
+  --yc-cycle: 1.9s;
+}
+.yc-node:has(.yc-node-below > *[data-signal='red']) {
+  --yc-glow: var(--color-w-red);
+  --yc-cycle: 1.9s;
+}
+
+/* Glowing border around the entire node. Size and connection points are fixed, only brightness is adjustable */
+.yc-node:not([data-mark]):has(.yc-node-below > *[data-signal]) .yc-node-box {
+  border-color: --alpha(var(--yc-glow) / 72%);
+  &::after {
+    @apply pointer-events-none absolute -inset-px opacity-65;
+    content: '';
+    border-radius: inherit;
+    border: 1px solid var(--yc-glow);
+    box-shadow:
+      0 0 0 1px --alpha(var(--yc-glow) / 38%),
+      0 0 16px --alpha(var(--yc-glow) / 36%),
+      inset 0 0 12px --alpha(var(--yc-glow) / 12%);
+    animation: yc-glow var(--yc-cycle, 2.6s) ease-in-out infinite;
+  }
+}
+@keyframes yc-glow {
+  0%,
+  100% {
+    opacity: 0.32;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+.yc-node[data-mark='warning'] .yc-node-box {
+  border-color: --alpha(var(--color-w-amber) / 60%);
+}
+
+.yc-node[data-mark='error'] .yc-node-box {
+  border-color: --alpha(var(--color-w-red) / 70%);
+}
+
+.yc-node[data-selected] .yc-node-box {
+  border-color: var(--color-w-blue);
+  box-shadow:
+    0 0 0 1px var(--color-w-blue),
+    var(--w-shadow-card);
+}
+
+/*
+ * Left strip of agent nodes sharing a session (session-groups.ts). Draws 3px thick with 1px gap inside the
+ * border, separately readable as selected, warning, and error borders. Overlaid on top of the box, so card size,
+ * content area, and connection point height remain unchanged. instead, follows the corners inside the border
+ * (12px - 1px border)
+ */
+.yc-node-stripe {
+  @apply pointer-events-none absolute inset-0 rounded-[11px];
+  box-shadow:
+    inset 1px 0 0 var(--color-w-raised),
+    inset 4px 0 0 var(--tone);
+}
+
+.yc-node-icon {
+  @apply grid shrink-0 place-items-center rounded-w text-(--tone);
+  background: --alpha(var(--tone) / 15%);
+  box-shadow: inset 0 0 0 1px --alpha(var(--tone) / 24%);
+}
+
+/*
+ * The chip's height, including the border, is 18px. The line height and card dimensions match those defined in
+ * card.ts under CARD.
+ */
+.yc-node-chip {
+  @apply mx-px inline-block max-w-full truncate rounded-[5px] border px-1 align-top text-w-xs font-medium text-w-blue;
+  border-color: --alpha(var(--color-w-blue) / 30%);
+  background: --alpha(var(--color-w-blue) / 13%);
+}
+
+/*
+ * Position the center of the dot at HANDLE_Y (29px) from the top of the card, which is 28px after subtracting the
+ * 1px border.
+ */
+.yc-graph .react-flow__handle {
+  @apply top-7 z-1 size-[9px] rounded-full border-[1.5px] border-w-fg-3 bg-w-panel;
+}
+
+.yc-graph .react-flow__handle.connectionindicator:hover,
+.yc-graph .react-flow__handle:is(.clickconnecting, .valid) {
+  @apply border-w-blue bg-w-blue;
+}
+
+.yc-graph .react-flow__handle.yc-handle-true {
+  border-color: var(--color-w-green);
+}
+
+/* FALSE_HANDLE_Y (72px): center of the comparison box. */
+.yc-graph .react-flow__handle.yc-handle-false {
+  @apply top-[71px] border-w-red;
+}
+
+.yc-branch {
+  @apply absolute top-7 right-3 text-[10px] leading-[12px] text-w-fg-3;
+  transform: translateY(-50%);
+}
+
+.yc-branch-false {
+  top: 71px;
+}
+
+/* The `+` next to an output dot with no following node. Clicking it selects the next node. */
+.yc-add {
+  @apply absolute top-7 grid size-5 place-items-center rounded-full border border-w-line-2 bg-w-panel text-w-fg-2;
+  left: calc(100% + 12px);
+  transform: translateY(-50%);
+  transition:
+    border-color var(--w-motion),
+    color var(--w-motion);
+}
+
+.yc-add::before {
+  @apply absolute top-1/2 right-full w-[7px];
+  border-top: 1px dashed var(--color-w-line-2);
+  content: '';
+}
+
+.yc-add[data-slot='false'] {
+  top: 71px;
+}
+
+.yc-add:hover,
+.yc-add[aria-expanded='true'] {
+  @apply border-w-blue bg-w-raised text-w-blue;
+}
+
+/* On an empty canvas, indicates that a trigger can be directly connected. */
+.yc-graph[data-empty] .yc-add {
+  @apply size-6.5 bg-w-raised text-w-violet;
+  box-shadow: var(--w-shadow-card);
+  border-color: --alpha(currentColor / 44%);
+}
+
+.yc-graph[data-empty] .yc-add:is(:hover, [aria-expanded='true']) {
+  border-color: currentColor;
+  background: color-mix(in srgb, currentColor 12%, var(--color-w-raised));
+}
+
+@container (width >= 620px) {
+  .yc-graph[data-empty] .yc-add {
+    @apply flex h-8 w-max items-center gap-[5px] rounded-[9px] px-2.5 text-[12.5px] font-[550];
+    left: calc(100% + 34px);
+  }
+  .yc-graph[data-empty] .yc-add::before {
+    @apply w-[29px] border-w-fg-3;
+  }
+  .yc-graph[data-empty] .yc-add::after {
+    content: attr(aria-label);
+  }
+}
+
+.yc-add:focus-visible {
+  outline: var(--w-focus-outline);
+  outline-offset: 1px;
+}
+
+/* Manipulation buttons and notifications */
+.yc-graph .react-flow__panel {
+  margin: 14px;
+}
+
+.yc-graph .react-flow__attribution {
+  @apply mx-2.5 my-1.5 text-w-fg-3;
+}
+
+.yc-graph-notice {
+  @apply flex max-w-[520px] items-center gap-2.5 rounded-w-md border border-w-line-2 bg-w-overlay;
+  @apply py-1.5 pr-1.5 pl-3 text-w-sm;
+  box-shadow: var(--w-shadow-menu);
+}
+
+.yc-graph-notice[data-tone] {
+  border-color: --alpha(var(--tone) / 40%);
+}
+
+.yc-edge-label {
+  @apply pointer-events-none absolute rounded-[5px] border border-w-line-2 bg-w-panel px-[5px];
+  @apply text-w-xs font-medium text-w-fg-2 data-[branch=false]:text-w-red data-[branch=true]:text-w-green;
+}

@@ -1,0 +1,175 @@
+@reference '../index.css';
+
+/*
+ * Agent-generated A2UI screen (src/a2ui). Injects the business skin color into A2UI base component variables, and
+ * defines the appearance of the yes-chef component (diagram, flow simulation). Places it outside @layer in
+ * index.css to override Tailwind's base styles. Prefix is "yc-".
+ */
+
+.yc-a2ui {
+  --a2ui-color-background: var(--color-w-raised);
+  --a2ui-color-on-background: var(--color-w-fg);
+  --a2ui-color-surface: var(--color-w-raised);
+  --a2ui-color-on-surface: var(--color-w-fg);
+  --a2ui-color-primary: var(--color-w-primary);
+  --a2ui-color-primary-light: var(--color-w-primary-hover);
+  --a2ui-color-primary-dark: var(--color-w-primary);
+  --a2ui-color-primary-hover: var(--color-w-primary-hover);
+  --a2ui-color-on-primary: var(--color-w-on-primary);
+  --a2ui-color-secondary: var(--color-w-hover);
+  --a2ui-color-secondary-light: var(--color-w-press);
+  --a2ui-color-secondary-dark: var(--color-w-button);
+  --a2ui-color-on-secondary: var(--color-w-fg);
+  --a2ui-color-border: var(--color-w-line-2);
+  --a2ui-border: 1px solid var(--color-w-line-2);
+  --a2ui-border-radius: 8px;
+  --a2ui-color-input: var(--color-w-input);
+  --a2ui-color-on-input: var(--color-w-fg);
+  --a2ui-font-family-title: var(--font-w);
+  --a2ui-font-family-monospace: var(--font-w-mono);
+  --a2ui-font-size: 14px;
+  --a2ui-label-font-size: 12.5px;
+  --a2ui-label-font-weight: 500;
+  /*
+   * Card: Similar to other conversation cards, with a lighter background, no shadow, and spans the full width of
+   * the conversation box.
+   */
+  --a2ui-card-background: var(--color-w-raised-2);
+  --a2ui-card-border-radius: 10px;
+  --a2ui-card-box-shadow: none;
+  --a2ui-card-padding: 14px 16px;
+  --a2ui-card-margin: 0;
+  /* Button: resembles .w-btn and .w-btn-primary in the work skin */
+  --a2ui-button-padding: 5px 12px;
+  --a2ui-button-border-radius: 7px;
+  --a2ui-button-border: var(--a2ui-border);
+  --a2ui-button-background: var(--color-w-button);
+  --a2ui-button-font-weight: 500;
+  --a2ui-button-margin: 4px 8px 4px 0;
+  --a2ui-color-secondary-hover: var(--color-w-press);
+  /* Input field: resembles .w-input in the work skin */
+  --a2ui-textfield-border: var(--a2ui-border);
+  --a2ui-textfield-border-radius: 8px;
+  --a2ui-textfield-padding: 6px 10px;
+  --a2ui-textfield-color-border-focus: var(--color-w-blue);
+  --a2ui-textfield-color-error: var(--color-w-red);
+  --a2ui-checkbox-size: 14px;
+  --a2ui-checkbox-color-error: var(--color-w-red);
+  color: var(--color-w-fg);
+}
+
+.yc-a2ui .a2ui-button {
+  @apply text-[13px] leading-[18px];
+  transition: background var(--w-motion);
+}
+
+/* Text inside the button (Text component) follows the button's text size */
+.yc-a2ui .a2ui-button :is(.a2ui-text, .md) {
+  font-size: inherit;
+  line-height: inherit;
+}
+
+/* Matches the height of a standard button */
+.yc-a2ui .a2ui-button.a2ui-button-primary {
+  border: 1px solid transparent;
+}
+
+.yc-a2ui .a2ui-button:focus-visible,
+.yc-a2ui input[type='checkbox']:focus-visible {
+  outline: var(--w-focus-outline);
+  outline-offset: 1px;
+}
+
+.yc-a2ui .a2ui-textfield {
+  @apply text-[13px] leading-[18px];
+  transition:
+    border-color var(--w-motion),
+    box-shadow var(--w-motion);
+}
+
+.yc-a2ui .a2ui-textfield:focus {
+  box-shadow: var(--w-focus-ring);
+}
+
+.yc-a2ui input[type='checkbox'] {
+  accent-color: var(--color-w-primary);
+}
+
+/* The current screen highlights its border when a response is possible */
+.yc-a2ui.is-active .a2ui-card {
+  border-color: --alpha(var(--color-w-amber) / 45%);
+  box-shadow: 0 0 0 3px --alpha(var(--color-w-amber) / 8%);
+}
+
+/* The button and input field from the previous turn are dimmed */
+.yc-a2ui [inert] {
+  opacity: 0.5;
+}
+
+.yc-a2ui-failed {
+  @apply text-[12.5px] text-w-fg-3;
+}
+
+.yc-a2ui-md > :first-child {
+  margin-top: 0;
+}
+
+.yc-a2ui-md > :last-child {
+  margin-bottom: 0;
+}
+
+.yc-raw {
+  @apply mt-1.5 max-h-[220px] overflow-auto rounded-w border border-w-line bg-w-sunken px-3 py-2 text-w-fg-2;
+  @apply font-w-mono text-w-sm wrap-anywhere whitespace-pre-wrap;
+}
+
+/* Diagram */
+.yc-diagram {
+  @apply m-0 overflow-x-auto rounded-w border border-w-line bg-w-sunken p-3;
+}
+
+.yc-diagram svg {
+  @apply mx-auto my-0 block h-auto max-w-full;
+}
+
+/* Flow simulation */
+
+.yc-flow .react-flow {
+  --xy-background-color: transparent;
+  --xy-edge-stroke: var(--color-w-edge);
+  --xy-edge-stroke-width: 1.4;
+  --xy-attribution-background-color: transparent;
+}
+
+.yc-flow .react-flow__attribution a {
+  color: var(--color-w-fg-4);
+}
+
+/* Looping (returning) connections are drawn as dashed lines below the node */
+.yc-flow .react-flow__edge.yc-flow-back .react-flow__edge-path {
+  stroke-dasharray: 5 4;
+}
+
+.yc-flow-node {
+  @apply max-w-[180px] min-w-24 rounded-w border border-w-line-2 bg-w-raised-2 px-3 py-2 text-[13px] text-w-fg-2;
+  @apply text-center leading-[18px] wrap-anywhere;
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s,
+    color 0.15s;
+}
+
+.yc-flow-node[data-active] {
+  @apply border-w-amber text-w-fg;
+  box-shadow: 0 0 0 3px --alpha(var(--color-w-amber) / 18%);
+}
+
+.yc-flow-handle {
+  @apply invisible size-1.5;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .yc-flow-node {
+    transition: none;
+  }
+}

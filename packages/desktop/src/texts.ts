@@ -1,0 +1,108 @@
+import type { DefaultLanguage, Language } from '@yes-chef/core/api';
+import { PRODUCT_NAME } from './app-info.js';
+
+const ko = {
+  menu: {
+    about: `${PRODUCT_NAME}에 관하여`,
+    services: '서비스',
+    hide: `${PRODUCT_NAME} 가리기`,
+    hideOthers: '기타 가리기',
+    unhide: '모두 보기',
+    quit: `${PRODUCT_NAME} 종료`,
+    file: '파일',
+    edit: '편집',
+    undo: '실행 취소',
+    redo: '실행 복귀',
+    cut: '오려두기',
+    copy: '복사하기',
+    paste: '붙여넣기',
+    pasteAndMatchStyle: '붙여넣고 스타일 일치시키기',
+    delete: '삭제',
+    selectAll: '모두 선택',
+    view: '보기',
+    reload: '새로 고침',
+    forceReload: '강제 새로 고침',
+    toggleDevTools: '개발자 도구',
+    resetZoom: '실제 크기',
+    zoomIn: '확대',
+    zoomOut: '축소',
+    togglefullscreen: '전체 화면 켜기/끄기',
+    window: 'Windows',
+    minimize: '최소화',
+    zoom: '확대/축소',
+    close: '닫기',
+    front: '모두 앞으로 가져오기',
+  },
+  close: {
+    message: (count: number) => `진행 중인 노드 ${count}개가 중단됩니다.`,
+    detail:
+      '앱을 다시 열고 작업 대화에서 ‘재개’를 누르세요. 저장된 진행 정보가 없으면 노드를 처음부터 실행합니다. 지금 종료할까요?',
+    quit: '종료',
+    cancel: '취소',
+  },
+  startFailed: `${PRODUCT_NAME}를 켜지 못했습니다`,
+};
+
+export type Texts = typeof ko;
+export type MenuTexts = Texts['menu'];
+
+const en: Texts = {
+  menu: {
+    about: `About ${PRODUCT_NAME}`,
+    services: 'Services',
+    hide: `Hide ${PRODUCT_NAME}`,
+    hideOthers: 'Hide Others',
+    unhide: 'Show All',
+    quit: `Quit ${PRODUCT_NAME}`,
+    file: 'File',
+    edit: 'Edit',
+    undo: 'Undo',
+    redo: 'Redo',
+    cut: 'Cut',
+    copy: 'Copy',
+    paste: 'Paste',
+    pasteAndMatchStyle: 'Paste and Match Style',
+    delete: 'Delete',
+    selectAll: 'Select All',
+    view: 'View',
+    reload: 'Reload',
+    forceReload: 'Force Reload',
+    toggleDevTools: 'Developer Tools',
+    resetZoom: 'Actual Size',
+    zoomIn: 'Zoom In',
+    zoomOut: 'Zoom Out',
+    togglefullscreen: 'Toggle Full Screen',
+    window: 'Window',
+    minimize: 'Minimize',
+    zoom: 'Zoom',
+    close: 'Close',
+    front: 'Bring All to Front',
+  },
+  close: {
+    message: (count: number) => `${count} ${count === 1 ? 'node' : 'nodes'} in progress will be interrupted.`,
+    detail:
+      'Reopen the app and select Resume in the task conversation. The node starts over if there is no saved progress. Quit now?',
+    quit: 'Quit',
+    cancel: 'Cancel',
+  },
+  startFailed: `${PRODUCT_NAME} could not start`,
+};
+
+const bundles: Record<Language, Texts> = { ko, en };
+export function textsFor(language: Language): Texts {
+  return bundles[language];
+}
+
+// Even if the engine fails to start, it still displays errors in the default language.
+const fallback: DefaultLanguage = 'ko';
+
+export function languageFromConfig(raw: string | null): Language {
+  try {
+    const config = JSON.parse(raw ?? 'null') as { language?: unknown } | null;
+    const language = config?.language;
+    if (typeof language === 'string' && Object.hasOwn(bundles, language)) return language as Language;
+  } catch {
+    // An error window should be able to open before the configuration file is recovered.
+  }
+  return fallback;
+}

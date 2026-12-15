@@ -1,0 +1,80 @@
+@reference '../../index.css';
+/* Summarize numeric values in a single line, highlighting only those requiring confirmation with color emphasis */
+.db-tile {
+  @apply flex min-w-0 flex-col gap-[3px] border-l border-l-w-line;
+  padding-inline: clamp(12px, 2vw, 32px);
+}
+
+.db-tile:first-child {
+  @apply border-0 pl-0;
+}
+
+@container (width < 560px) {
+  .db-tile:nth-child(3) {
+    @apply border-0 pl-0;
+  }
+}
+
+.db-welcome {
+  @apply mx-0 my-auto flex shrink-0 flex-col items-center overflow-clip text-center text-balance break-keep;
+  padding: 32px 24px max(48px, 12vh);
+  animation: w-rise var(--w-enter);
+}
+
+.db-preview::before {
+  position: absolute;
+  inset: -44% -40% -21%;
+  mask-image: radial-gradient(ellipse, black 6%, transparent 70%);
+  background: radial-gradient(currentColor 1.1px, transparent 1.2px) center /
+    16px 16px;
+  content: '';
+}
+
+.db-preview span {
+  @apply absolute top-1/2 grid aspect-square w-[11%] -translate-1/2 place-items-center rounded-[28%] text-(--tone);
+  border: 1px solid color-mix(in srgb, currentColor 25%, var(--color-w-raised));
+  background:
+    linear-gradient(--alpha(currentColor / 12%), transparent),
+    var(--color-w-raised);
+  box-shadow:
+    var(--w-shadow-card),
+    0 0 30px --alpha(currentColor / 9%);
+  transition: transform var(--w-enter);
+  animation: w-pop var(--w-enter) backwards;
+}
+
+.db-preview .db-agent {
+  width: 16%;
+  box-shadow:
+    var(--w-shadow-menu),
+    0 0 0 6px --alpha(currentColor / 5%),
+    0 0 46px --alpha(currentColor / 18%);
+  animation-delay: 60ms;
+}
+
+.db-preview span:nth-of-type(n + 3) {
+  animation-delay: 110ms;
+}
+.db-preview span:last-child {
+  animation-delay: 160ms;
+}
+.db-preview span:hover {
+  transform: translateY(-4px) scale(1.08);
+}
+
+.db-signal {
+  stroke: var(--color-w-violet);
+  stroke-linecap: round;
+  stroke-dasharray: 9 400;
+  animation: db-flow 4s ease-in-out infinite;
+}
+
+@keyframes db-flow {
+  from {
+    stroke-dashoffset: 0;
+  }
+  85%,
+  to {
+    stroke-dashoffset: -365;
+  }
+}

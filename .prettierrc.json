@@ -1,0 +1,22 @@
+{
+  "singleQuote": true,
+  "overrides": [
+    {
+      "files": "packages/view/**",
+      "options": {
+        "plugins": ["prettier-plugin-tailwindcss"],
+        "tailwindStylesheet": "./packages/view/src/index.css",
+        "tailwindFunctions": ["cx"]
+      }
+    },
+    {
+      "files": "packages/**/*.{js,ts,tsx}",
+      "excludeFiles": [
+        "**/*.test.*",
+        "**/{test,test-support}/**",
+        "**/{fixtures,testing,test-*,vitest.config}.ts"
+      ],
+      "options": { "printWidth": 120, "objectWrap": "collapse" }
+    }
+  ]
+}

@@ -1,0 +1,117 @@
+@reference '../../index.css';
+
+/* Value connection input field (ValueField.tsx, ChipTextInput.tsx). Uses w-* tokens from the work skin. */
+
+/*
+ * Input field that allows both text and chip entries. Retains the border and focus styling of .w-input, with
+ * height increased to match content.
+ */
+.vf-editor {
+  @apply relative h-auto max-h-[220px] min-h-8 overflow-y-auto px-2.5 py-[5px] leading-[20px] whitespace-pre-wrap;
+  @apply cursor-text wrap-anywhere;
+}
+
+/*
+ * Guidance shown when empty and out of focus. Hides focus indicator when focused to avoid overlap with currently
+ * selected text.
+ */
+.vf-editor[data-empty]:not(:focus)::before {
+  @apply pointer-events-none absolute truncate text-w-fg-3;
+  inset: 5px 10px auto;
+  content: attr(data-placeholder);
+}
+
+/* When editing broadly, keep the same input field to maintain the selection region and incomplete input. */
+.node-editor-columns {
+  @apply grid grid-cols-1 gap-4;
+}
+
+.node-editor[data-wide='true'] {
+  container-type: inline-size;
+}
+@container (min-width: 740px) {
+  .node-editor[data-wide='true'] .node-editor-columns {
+    grid-template-columns: minmax(0, 1fr) minmax(320px, 34%);
+    gap: 24px;
+  }
+  .node-editor[data-wide='true'] .vf-editor.vf-editor-prompt {
+    @apply max-h-[55vh] min-h-[32vh];
+  }
+}
+.vf-editor.vf-editor-prompt {
+  @apply max-h-[42vh] min-h-[150px] resize-y px-2.5 py-2;
+}
+
+.vf-editor-prompt[data-empty]:not(:focus)::before {
+  inset: 8px 10px auto;
+  white-space: normal;
+}
+
+/* Reference chip: node name · property. Placed between words to fit inline without exceeding line height. */
+.vf-chip {
+  margin: 0 1px;
+  border: 1px solid --alpha(var(--color-w-blue) / 30%);
+  border-radius: 5px;
+  background: --alpha(var(--color-w-blue) / 13%);
+  padding: 0 5px;
+  color: var(--color-w-blue);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+  cursor: default;
+}
+
+/* Chip pointing to a value not in the list (deleted node, missing property). */
+.vf-chip[data-problem] {
+  border-color: --alpha(var(--color-w-amber) / 45%);
+  border-style: dashed;
+  background: --alpha(var(--color-w-amber) / 12%);
+  color: var(--color-w-amber);
+}
+
+.vf-chip[data-problem]::before {
+  @apply mr-[3px] font-bold;
+  content: '!';
+}
+
+/* A single visible chip (input that does not accept text, value for condition comparison). */
+.vf-box {
+  @apply flex min-h-8 min-w-0 flex-1 items-center gap-1 rounded-w border border-w-line-2 bg-w-input;
+  @apply py-1 pr-1 pl-2 leading-[20px];
+}
+
+.vf-box[aria-invalid='true'] {
+  border-color: --alpha(var(--color-w-red) / 55%);
+}
+
+.vf-box .vf-chip {
+  @apply min-w-0 overflow-hidden text-ellipsis;
+}
+
+.vf-box-empty {
+  color: var(--color-w-fg-3);
+}
+
+.vf-box-remove {
+  @apply ml-auto size-5.5;
+}
+
+/* Show templates in non-text fields as read-only. */
+.vf-box-readonly {
+  background: transparent;
+}
+
+.vf-template {
+  @apply min-w-0 wrap-anywhere whitespace-pre-wrap;
+}
+
+/* Value list: icon beside source name and "just before" indicator. */
+.vf-picker-tag {
+  @apply shrink-0 rounded-[4px] bg-w-hover px-[5px] py-0 text-[10px] text-w-fg-2;
+}
+
+.vf-picker-option {
+  padding-left: 30px;
+}

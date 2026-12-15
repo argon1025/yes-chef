@@ -1,0 +1,30 @@
+{
+  "name": "@yes-chef/desktop",
+  "private": true,
+  "version": "0.0.1",
+  "license": "MIT",
+  "author": "argon1025",
+  "description": "Yes Chef desktop app",
+  "type": "module",
+  "main": "dist/main.js",
+  "scripts": {
+    "dev": "node ../../scripts/build-config.js desktop && pnpm --filter @yes-chef/core --filter @yes-chef/cli build && node scripts/build.ts && YES_CHEF_DEV=1 electron dist",
+    "build": "node ../../scripts/build-config.js desktop && node scripts/build.ts",
+    "icon": "node scripts/icon.ts",
+    "pack": "pnpm -w run build:desktop && electron-builder --dir --publish never",
+    "dist": "pnpm -w run build:desktop && electron-builder --publish never",
+    "typecheck": "node ../../scripts/build-config.js desktop && tsc -p tsconfig.json --noEmit",
+    "test": "node ../../scripts/build-config.js desktop && vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "@yes-chef/core": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.4",
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

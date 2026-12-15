@@ -1,0 +1,64 @@
+@reference '../../index.css';
+
+.ch-side {
+  @apply flex min-h-0 w-[clamp(188px,18vw,238px)] shrink-0 flex-col border-r border-r-w-line;
+  background: color-mix(
+    in srgb,
+    var(--color-w-sunken) 55%,
+    var(--color-w-panel)
+  );
+}
+
+.ch-column {
+  @apply mx-auto w-full max-w-[800px];
+}
+
+/* A small dropdown shared between conversation and agent settings. */
+.ch-select {
+  @apply h-7 w-auto max-w-[180px] appearance-none truncate border-transparent bg-transparent py-0 pr-6 pl-2 text-w-fg-2;
+  @apply text-[12.5px] font-medium enabled:hover:bg-w-hover enabled:hover:text-w-fg disabled:opacity-45;
+}
+
+.ch-guide {
+  @apply flex flex-col items-center gap-3.5 py-[clamp(8px,3vh,28px)] text-center wrap-anywhere break-keep;
+  animation: w-rise var(--w-enter);
+}
+
+.ch-guide-icon {
+  @apply relative isolate grid size-12 place-items-center rounded-[15px] border text-w-violet;
+  border-color: --alpha(var(--color-w-violet) / 28%);
+  background: linear-gradient(
+    150deg,
+    color-mix(in srgb, var(--color-w-violet) 18%, var(--color-w-panel)),
+    var(--color-w-raised)
+  );
+  box-shadow:
+    var(--w-shadow-sm),
+    0 6px 36px --alpha(var(--color-w-violet) / 18%);
+}
+
+.ch-guide-item {
+  @apply my-[3px] flex w-full items-start gap-3 rounded-w-md p-3 text-left;
+  @apply focus-visible:bg-w-hover enabled:hover:bg-w-hover;
+  transition: background-color var(--w-motion);
+}
+.ch-guide-item svg {
+  @apply mt-0.5 shrink-0 text-w-fg-3;
+  transition:
+    transform var(--w-motion),
+    color var(--w-motion);
+}
+.ch-guide-item:is(:hover:enabled, :focus-visible) svg {
+  color: var(--color-w-violet);
+}
+.ch-guide-item:is(:hover:enabled, :focus-visible) svg:last-child {
+  transform: translate(2px, 2px);
+}
+@media (max-height: 690px) {
+  .ch-guide {
+    @apply gap-2 p-0;
+  }
+  .ch-guide-item {
+    @apply py-2;
+  }
+}

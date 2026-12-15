@@ -1,0 +1,83 @@
+@reference '../../index.css';
+
+.wg-group {
+  border-radius: var(--radius-w);
+  transition:
+    background var(--w-motion),
+    box-shadow var(--w-motion);
+}
+
+.wg-group[data-target],
+.wg-add[data-dragging] {
+  background: --alpha(var(--color-w-blue) / 12%);
+  box-shadow: inset 0 0 0 1px --alpha(var(--color-w-blue) / 55%);
+  color: var(--color-w-blue);
+}
+
+.wg-heading svg {
+  transition: transform var(--w-motion);
+}
+.wg-children {
+  @apply mt-0 mr-0 mb-1.5 ml-[13px] border-l border-l-w-line-2 pl-3;
+  animation: w-rise var(--w-enter);
+}
+
+.wg-children .wg-row .w-side-row {
+  padding-left: 7px;
+}
+.wg-children .w-side-sub {
+  padding-left: 20px;
+}
+
+.wg-item {
+  animation: w-appear var(--w-enter);
+}
+.wg-row:hover .w-workflow-symbol {
+  transform: translateY(-1px) rotate(-4deg);
+}
+
+.wg-action {
+  opacity: 0;
+  transition:
+    opacity var(--w-motion),
+    background var(--w-motion);
+}
+.wg-row .wg-action {
+  @apply absolute right-[5px];
+}
+.wg-row:is(:hover, :focus-within) .w-side-row {
+  padding-right: 32px;
+}
+:is(.wg-row, .wg-heading):is(:hover, :focus-within) .wg-action {
+  opacity: 1;
+}
+@media (hover: none) {
+  .wg-action {
+    opacity: 1;
+  }
+  .wg-row .w-side-row {
+    padding-right: 32px;
+  }
+}
+
+.wg-row .w-side-row {
+  width: 100%;
+  -webkit-user-drag: none;
+  user-select: none;
+}
+
+.wg-add[data-target] {
+  @apply bg-w-blue text-w-on-accent;
+}
+
+.w-side:has(.wg-item[data-dragging]) {
+  @apply cursor-grabbing select-none;
+}
+.w-side:has(.wg-item[data-dragging]) * {
+  cursor: grabbing;
+}
+
+.wg-drag {
+  @apply pointer-events-none fixed top-0 left-0 z-75 flex max-w-[225px] items-center gap-2;
+  @apply rounded-w border border-w-line-2 bg-w-overlay px-3 py-[7px] shadow-(--w-shadow-menu) empty:hidden;
+}

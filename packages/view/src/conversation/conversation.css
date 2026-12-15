@@ -1,0 +1,353 @@
+@reference '../index.css';
+
+/*
+ * Shared record and input field used in both task chat and assistant chat. Placed outside @layer in index.css to
+ * take precedence over Tailwind and common component styles. Prefix is td-.
+ */
+
+.td-scroll {
+  @apply min-h-0 flex-1 overflow-y-auto overscroll-contain;
+  outline: none;
+}
+
+.td-scroll:focus-visible {
+  box-shadow: inset 0 0 0 2px --alpha(var(--color-w-blue) / 55%);
+}
+
+.td-fold:focus-visible,
+.td-fresh:focus-visible,
+.td-code-more:focus-visible,
+.td-more > summary:focus-visible {
+  outline: var(--w-focus-outline);
+  outline-offset: 1px;
+}
+
+.td-fresh {
+  @apply absolute bottom-3 left-1/2 z-2 inline-flex h-7.5 items-center gap-1.5 border border-w-line-2;
+  @apply rounded-full bg-w-overlay px-3 py-0 text-[12.5px] font-medium text-w-fg;
+  box-shadow: var(--w-shadow-menu);
+  transform: translateX(-50%);
+}
+
+/* Timeline */
+.td-tl {
+  @apply relative flex flex-col;
+  --td-rail: 32px;
+  --td-mark: 10px;
+}
+
+.td-tl::before {
+  @apply absolute top-2.5 bottom-2.5 w-px bg-w-line-2;
+  left: calc(var(--td-mark) - 0.5px);
+  content: '';
+}
+
+.td-row {
+  @apply relative grid pb-4.5;
+  grid-template-columns: var(--td-rail) minmax(0, 1fr);
+}
+
+.td-row-tight {
+  padding-bottom: 8px;
+}
+
+.td-row:last-child {
+  padding-bottom: 0;
+}
+
+.td-mark {
+  @apply relative z-1 grid size-5 place-items-center rounded-full bg-w-raised text-w-fg-3;
+  margin-left: calc(var(--td-mark) - 10px);
+}
+
+.td-mark[data-tone] {
+  color: var(--tone);
+}
+
+.td-mark-dot.is-tone {
+  @apply size-[7px] bg-(--tone);
+  box-shadow: 0 0 0 3px --alpha(var(--tone) / 18%);
+}
+
+/* Workflow engine notifications are quiet. */
+.td-note-text {
+  @apply min-w-0 text-[12.5px] leading-[18px] wrap-anywhere text-w-fg-3;
+}
+
+.td-mono-dim {
+  @apply min-w-0 font-w-mono text-[12px] text-w-fg-3;
+  letter-spacing: 0;
+}
+
+.td-tool-name {
+  @apply max-w-[40%] shrink-0 truncate text-[12.5px] font-medium text-w-fg-2;
+}
+
+/* The fold and unfold line */
+.td-fold {
+  @apply flex min-h-5 w-full min-w-0 cursor-pointer list-none items-center gap-2 rounded-[5px] text-left;
+}
+
+summary.td-fold::-webkit-details-marker {
+  display: none;
+}
+
+.td-fold:hover .td-note-text,
+.td-fold:hover .td-mono-dim {
+  color: var(--color-w-fg-2);
+}
+
+.td-disclosure > .td-raw {
+  margin-top: 6px;
+}
+
+.td-more > summary {
+  @apply w-fit max-w-full cursor-pointer truncate rounded-[4px] text-[12px] text-w-fg-3;
+}
+
+.td-more > .td-raw {
+  margin-top: 4px;
+}
+
+.td-raw {
+  @apply m-0 max-h-[280px] overflow-auto rounded-w border border-w-line bg-w-sunken px-3 py-2 text-w-fg-2;
+  @apply font-w-mono text-w-sm wrap-anywhere whitespace-pre-wrap;
+}
+
+.td-a2ui-error[open] {
+  @apply w-auto pb-2.5;
+}
+
+.td-a2ui-error > summary {
+  @apply text-[12.5px] text-w-fg-3;
+}
+
+.td-a2ui-error > .td-raw {
+  margin-top: 6px;
+}
+
+/* Agent's post */
+
+.td-md :is(p, ul, ol, blockquote) {
+  margin: 8px 0;
+}
+
+.td-md li + li {
+  margin-top: 2px;
+}
+
+.td-md li::marker {
+  color: var(--color-w-fg-3);
+}
+
+.td-md strong {
+  font-weight: 600;
+}
+
+.td-md :is(h1, h2, h3, h4) {
+  @apply mx-0 mt-4.5 mb-1.5 text-[14.5px] font-semibold;
+}
+
+.td-md h1 {
+  font-size: 16px;
+}
+
+.td-md hr {
+  @apply mx-0 my-3.5 border-0 border-t border-t-w-line-2;
+}
+
+.td-md :not(pre) > code {
+  @apply rounded-[5px] px-[5px] py-px text-[12.5px] text-w-fg;
+}
+
+.td-md blockquote {
+  @apply py-0.5 pr-0 pl-3 text-w-fg-2;
+  border-left: 2px solid var(--color-w-line-2);
+}
+
+.td-md .td-table table {
+  @apply m-0 table w-full border-collapse text-[13px];
+}
+
+.td-md .td-table :is(th, td) {
+  @apply border-0 border-b border-b-w-line px-3 py-[7px] whitespace-nowrap;
+}
+
+.td-md .td-table tr:last-child td {
+  border-bottom: 0;
+}
+
+.td-md .td-table th {
+  @apply bg-w-input text-[12px] font-medium text-w-fg-3;
+}
+
+.td-md .td-table :is(td + td, th + th) {
+  border-left: 1px solid var(--color-w-line);
+}
+
+/* Code card */
+
+.td-code-line {
+  @apply relative flex min-h-[19px] pr-4 font-w-mono text-[12.5px] leading-[19px] whitespace-pre;
+  letter-spacing: 0;
+}
+
+.td-code .td-code-line code {
+  @apply rounded-none border-0 py-0 pr-0 pl-3.5 text-w-fg;
+  background: none;
+  font: inherit;
+}
+
+.td-code-line[data-diff='add'] {
+  background: --alpha(var(--color-w-green) / 9%);
+}
+
+.td-code-line[data-diff='del'] {
+  background: --alpha(var(--color-w-red) / 9%);
+}
+
+.td-code-line[data-diff='add'] .td-code-num {
+  color: var(--color-w-green);
+}
+
+.td-code-line[data-diff='del'] .td-code-num {
+  color: var(--color-w-red);
+}
+
+.td-code-line:is([data-diff='add'], [data-diff='del'])::before {
+  @apply absolute top-0.5 bottom-0.5 left-3.5 w-0.5 rounded-[1px] bg-w-green;
+  content: '';
+}
+
+.td-code-line[data-diff='del']::before {
+  background: var(--color-w-red);
+}
+
+.td-code-line[data-diff='hunk'] code {
+  @apply text-w-sky opacity-70;
+}
+
+/* User message and tool usage approval: a card that covers the line */
+.td-row-card {
+  @apply -ml-3 block;
+}
+
+.td-card {
+  @apply grid rounded-w-md border border-w-line-2 bg-w-raised-2 pt-2.5 pr-3.5 pb-3 pl-0;
+  grid-template-columns: calc(var(--td-rail) + 12px - 1px) minmax(0, 1fr);
+}
+
+.td-card-icon {
+  @apply grid size-5 place-items-center rounded-full bg-w-press text-w-fg-2;
+  margin-left: calc(12px + var(--td-mark) - 10px - 1px);
+}
+
+.td-card-tone {
+  border-color: --alpha(var(--tone) / 22%);
+  background: color-mix(in srgb, var(--tone) 4%, var(--color-w-raised));
+}
+
+.td-card-tone .td-card-icon {
+  background: --alpha(var(--tone) / 16%);
+  color: var(--tone);
+}
+
+/* Above the input field: approval card and input field */
+
+.td-approval {
+  border: 1px solid --alpha(var(--tone) / 45%);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--tone) 4%, var(--color-w-raised));
+  box-shadow: 0 0 0 3px --alpha(var(--tone) / 8%);
+  padding: 10px 12px 12px;
+}
+
+.td-approval .td-raw {
+  max-height: 160px;
+}
+
+.td-composer-box {
+  @apply rounded-[14px] border border-w-line-2 bg-w-raised;
+  box-shadow: var(--w-shadow-card);
+  transition:
+    border-color var(--w-motion),
+    box-shadow var(--w-motion);
+}
+
+.td-composer-box:focus-within {
+  border-color: color-mix(
+    in srgb,
+    var(--color-w-blue) 70%,
+    var(--color-w-line-2)
+  );
+  box-shadow: var(--w-focus-ring), var(--w-shadow-card);
+}
+
+.td-composer-input {
+  @apply block max-h-[200px] min-h-[37px] w-full resize-none border-0 bg-transparent px-3.5 pt-3 pb-1 text-w-fg;
+  @apply text-[14px] leading-[21px];
+  field-sizing: content;
+  outline: none;
+}
+
+.td-composer-input::placeholder {
+  color: var(--color-w-fg-3);
+}
+
+.td-composer[data-tools] .td-composer-bar {
+  @apply flex-wrap gap-y-1 pl-2;
+}
+.td-composer[data-tools] .td-composer-input {
+  @apply min-h-16 px-4 pt-3.5 pb-2;
+}
+@media (max-height: 690px) {
+  .td-composer[data-tools] .td-composer-input {
+    min-height: 44px;
+  }
+}
+@media (max-width: 370px), (max-height: 520px) {
+  .td-composer:not([data-tools]) .td-composer-hint {
+    display: none;
+  }
+}
+@media (max-height: 520px) {
+  .td-composer:not([data-tools]) .td-composer-box {
+    @apply grid items-end;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .td-composer:not([data-tools]) .td-composer-bar {
+    padding: 6px;
+  }
+  .td-composer:not([data-tools]) .td-composer-input {
+    @apply max-h-[20vh] py-2.5;
+  }
+}
+
+.td-composer-hint {
+  @apply inline-flex min-w-0 items-center gap-1 text-[11.5px] whitespace-nowrap text-w-fg-3;
+}
+
+.td-composer-hint kbd {
+  @apply rounded-[4px] border border-w-line-2 px-1 py-0 font-w-mono text-[10px] leading-[15px] text-w-fg-3;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .td-composer-box {
+    transition: none;
+  }
+}
+
+.td-md .td-code {
+  @apply my-2.5;
+}
+.td-md > :first-child {
+  margin-top: 0;
+}
+.td-md > :last-child {
+  margin-bottom: 0;
+}
+
+.td-code-more {
+  @apply flex h-8 w-full items-center justify-center gap-1.5 border-t border-t-w-line;
+  @apply text-[12.5px] font-medium text-w-fg-3 hover:bg-w-hover hover:text-w-fg;
+}

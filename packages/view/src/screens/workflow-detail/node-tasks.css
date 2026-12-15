@@ -1,0 +1,52 @@
+@reference '../../index.css';
+/*
+ * Actions and node-specific tasks visible only in workflow details. The editor directly copies the node body
+ * content.
+ */
+.wd-canvas {
+  @apply relative min-h-[240px] flex-1;
+}
+.wd-expand {
+  @apply absolute z-5 border border-w-line-2 bg-w-raised text-w-fg-2;
+  inset: 14px 14px auto auto;
+  box-shadow: var(--w-shadow-sm);
+}
+.wd-expand:hover {
+  background: var(--color-w-raised-2);
+}
+
+.wd-activity {
+  @apply w-[280px] rounded-[11px] border border-w-line-2 p-1 text-[13px] leading-[18px];
+  background: --alpha(var(--color-w-raised) / 95%);
+  box-shadow: var(--w-shadow-sm);
+}
+.wd-task {
+  @apply flex h-8 w-full min-w-0 items-center gap-[7px] rounded-[7px] px-2 font-medium text-(--tone);
+  transition:
+    background var(--w-motion),
+    color var(--w-motion);
+  animation: wd-arrive var(--w-enter);
+}
+.wd-task > svg {
+  flex-shrink: 0;
+}
+.wd-task-title {
+  @apply flex-1 text-w-fg;
+}
+.wd-task-state {
+  @apply max-w-[44%] text-[12px];
+}
+.wd-task:is(:hover, :focus-visible) {
+  background: --alpha(var(--tone) / 10%);
+}
+@keyframes wd-arrive {
+  from {
+    opacity: 0;
+    transform: translateX(-8px);
+    background: --alpha(var(--tone) / 16%);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}

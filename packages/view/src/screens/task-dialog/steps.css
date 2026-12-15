@@ -1,0 +1,179 @@
+@reference '../../index.css';
+/* List of runs and input/output per task */
+.td-view {
+  @apply grid h-full min-h-0 grid-cols-[clamp(215px,22%,258px)_minmax(0,1fr)] grid-rows-1;
+}
+.td-side {
+  @apply flex min-h-0 flex-col border-r border-w-line;
+  background: color-mix(
+    in srgb,
+    var(--color-w-sunken) 68%,
+    var(--color-w-raised)
+  );
+}
+.td-steps {
+  @apply min-h-0 overflow-auto overscroll-contain px-2.5 pt-0.5 pb-3.5;
+}
+.td-step,
+.td-control {
+  @apply grid w-full min-w-0 items-center rounded-[9px] border border-transparent p-2 text-left text-[13px];
+  @apply grid-cols-[22px_minmax(0,1fr)] gap-x-[9px] gap-y-0.5 leading-[18px] font-medium;
+  transition:
+    background var(--w-motion),
+    border-color var(--w-motion);
+}
+.td-steps li + li {
+  margin-top: 4px;
+}
+.td-steps li + li .td-step::before {
+  @apply pointer-events-none absolute -top-7 left-[18.5px] h-8 w-px bg-w-line-2;
+  content: '';
+}
+.td-step-mark {
+  @apply grid size-[21px] place-items-center self-start rounded-full text-(--tone);
+  @apply row-start-1 row-end-auto;
+  background: --alpha(var(--tone) / 10%);
+}
+.td-step-state,
+.td-control small {
+  @apply min-w-0 text-[12px] leading-[17px] font-normal wrap-anywhere break-keep text-w-fg-3;
+  @apply col-start-2 col-end-auto;
+}
+.td-step-state {
+  color: var(--tone);
+}
+.td-step-attempt::before {
+  content: ' · ';
+}
+.td-step:hover,
+.td-control:hover:enabled,
+.td-io summary:hover {
+  background-color: var(--color-w-hover);
+}
+.td-step[aria-current] {
+  @apply border-w-line bg-(--w-selected) shadow-(--w-shadow-sm);
+}
+.td-view :is(.td-step, .td-control, summary):focus-visible {
+  outline: 2px solid var(--color-w-blue);
+  outline-offset: -2px;
+}
+.td-control {
+  @apply grid-cols-[16px_minmax(0,1fr)] px-[11px] py-2 font-[550];
+}
+.td-control:is([data-action='proceed'], [data-action='resume']) {
+  @apply bg-w-primary text-w-on-primary enabled:hover:bg-w-primary-hover;
+}
+.td-control:is([data-action='proceed'], [data-action='resume']) small {
+  @apply text-inherit opacity-80;
+}
+.td-control[data-action='close'] {
+  @apply text-w-red enabled:hover:bg-w-red/8;
+}
+.td-step-log {
+  @apply grid grid-cols-1 gap-4.5;
+  animation: w-appear var(--w-enter);
+}
+.td-log-fold > summary,
+.td-io summary {
+  @apply flex cursor-pointer list-none items-center gap-2 rounded-[7px] font-medium;
+}
+.td-log-fold > summary::-webkit-details-marker,
+.td-io summary::-webkit-details-marker {
+  display: none;
+}
+.td-log-fold > summary {
+  @apply w-fit p-1 hover:text-w-fg;
+}
+.td-log-fold > ol {
+  margin-top: 12px;
+}
+.td-io {
+  @apply relative rounded-w-md border border-w-line;
+  background: --alpha(var(--color-w-sunken) / 55%);
+}
+.td-io[data-kind='output'] {
+  border-color: color-mix(
+    in srgb,
+    var(--color-w-green) 24%,
+    var(--color-w-line)
+  );
+  background: --alpha(var(--color-w-green) / 3.5%);
+}
+.td-io summary {
+  @apply min-h-[39px] py-2 pl-3 text-w-fg-2;
+  transition: background var(--w-motion);
+}
+.td-io[data-kind='output'] summary :is(svg:first-child, strong) {
+  color: var(--color-w-green);
+}
+.td-input-preview::before {
+  content: '· ';
+  color: var(--color-w-fg-3);
+}
+.td-io details[open] .td-input-preview {
+  display: none;
+}
+
+@media (max-width: 780px), (max-height: 520px) {
+  .td-view {
+    @apply flex flex-col;
+  }
+  .td-side {
+    display: contents;
+  }
+  .td-workflow,
+  .td-step-meta {
+    display: none;
+  }
+  .td-step-nav {
+    @apply min-w-0 flex-none;
+  }
+  .td-steps {
+    @apply flex flex-nowrap gap-[5px] overflow-y-hidden border-b border-b-w-line px-2.5 pt-1.5 pb-2.5;
+  }
+  .td-steps li {
+    @apply max-w-[65%] shrink-0;
+  }
+  .td-steps li + li {
+    margin: 0;
+  }
+  .td-step {
+    @apply flex gap-1.5 px-[9px] py-1.5;
+  }
+  .td-step-state {
+    flex-shrink: 0;
+  }
+  .td-step-state:not(:has(.td-step-attempt)),
+  .td-step-state > :first-child,
+  .td-step-attempt::before,
+  .td-steps li + li .td-step::before {
+    display: none;
+  }
+  .td-step-mark {
+    @apply size-4.5 shrink-0;
+  }
+  .td-actions {
+    @apply order-1 flex-row flex-wrap gap-1.5 p-1.5;
+  }
+  .td-control {
+    @apply flex-1 content-center gap-x-1 gap-y-px px-[7px] py-[5px] leading-[16px];
+  }
+  .td-control small {
+    @apply col-span-full text-[11px] leading-[14px];
+  }
+  .td-control > svg {
+    width: 13px;
+  }
+  .td-action-error {
+    width: 100%;
+  }
+  .td-step-head,
+  .td-step-log,
+  .td-step-dock,
+  .td-past {
+    padding: 8px 12px;
+  }
+  .td-step-log {
+    gap: 12px;
+  }
+}

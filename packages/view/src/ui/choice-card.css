@@ -1,0 +1,58 @@
+@reference "../index.css";
+
+.w-choices {
+  container-type: inline-size;
+}
+.w-choice {
+  @apply relative grid min-w-0 cursor-pointer grid-cols-[auto_1fr_auto] items-center gap-2.5 rounded-[9px] border border-w-line-2 bg-w-input px-3 py-2.5 text-w-fg-2;
+  transition:
+    background-color var(--w-motion),
+    border-color var(--w-motion);
+}
+.w-choice[data-layout='tiles'] {
+  @apply grid-cols-[1fr_auto] content-start gap-2 px-2.5;
+}
+.w-choice-copy {
+  @apply min-w-0 text-w-fg;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.w-choice[data-layout='tiles'] .w-choice-copy {
+  grid-area: 2 / 1 / 3 / -1;
+}
+.w-choice-mark {
+  @apply grid size-4 place-items-center rounded-full border border-w-fg-4;
+}
+.w-choice:hover:not(:has(:disabled)) {
+  @apply border-w-fg-4 bg-w-hover;
+}
+.w-choices[aria-invalid='true'] .w-choice:not(:has(:disabled)) {
+  border-color: --alpha(var(--color-w-red) / 55%);
+}
+.w-choices .w-choice:has(:checked) {
+  @apply border-w-blue text-w-blue;
+  background-color: --alpha(var(--color-w-blue) / 9%);
+  .w-choice-copy {
+    color: inherit;
+  }
+  .w-hint {
+    @apply text-w-fg-2;
+  }
+  .w-choice-mark {
+    @apply border-w-blue bg-w-blue text-w-on-accent;
+  }
+}
+.w-choice:has(:focus-visible) {
+  @apply outline-2 outline-offset-2 outline-w-blue;
+}
+.w-choice:has(:disabled) {
+  @apply cursor-not-allowed bg-w-sunken text-w-fg-3;
+  .w-choice-copy {
+    @apply text-w-fg-2;
+  }
+}
+@container (max-width: 300px) {
+  .w-choices > div.grid-cols-3 {
+    grid-template-columns: 1fr;
+  }
+}

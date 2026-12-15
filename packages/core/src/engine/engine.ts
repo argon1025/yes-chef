@@ -1,0 +1,190 @@
+import type { TaskDetail } from './contracts.js';
+import { ConfigError } from '../config/types.js';
+import type { TaskRecord } from '../records.js';
+import { answerApproval, processOfRun } from './agent-run.js';
+import { createChats } from './chats.js';
+import { createRuntime } from './runtime.js';
+import { Semaphore } from './semaphore.js';
+import { stopLive, requireTask, type Live } from './task-state.js';
+import { callTrigger, fireSchedule } from './create-task.js';
+import type { DeclareCommand } from './turn.js';
+import { declareTask } from './declare.js';
+import { latestResults } from './history.js';
+import * as human from './human.js';
+import { createLists } from './lists.js';
+import { createPlugins } from './plugins.js';
+import { recover } from './recovery.js';
+import { EngineError } from './types.js';
+import type { Engine, EngineDeps } from './ports.js';
+import { createWorkflows } from './workflows.js';
+
+export function createEngine(deps: EngineDeps): Engine {
+  const lifetime = new AbortController();
+  const runtime = createRuntime(deps, lifetime.signal);
+  const { execution, idle, subscribe, listAgents, track, getConfig, workflowName, getWorkflow, definitions } = runtime;
+  const { log, text, emit, signal, lock, newId, agents } = execution;
+  const { tasks, profiles, pluginData, pluginDir, a2ui, validate, checkCron } = deps;
+  const chats = createChats({ ...execution, track, workflowName }, deps.chats);
+  const plugins = createPlugins(
+    {
+      text,
+      log,
+      emit,
+      language: () => getConfig().language,
+      profiles,
+      pluginData,
+      pluginDir,
+      plugins: deps.plugins,
+      lock,
+      tasks,
+      workflows: deps.workflows,
+      fetchingPlugin: (id: string): boolean => lists.fetchingPlugin(id),
+    },
+    (origin, { id: profile, plugin, type, name }, created) => {
+      chats.recordSaved(origin?.chat, { kind: 'profile-saved', profile, plugin, type, name, created });
+    },
+  );
+  const services = { ...execution, ...definitions, lists: deps.lists };
+  const ctx = {
+    ...services,
+    tasks,
+    track,
+    pluginNode: plugins.pluginNode,
+    a2ui: () => (getConfig().a2ui ? a2ui : undefined),
+    slots: new Semaphore(() => getConfig().maxConcurrentAgents),
+    live: new Map<string, Live>(),
+  };
+  const lists = createLists(
+    { ...services, listTasks: () => tasks.list(), pluginSource: plugins.pluginSource },
+    (workflow, trigger, selection) => callTrigger(ctx, workflow, { caller: 'schedule', trigger, selection }),
+  );
+  const cron = deps.createCron((key) => {
+    if (signal.aborted) return;
+    void track(fireSchedule(ctx, lists.prepare, key)).catch((error: unknown) =>
+      log(`Could not process Cron job ${key}.`, error),
+    );
+  });
+  const workflows = createWorkflows(
+    {
+      signal,
+      emit,
+      lock,
+      newId,
+      getWorkflow,
+      agentIds: agents.ids,
+      agentInfo: runtime.agentInfo,
+      pluginRules: plugins.pluginRules,
+      workflows: deps.workflows,
+      lists: deps.lists,
+      tasks,
+      validate,
+      checkCron,
+      cron,
+    },
+    lists,
+    (origin, { id: workflow, definition }, created) => {
+      chats.recordSaved(origin?.chat, { kind: 'workflow-saved', workflow, name: definition.name, created });
+    },
+  );
+  const declare = (run: string, command: DeclareCommand) =>
+    lists.owns(run) ? lists.declare(run, command) : declareTask(ctx, run, command);
+
+  function act(taskId: string, op: (task: TaskRecord) => void | Promise<void>): Promise<TaskRecord> {
+    return lock(taskId, async () => {
+      await op(requireTask(ctx, taskId));
+      return requireTask(ctx, taskId);
+    });
+  }
+
+  function detail(taskId: string): TaskDetail {
+    const task = requireTask(ctx, taskId);
+    const runs = tasks.runs(taskId);
+    return { task, results: latestResults(runs), runs };
+  }
+
+  return {
+    system: deps.system,
+    async start() {
+      await recover(ctx);
+      await chats.start();
+      await workflows.syncCron();
+    },
+
+    async stop() {
+      lifetime.abort();
+      // We must remove from the queue first to avoid launching a pending task that was waiting for a returned
+      // slot.
+      for (const [taskId, live] of [...ctx.live]) {
+        if (live.kind === 'queued') stopLive(ctx, taskId, false);
+      }
+      for (const taskId of [...ctx.live.keys()]) stopLive(ctx, taskId, false);
+      lists.stop();
+      chats.stop();
+      cron.stop();
+      await idle();
+    },
+
+    idle,
+    getConfig,
+
+    async updateConfig(patch) {
+      let config;
+      try {
+        config = await deps.config.update(patch);
+      } catch (error) {
+        if (error instanceof ConfigError) {
+          throw new EngineError('INVALID', error.message);
+        }
+        throw error;
+      }
+      emit({ type: 'config', config });
+      // Once the limit is increased, the waiting task immediately receives the slot.
+      ctx.slots.wake();
+      return config;
+    },
+    listAgents,
+    ...plugins.api,
+    ...workflows.api,
+    listTasks(filter = {}) {
+      return tasks
+        .list()
+        .filter(
+          (task) =>
+            (filter.workflow === undefined || task.workflow === filter.workflow) &&
+            (filter.status === undefined || task.status === filter.status),
+        )
+        .reverse();
+    },
+    getTask: detail,
+
+    // Calling CLI inside a node is only valid for agent nodes. Plugin nodes use `ctx.task` to handle the task.
+    getTaskByRunId(run) {
+      const proc = processOfRun(ctx, run);
+      if (proc) return detail(proc.taskId);
+      throw new EngineError('NOT_FOUND', `Node run ${run} is not active.`);
+    },
+
+    async getTaskEvents(id, after, limit) {
+      requireTask(ctx, id);
+      const events = await tasks.events(id, after);
+      return limit === undefined ? events : events.slice(0, limit);
+    },
+    createTask: (workflow, request) => callTrigger(ctx, workflow, { ...request, caller: 'ui' }),
+    triggerByCli: (workflow, input) => callTrigger(ctx, workflow, { caller: 'cli', input }),
+
+    sendMessage: (task, text, display) => act(task, (record) => human.sendMessage(ctx, record, text, display)),
+    answerApproval: (task, approval, reply) => act(task, (record) => answerApproval(ctx, record, approval, reply)),
+    proceed: (task) => act(task, (record) => human.proceed(ctx, record)),
+    rerun: (task) => act(task, (record) => human.rerun(ctx, record)),
+    close: (task) => act(task, (record) => human.close(ctx, record)),
+    resume: (task) => act(task, (record) => human.resume(ctx, record)),
+    interrupt: (task) => act(task, (record) => human.interrupt(ctx, record)),
+    declareDone: (run, raw) => declare(run, { state: 'done', raw }),
+    declareAsk: (run) => declare(run, { state: 'ask' }),
+
+    ...chats.api,
+    getList: lists.get,
+    refreshList: lists.refresh,
+    subscribe,
+  };
+}

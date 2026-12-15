@@ -1,0 +1,76 @@
+import type { ChatStatus, TaskReason, TaskStatus, CurrentRun } from '@yes-chef/core/api';
+import { useT, type Translate } from './i18n';
+import { Badge, type Tone } from './ui';
+
+export const STATUS_TONE: Record<TaskStatus, Tone> = {
+  queued: 'grey',
+  running: 'blue',
+  waiting: 'sky',
+  'action-required': 'amber',
+  stopped: 'grey',
+  finished: 'green',
+};
+
+export const REASON_TONE: Record<TaskReason, Tone> = {
+  question: 'amber',
+  approval: 'amber',
+  review: 'amber',
+  error: 'red',
+  undeclared: 'red',
+  interrupted: 'grey',
+  done: 'green',
+  closed: 'grey',
+};
+
+export const CHAT_STATUS_TONE: Record<ChatStatus, Tone> = {
+  idle: 'grey',
+  running: STATUS_TONE.running,
+  approval: REASON_TONE.approval,
+};
+
+interface TaskStateLike {
+  status: TaskStatus;
+  reason?: TaskReason;
+  current?: CurrentRun | null;
+}
+
+export function stateTone({ status, reason }: TaskStateLike): Tone {
+  return reason ? REASON_TONE[reason] : STATUS_TONE[status];
+}
+
+export function displayReason(task: TaskStateLike) {
+  return task.reason === 'approval' && task.current?.approval?.questions ? 'question' : task.reason;
+}
+
+export function stateLabel(t: Translate, task: TaskStateLike) {
+  const { status } = task;
+  const reason = displayReason(task);
+  const name = t(`status.${status}`);
+  return reason ? `${name} · ${t(`reason.${reason}`)}` : name;
+}
+
+export function stateCaption(t: Translate, task: TaskStateLike) {
+  const reason = displayReason(task);
+  if (!reason || reason === 'done' || reason === 'closed') return stateLabel(t, task);
+  return t(`tasks.label.${reason}`);
+}
+
+export const isBusy = (status: ChatStatus) => status !== 'idle';
+
+// The task conversation and assistant conversation share a progress indicator, with status names translated
+// separately.
+export function StatusBadge(props: TaskStateLike | { chat: ChatStatus; question?: boolean }) {
+  const t = useT();
+  const status = 'chat' in props ? props.chat : props.status;
+  const tone = 'chat' in props ? CHAT_STATUS_TONE[props.chat] : stateTone(props);
+  return (
+    <Badge data-status={status} data-reason={'reason' in props ? props.reason : undefined} tone={tone}>
+      <i className="w-dot" data-pulse={status === 'running' ? '' : undefined} />
+      {'chat' in props
+        ? props.question
+          ? t('task.question.pending')
+          : t(`chatStatus.${props.chat}`)
+        : stateLabel(t, props)}
+    </Badge>
+  );
+}

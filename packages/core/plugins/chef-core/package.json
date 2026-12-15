@@ -1,0 +1,17 @@
+{
+  "name": "yes-chef-plugin-chef-core",
+  "version": "0.1.0",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "main": "index.js",
+  "keywords": [
+    "yes-chef-plugin"
+  ],
+  "yesChef": {
+    "apiVersion": 1,
+    "name": "%plugin.name%",
+    "description": "%plugin.description%",
+    "icon": "icon.svg"
+  }
+}

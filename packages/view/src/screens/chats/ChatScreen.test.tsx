@@ -1,0 +1,1022 @@
+import type { QueryClient } from '@tanstack/react-query';
+import { act, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import type {
+  AgentInfo,
+  ChatEvent,
+  ChatRecord,
+  ProfileInfo,
+} from '@yes-chef/core/api';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { queryKeys } from '../../api/keys';
+import { createQueryClient } from '../../api/query-client';
+import { applyStreamEvent } from '../../api/sync';
+import { RouteView } from '../../app/RouteView';
+import {
+  apiError,
+  chatRoutes,
+  noContent,
+  stubFetch,
+  type FakeRequest,
+} from '../../test/fetch';
+import { renderWithClient } from '../../test/query';
+import {
+  agentInfo,
+  chat,
+  chatEvent,
+  pluginList,
+  profileInfo,
+  workflowSummary,
+} from '../../test/records';
+
+const CLAUDE = agentInfo({
+  models: [
+    { id: 'sonnet', label: 'Sonnet' },
+    { id: 'opus', label: 'Opus' },
+  ],
+  permissionModes: [
+    { id: 'auto', label: 'Auto', default: true },
+    { id: 'plan', label: 'Plan' },
+  ],
+});
+const CODEX = agentInfo({
+  id: 'codex',
+  name: 'Codex',
+  models: [{ id: 'gpt', label: 'GPT', default: true }],
+  permissionModes: [{ id: 'safe', label: 'Safe', default: true }],
+});
+const BROKEN = agentInfo({
+  id: 'gemini',
+  name: 'Gemini',
+  status: 'error',
+  models: [],
+  permissionModes: [],
+  error: 'gemini를 찾을 수 없습니다',
+});
+
+const WORKFLOWS = [
+  workflowSummary(),
+  workflowSummary({ id: 'dev', name: 'Development' }),
+];
+
+/** Telegram bot plugin profile missing required secret (bot token) */
+const EMPTY_BOT = profileInfo({
+  id: 'p-9',
+  name: 'Notification bot',
+  secrets: [],
+});
+
+let client: QueryClient;
+let requests: FakeRequest[];
+
+beforeEach(() => {
+  client = createQueryClient();
+});
+
+function setup({
+  hash = '#/chats',
+  chats = [chat()],
+  events = {},
+  agents = [CLAUDE],
+  profiles = [EMPTY_BOT],
+  handlers = {},
+}: {
+  hash?: string;
+  chats?: ChatRecord[];
+  events?: Record<string, ChatEvent[]>;
+  agents?: AgentInfo[];
+  profiles?: ProfileInfo[];
+  handlers?: Parameters<typeof stubFetch>[0];
+} = {}) {
+  window.location.hash = hash;
+  requests = stubFetch({
+    ...chatRoutes(chats, events),
+    'GET /api/agents': agents,
+    'GET /api/workflows': WORKFLOWS,
+    'GET /api/profiles': profiles,
+    'GET /api/plugins': pluginList(),
+    ...handlers,
+  });
+  return renderWithClient(<RouteView />, client);
+}
+
+const box = () =>
+  screen.getByPlaceholderText('워크플로 도우미에게 보낼 메시지');
+const sendButton = () => screen.getByRole('button', { name: '보내기' });
+const chatList = () =>
+  screen.getByRole('complementary', { name: '도우미 대화 목록' });
+const sent = (method: string, url: string) =>
+  requests.filter(
+    (request) => request.method === method && request.url === url,
+  );
+
+async function send(text: string) {
+  await userEvent.type(box(), text);
+  await userEvent.click(sendButton());
+}
+
+describe('workflow assistant: screen', () => {
+  it('shows list of new conversations on left in order of recency, and responses in progress and approval pending', async () => {
+    setup({
+      chats: [
+        chat({ id: 'c-3', title: 'Notification setup', status: 'approval' }),
+        chat({ id: 'c-2', title: 'Improve development', status: 'running' }),
+        chat({ id: 'c-1', title: 'PR review setup' }),
+      ],
+    });
+
+    expect(
+      screen.getByRole('heading', { level: 1, name: '워크플로 도우미' }),
+    ).toBeInTheDocument();
+    const list = await within(chatList()).findByRole('list');
+    expect(
+      within(list)
+        .getAllByRole('link')
+        .map((link) => link.getAttribute('aria-label')),
+    ).toEqual([
+      'Notification setup, 승인 대기',
+      'Improve development, 응답 중',
+      'PR review setup',
+    ]);
+    expect(
+      within(chatList()).getByRole('link', { name: '새 대화' }),
+    ).toHaveAttribute('aria-current', 'page');
+  });
+
+  it('highlights selected conversation and displays it on the right, adds cost to the header if applicable', async () => {
+    setup({
+      hash: '#/chats/c-1',
+      chats: [
+        chat({ costUsd: 0.42 }),
+        chat({ id: 'c-2', title: 'Improve development' }),
+      ],
+    });
+
+    expect(
+      await screen.findByRole('heading', { level: 2, name: 'PR review setup' }),
+    ).toBeInTheDocument();
+    expect(
+      within(chatList()).getByRole('link', { name: 'PR review setup' }),
+    ).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByText('비용 $0.42')).toBeInTheDocument();
+
+    await userEvent.click(
+      within(chatList()).getByRole('link', { name: 'Improve development' }),
+    );
+
+    expect(
+      await screen.findByRole('heading', {
+        level: 2,
+        name: 'Improve development',
+      }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/비용/)).not.toBeInTheDocument();
+  });
+
+  it('states conversation not found and directs to new conversation', async () => {
+    setup({ hash: '#/chats/nope' });
+
+    expect(
+      await screen.findByRole('heading', { name: '대화를 찾을 수 없습니다' }),
+    ).toBeInTheDocument();
+    // There is a new conversation in the left list and a new conversation in the guidance
+    await userEvent.click(
+      screen.getAllByRole('link', { name: '새 대화' }).at(-1)!,
+    );
+
+    expect(window.location.hash).toBe('#/chats');
+  });
+
+  it('states no conversation exists', async () => {
+    setup({ chats: [] });
+
+    expect(
+      await within(chatList()).findByText('아직 대화가 없습니다'),
+    ).toBeInTheDocument();
+  });
+});
+
+describe('workflow assistant: new conversation', () => {
+  it('shows guidance and empty input field but does not create an empty conversation', async () => {
+    setup();
+
+    expect(screen.getByText('워크플로 생성·수정')).toBeInTheDocument();
+    expect(
+      screen.getByText('플러그인 설정 프로필 생성·수정'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('작업 히스토리 분석')).toBeInTheDocument();
+    expect(box()).toHaveValue('');
+    await screen.findByRole('combobox', { name: '에이전트' });
+    expect(sent('POST', '/api/chats')).toEqual([]);
+  });
+
+  it('appends example to draft and does not create conversation before user sends', async () => {
+    setup({ handlers: { 'GET /api/workflows': [] } });
+    await screen.findByRole('combobox', { name: '에이전트' });
+    await userEvent.type(box(), 'Existing draft');
+    await userEvent.click(
+      screen.getByRole('button', { name: '워크플로 생성·수정 예시 넣기' }),
+    );
+    expect(box()).toHaveProperty(
+      'value',
+      expect.stringContaining('Existing draft\n매일 오전 9시'),
+    );
+    expect(box()).toHaveFocus();
+    expect(
+      screen.queryByRole('button', { name: '워크플로' }),
+    ).not.toBeInTheDocument();
+    expect(sent('POST', '/api/chats')).toEqual([]);
+  });
+
+  it('returns a conversation after sending the first message and navigates to its address', async () => {
+    const created = chat({
+      id: 'c-new',
+      title: '새 워크플로',
+      status: 'running',
+      updatedAt: '2026-12-11T00:00:09.000Z',
+    });
+    setup({
+      chats: [],
+      handlers: {
+        'POST /api/chats': created,
+        'GET /api/chats/c-new/events': [
+          chatEvent(1, { kind: 'user', text: 'Create a PR review workflow' }),
+        ],
+      },
+    });
+    await screen.findByRole('option', { name: 'Claude' });
+    await userEvent.selectOptions(
+      screen.getByRole('combobox', { name: '에이전트' }),
+      'claude',
+    );
+    await userEvent.selectOptions(
+      screen.getByRole('combobox', { name: '모델' }),
+      'sonnet',
+    );
+
+    await send('Create a PR review workflow');
+
+    await waitFor(() => expect(window.location.hash).toBe('#/chats/c-new'));
+    expect(sent('POST', '/api/chats')[0]?.body).toEqual({
+      agent: 'claude',
+      model: 'sonnet',
+      text: 'Create a PR review workflow',
+    });
+    expect(
+      await screen.findByRole('heading', { level: 2, name: '새 워크플로' }),
+    ).toBeInTheDocument();
+    expect(
+      within(chatList()).getByRole('link', { name: '새 워크플로, 응답 중' }),
+    ).toHaveAttribute('aria-current', 'page');
+    // The created conversation is directly inserted into the response, so it is not received again
+    expect(sent('GET', '/api/chats/c-new')).toEqual([]);
+  });
+
+  it('keeps from sending until a user explicitly selects a conversation', async () => {
+    setup({
+      agents: [CLAUDE, CODEX],
+      chats: [chat({ agent: 'codex', model: 'gpt', permission: 'safe' })],
+    });
+    await screen.findByRole('option', { name: 'Codex' });
+    await userEvent.type(box(), 'Create it');
+    const agent = screen.getByRole('combobox', { name: '에이전트' });
+    expect(agent).toHaveValue('');
+    expect(sendButton()).toBeDisabled();
+    await userEvent.selectOptions(agent, 'codex');
+    expect(sendButton()).toBeDisabled();
+    await userEvent.selectOptions(
+      screen.getByRole('combobox', { name: '모델' }),
+      'gpt',
+    );
+    expect(sendButton()).toBeEnabled();
+    expect(screen.getByRole('combobox', { name: '권한 모드' })).toHaveValue('');
+  });
+
+  it('does not automatically select the only available agent', async () => {
+    setup({ agents: [BROKEN, CLAUDE], chats: [] });
+
+    const agent = await screen.findByRole('combobox', { name: '에이전트' });
+    await screen.findByRole('option', { name: 'Claude' });
+    expect(agent).toHaveValue('');
+    await userEvent.selectOptions(agent, 'claude');
+    expect(screen.getByRole('combobox', { name: '모델' })).toHaveValue('');
+    expect(screen.getByRole('combobox', { name: '모델' })).toHaveDisplayValue(
+      '모델 선택',
+    );
+    expect(
+      screen.getByRole('combobox', { name: '권한 모드' }),
+    ).toHaveDisplayValue('기본 권한 모드');
+    expect(screen.getByRole('option', { name: /Gemini/ })).toBeDisabled();
+  });
+
+  it('clears the model and permission mode when switching agents', async () => {
+    setup({ agents: [CLAUDE, CODEX], chats: [] });
+    const agent = await screen.findByRole('combobox', { name: '에이전트' });
+    await screen.findByRole('option', { name: 'Claude' });
+    expect(agent).toHaveValue('');
+    await userEvent.selectOptions(agent, 'claude');
+    await userEvent.selectOptions(
+      screen.getByRole('combobox', { name: '모델' }),
+      'opus',
+    );
+
+    await userEvent.selectOptions(agent, 'codex');
+
+    expect(screen.getByRole('combobox', { name: '모델' })).toHaveValue('');
+    expect(
+      within(screen.getByRole('combobox', { name: '모델' })).getByRole(
+        'option',
+        { name: 'GPT' },
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('shows the reason when no agents are available and blocks sending', async () => {
+    setup({ agents: [BROKEN], chats: [] });
+
+    expect(
+      await screen.findByText(
+        '사용 가능한 에이전트가 없어 메시지를 보낼 수 없습니다.',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText('Gemini: 모델 조회 실패 · gemini를 찾을 수 없습니다'),
+    ).toBeInTheDocument();
+    await userEvent.type(box(), 'Create it');
+    expect(sendButton()).toBeDisabled();
+  });
+
+  it('retains the original text when sending fails and displays the error', async () => {
+    setup({
+      chats: [],
+      handlers: {
+        'POST /api/chats': apiError(
+          'INVALID',
+          'Target workflow dev not found',
+          422,
+        ),
+      },
+    });
+    await screen.findByRole('option', { name: 'Claude' });
+    await userEvent.selectOptions(
+      screen.getByRole('combobox', { name: '에이전트' }),
+      'claude',
+    );
+    await userEvent.selectOptions(
+      screen.getByRole('combobox', { name: '모델' }),
+      'sonnet',
+    );
+
+    await send('Fix it');
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Target workflow dev not found',
+    );
+    expect(box()).toHaveValue('Fix it');
+    expect(window.location.hash).toBe('#/chats');
+  });
+});
+
+describe('workflow assistant: input field', () => {
+  it('displays the agent name as unselectable for a newly created conversation', async () => {
+    setup({ hash: '#/chats/c-1' });
+
+    const fixed = await screen.findByTitle(
+      '에이전트와 모델을 변경하려면 새 대화를 시작하세요.',
+    );
+    await waitFor(() => expect(fixed).toHaveTextContent('Claude'));
+    expect(
+      screen.queryByRole('combobox', { name: '에이전트' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('keeps the original model fixed and only sends updated permission mode', async () => {
+    setup({
+      hash: '#/chats/c-1',
+      chats: [chat({ model: 'opus' })],
+      handlers: {
+        'POST /api/chats/c-1/message': ({ body }: FakeRequest) => {
+          const sentOptions = body as { permission?: string };
+          return chat({
+            model: 'opus',
+            permission: sentOptions.permission,
+            updatedAt: '2026-12-11T00:00:05.000Z',
+          });
+        },
+      },
+    });
+    const model = await screen.findByRole('combobox', { name: '모델' });
+    await waitFor(() => expect(model).toHaveValue('opus'));
+
+    expect(model).toBeDisabled();
+    await userEvent.selectOptions(
+      screen.getByRole('combobox', { name: '권한 모드' }),
+      'plan',
+    );
+    await send('First');
+    await waitFor(() => expect(box()).toHaveValue(''));
+    await send('Second');
+
+    await waitFor(() =>
+      expect(
+        sent('POST', '/api/chats/c-1/message').map((request) => request.body),
+      ).toEqual([{ text: 'First', permission: 'plan' }, { text: 'Second' }]),
+    );
+  });
+
+  it('+ attaches the target workflow as a chip and removes it with ×, then sends with ID and clears the chip', async () => {
+    setup({
+      hash: '#/chats/c-1',
+      handlers: { 'POST /api/chats/c-1/message': chat() },
+    });
+    await screen.findByRole('heading', { level: 2, name: 'PR review setup' });
+    const picker = screen.getByRole('button', { name: '워크플로' });
+
+    await userEvent.click(picker);
+    await userEvent.click(
+      await screen.findByRole('menuitem', { name: 'Development' }),
+    );
+    await userEvent.click(picker);
+    // The attached workflow cannot be selected again
+    expect(
+      screen.queryByRole('menuitem', { name: 'Development' }),
+    ).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('menuitem', { name: 'PR review' }));
+    const chips = screen.getByRole('list', { name: '대상 워크플로' });
+    expect(within(chips).getAllByRole('listitem')).toHaveLength(2);
+
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Development 선택 해제' }),
+    );
+    await send('Fix the review node');
+
+    await waitFor(() =>
+      expect(sent('POST', '/api/chats/c-1/message')[0]?.body).toEqual({
+        text: 'Fix the review node',
+        workflows: ['pr-review'],
+      }),
+    );
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('list', { name: '대상 워크플로' }),
+      ).not.toBeInTheDocument(),
+    );
+  });
+
+  it('returns response even if sending is possible and stops if response is pending or approval is awaited', async () => {
+    setup({
+      hash: '#/chats/c-1',
+      chats: [chat({ status: 'running' })],
+      handlers: {
+        'POST /api/chats/c-1/interrupt': chat({
+          updatedAt: '2026-12-11T00:00:05.000Z',
+        }),
+      },
+    });
+    await screen.findByRole('heading', { level: 2, name: 'PR review setup' });
+    await userEvent.type(box(), 'Look at this too');
+    expect(sendButton()).toBeEnabled();
+
+    await userEvent.click(screen.getByRole('button', { name: '중단' }));
+
+    expect(sent('POST', '/api/chats/c-1/interrupt')).toHaveLength(1);
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('button', { name: '중단' }),
+      ).not.toBeInTheDocument(),
+    );
+  });
+
+  it('hides the stop action for idle conversations', async () => {
+    setup({ hash: '#/chats/c-1' });
+    await screen.findByRole('heading', { level: 2, name: 'PR review setup' });
+
+    expect(
+      screen.queryByRole('button', { name: '중단' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('keeps minimal text unchanged and shows reason if sending fails', async () => {
+    setup({
+      hash: '#/chats/c-1',
+      handlers: {
+        'POST /api/chats/c-1/message': apiError(
+          'CONFLICT',
+          '대화를 이어 갈 수 없습니다',
+          409,
+        ),
+      },
+    });
+    await screen.findByRole('heading', { level: 2, name: 'PR review setup' });
+
+    await send('다시');
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      '대화를 이어 갈 수 없습니다',
+    );
+    expect(box()).toHaveValue('다시');
+  });
+});
+
+describe('workflow assistant: record', () => {
+  const log = () => screen.getByRole('log', { name: '도우미 대화 기록' });
+
+  async function openWith(
+    events: ChatEvent[],
+    options: Parameters<typeof setup>[0] = {},
+  ) {
+    setup({ hash: '#/chats/c-1', events: { 'c-1': events }, ...options });
+    await screen.findByRole('log', { name: '도우미 대화 기록' });
+  }
+
+  it('keeps no request for profile or plugin list in regular conversations', async () => {
+    await openWith([
+      chatEvent(1, { kind: 'user', text: 'Regular conversation' }),
+    ]);
+    await within(log()).findByText('Regular conversation');
+    expect(sent('GET', '/api/plugins')).toHaveLength(0);
+    expect(sent('GET', '/api/profiles')).toHaveLength(0);
+  });
+
+  it('keeps subscribing to workflow and plugin, profile once each even if records accumulate', async () => {
+    const events = Array.from({ length: 20 }, (_, i) => [
+      chatEvent(3 * i + 1, {
+        kind: 'user',
+        text: '작업 ' + i,
+        workflows: [{ id: 'dev', name: 'Development' }],
+      }),
+      chatEvent(3 * i + 2, {
+        kind: 'workflow-saved',
+        workflow: 'dev',
+        name: 'Development',
+        created: false,
+      }),
+      chatEvent(3 * i + 3, {
+        kind: 'profile-saved',
+        profile: 'p-9',
+        plugin: 'telegram',
+        type: 'bot',
+        name: 'Notification bot',
+        created: false,
+      }),
+    ]).flat();
+    await openWith(events);
+    expect(
+      await within(log()).findAllByText('필수 시크릿 1개 미입력'),
+    ).toHaveLength(20);
+    for (const queryKey of [
+      queryKeys.workflows.list,
+      queryKeys.plugins,
+      queryKeys.profiles,
+    ]) {
+      expect
+        .soft(
+          client
+            .getQueryCache()
+            .find({ queryKey, exact: false })
+            ?.getObserversCount(),
+          queryKey[0],
+        )
+        .toBe(1);
+    }
+  });
+
+  it('shows selected workflow as a chip alongside user message. Clicking it navigates to that workflow', async () => {
+    await openWith([
+      chatEvent(1, {
+        kind: 'user',
+        text: 'Fix both',
+        workflows: [
+          { id: 'pr-review', name: 'PR review' },
+          { id: 'dev', name: 'Development' },
+        ],
+      }),
+      chatEvent(2, {
+        kind: 'text',
+        parts: [{ type: 'text', text: 'Updated **two workflows**' }],
+      }),
+    ]);
+
+    const chips = await within(log()).findByRole('list', {
+      name: '대상 워크플로',
+    });
+    expect(within(log()).getByText('Fix both')).toBeInTheDocument();
+    expect(within(log()).getByText('two workflows').tagName).toBe('STRONG');
+
+    await userEvent.click(
+      within(chips).getByRole('link', { name: /Development/ }),
+    );
+
+    expect(window.location.hash).toBe('#/workflows/dev');
+  });
+
+  it('shows workflow card with creation/edit and current name. Clicking open navigates to the workflow', async () => {
+    await openWith([
+      chatEvent(1, {
+        kind: 'workflow-saved',
+        workflow: 'dev',
+        name: 'Development(옛 이름)',
+        created: true,
+      }),
+      chatEvent(2, {
+        kind: 'workflow-saved',
+        workflow: 'dev',
+        name: 'Development(옛 이름)',
+        created: false,
+      }),
+    ]);
+
+    expect(await within(log()).findByText('워크플로 생성')).toBeInTheDocument();
+    expect(within(log()).getByText('워크플로 수정')).toBeInTheDocument();
+    const open = await within(log()).findAllByRole('link', {
+      name: 'Development 열기',
+    });
+    expect(open).toHaveLength(2);
+
+    await userEvent.click(open[0]!);
+
+    expect(window.location.hash).toBe('#/workflows/dev');
+  });
+
+  it('shows deletion in record name and prevents opening for deleted workflows', async () => {
+    await openWith([
+      chatEvent(1, {
+        kind: 'workflow-saved',
+        workflow: 'gone',
+        name: '지운 워크플로',
+        created: true,
+      }),
+    ]);
+
+    const card = (await within(log()).findByText('지운 워크플로')).closest(
+      'li',
+    )!;
+    expect(await within(card).findByText('삭제됨')).toBeInTheDocument();
+    expect(within(card).getByRole('button', { name: '열기' })).toBeDisabled();
+  });
+
+  it('returns empty required secret with current plugin profile and updates immediately when plugin profile form is filled', async () => {
+    await openWith(
+      [
+        chatEvent(1, {
+          kind: 'profile-saved',
+          profile: 'p-9',
+          plugin: 'telegram',
+          type: 'bot',
+          name: 'Notification bot',
+          created: true,
+        }),
+      ],
+      {
+        handlers: {
+          'PUT /api/profiles/p-9': {
+            ...EMPTY_BOT,
+            secrets: ['botToken'],
+            updatedAt: '2026-12-11T00:00:05.000Z',
+          },
+        },
+      },
+    );
+
+    const card = (
+      await within(log()).findByText('플러그인 설정 프로필 생성')
+    ).closest('li')!;
+    expect(await within(card).findByText('Telegram · 봇')).toBeInTheDocument();
+    expect(
+      await within(card).findByText('필수 시크릿 1개 미입력'),
+    ).toBeInTheDocument();
+
+    await userEvent.click(
+      within(card).getByRole('button', {
+        name: 'Notification bot 시크릿 입력',
+      }),
+    );
+    const dialog = await screen.findByRole('dialog', {
+      name: '플러그인 설정 프로필 수정 · Telegram / 봇',
+    });
+    // The card does not include input fields
+    expect(within(card).queryByRole('textbox')).not.toBeInTheDocument();
+    await userEvent.type(within(dialog).getByLabelText(/봇 토큰/), 'secret');
+    await userEvent.click(within(dialog).getByRole('button', { name: '저장' }));
+
+    expect(
+      await within(card).findByText('필수 시크릿 입력 완료'),
+    ).toBeInTheDocument();
+    expect(
+      within(card).getByRole('button', { name: 'Notification bot 수정' }),
+    ).toHaveTextContent('수정');
+    expect(sent('PUT', '/api/profiles/p-9')[0]?.body).toMatchObject({
+      name: 'Notification bot',
+      values: { botToken: 'secret' },
+    });
+  });
+
+  it('keeps deleted plugin profile visible and disables the button', async () => {
+    await openWith(
+      [
+        chatEvent(1, {
+          kind: 'profile-saved',
+          profile: 'p-9',
+          plugin: 'telegram',
+          type: 'bot',
+          name: 'Notification bot',
+          created: false,
+        }),
+      ],
+      { profiles: [] },
+    );
+
+    const card = (
+      await within(log()).findByText('플러그인 설정 프로필 수정')
+    ).closest('li')!;
+    expect(await within(card).findByText('삭제됨')).toBeInTheDocument();
+    expect(
+      within(card).getByRole('button', { name: 'Notification bot 수정' }),
+    ).toBeDisabled();
+  });
+
+  it('shows error and interruption in a notification line, failed turn in a conversation line', async () => {
+    await openWith([
+      chatEvent(1, {
+        kind: 'error',
+        message: 'Could not start the agent',
+      }),
+      chatEvent(2, { kind: 'human', action: 'interrupt' }),
+      chatEvent(3, { kind: 'turn-end', ok: false, message: 'Limit exceeded' }),
+    ]);
+
+    expect(
+      await within(log()).findByText('대화를 계속할 수 없습니다'),
+    ).toBeInTheDocument();
+    expect(
+      within(log()).getByText('Could not start the agent'),
+    ).toBeInTheDocument();
+    expect(within(log()).getByText(/사용자 동작: 중단/)).toBeInTheDocument();
+    expect(
+      within(log()).getByText('턴을 처리하는 중에 오류가 발생했습니다.'),
+    ).toBeInTheDocument();
+    expect(within(log()).getByText('Limit exceeded')).toBeInTheDocument();
+  });
+
+  it('appends chat-event from stream to the record', async () => {
+    await openWith([chatEvent(1, { kind: 'user', text: '시작' })]);
+    await within(log()).findByText('시작');
+
+    act(() =>
+      applyStreamEvent(client, {
+        type: 'chat-event',
+        chatId: 'c-1',
+        event: chatEvent(2, {
+          kind: 'text',
+          parts: [{ type: 'text', text: 'Continuing the answer' }],
+        }),
+      }),
+    );
+
+    expect(
+      await within(log()).findByText('Continuing the answer'),
+    ).toBeInTheDocument();
+  });
+
+  it('shows conversation as missing when opened conversation is deleted elsewhere', async () => {
+    let deleted = false;
+    await openWith([], {
+      handlers: {
+        'GET /api/chats/c-1': () =>
+          deleted ? apiError('NOT_FOUND', 'Missing chat', 404) : chat(),
+      },
+    });
+    await screen.findByRole('heading', { level: 2, name: 'PR review setup' });
+
+    deleted = true;
+    act(() =>
+      applyStreamEvent(client, { type: 'chat-deleted', chatId: 'c-1' }),
+    );
+
+    expect(
+      await screen.findByRole('heading', { name: '대화를 찾을 수 없습니다' }),
+    ).toBeInTheDocument();
+  });
+});
+
+describe('workflow assistant: tool usage approval', () => {
+  it('AskUserQuestion sends a single or multiple selection and direct input without an allow button', async () => {
+    const options = [
+      { label: 'opus', description: 'Long task' },
+      { label: 'sonnet', description: 'Short task' },
+    ];
+    const approval = {
+      id: 'q',
+      tool: 'AskUserQuestion',
+      questions: [
+        {
+          header: '모델',
+          question: 'Which model?',
+          options,
+          allowCustom: true,
+        },
+        {
+          header: '대상',
+          question: 'Which model should I compare?',
+          options,
+          multiSelect: true,
+          allowCustom: true,
+        },
+        {
+          header: '이름',
+          question: 'What is the name?',
+          options: [],
+          allowCustom: true,
+        },
+      ],
+    };
+    setup({
+      hash: '#/chats/c-1',
+      chats: [chat({ status: 'approval', approval })],
+      events: {
+        'c-1': [chatEvent(1, { kind: 'approval-request', ...approval })],
+      },
+      handlers: {
+        'POST /api/chats/c-1/approval': chat({
+          status: 'running',
+          updatedAt: '2026-12-11T00:00:05.000Z',
+        }),
+      },
+    });
+    const card = within(
+      await screen.findByRole('region', { name: '에이전트 질문' }),
+    );
+    expect(screen.getAllByText('Which model?')).toHaveLength(1);
+    expect(
+      card.queryByRole('button', { name: '허용' }),
+    ).not.toBeInTheDocument();
+    const submit = card.getByRole('button', { name: '답변 보내기' });
+    expect(submit).toBeDisabled();
+    await userEvent.click(card.getByRole('radio', { name: 'opus' }));
+    await userEvent.click(card.getByRole('radio', { name: 'sonnet' }));
+    await userEvent.click(card.getByRole('checkbox', { name: 'opus' }));
+    await userEvent.click(card.getByRole('checkbox', { name: 'sonnet' }));
+    expect(submit).toBeDisabled();
+    await userEvent.type(card.getAllByRole('textbox')[2]!, 'QA');
+    expect(submit).toBeEnabled();
+    await userEvent.click(submit);
+    expect(sent('POST', '/api/chats/c-1/approval')[0]?.body).toEqual({
+      id: 'q',
+      answers: [['sonnet'], ['opus', 'sonnet'], ['QA']],
+    });
+    act(() =>
+      applyStreamEvent(client, {
+        type: 'chat-event',
+        chatId: 'c-1',
+        event: chatEvent(2, {
+          kind: 'approval-answer',
+          id: 'q',
+          allow: true,
+          answers: [['sonnet'], ['opus', 'sonnet'], ['QA']],
+        }),
+      }),
+    );
+    expect(await screen.findByText('opus, sonnet')).toBeInTheDocument();
+    expect(screen.getByText('답변 완료')).toBeInTheDocument();
+  });
+  it('waits for approval and presents an approval card for allow or deny', async () => {
+    setup({
+      hash: '#/chats/c-1',
+      chats: [
+        chat({
+          status: 'approval',
+          approval: { id: 'a1', tool: 'Bash', input: { command: 'ls' } },
+        }),
+      ],
+      events: {
+        'c-1': [
+          chatEvent(1, {
+            kind: 'approval-request',
+            id: 'a1',
+            tool: 'Bash',
+            input: { command: 'ls' },
+          }),
+        ],
+      },
+      handlers: {
+        'POST /api/chats/c-1/approval': chat({
+          status: 'running',
+          updatedAt: '2026-12-11T00:00:05.000Z',
+        }),
+      },
+    });
+
+    const card = await screen.findByRole('region', { name: '도구 사용 승인' });
+    expect(within(card).getByText(/"command": "ls"/)).toBeInTheDocument();
+
+    await userEvent.click(within(card).getByRole('button', { name: '허용' }));
+
+    expect(sent('POST', '/api/chats/c-1/approval')[0]?.body).toEqual({
+      id: 'a1',
+      allow: true,
+    });
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('region', { name: '도구 사용 승인' }),
+      ).not.toBeInTheDocument(),
+    );
+  });
+});
+
+describe('assistant: deletes workflow', () => {
+  it('keeps confirmation prompt and retains created workflow and plugin profile settings when closing conversation and navigating to new conversation', async () => {
+    setup({
+      hash: '#/chats/c-1',
+      handlers: { 'DELETE /api/chats/c-1': noContent() },
+    });
+    await screen.findByRole('heading', { level: 2, name: 'PR review setup' });
+
+    await userEvent.click(
+      screen.getByRole('button', { name: 'PR review setup 대화 삭제' }),
+    );
+    const dialog = screen.getByRole('dialog', { name: '대화 삭제' });
+    expect(dialog).toHaveTextContent(
+      '이 대화에서 만든 워크플로와 플러그인 설정 프로필은 유지됩니다.',
+    );
+    await userEvent.click(within(dialog).getByRole('button', { name: '삭제' }));
+
+    await waitFor(() => expect(window.location.hash).toBe('#/chats'));
+    expect(sent('DELETE', '/api/chats/c-1')).toHaveLength(1);
+    expect(
+      within(chatList()).queryByRole('link', { name: 'PR review setup' }),
+    ).not.toBeInTheDocument();
+    expect(client.getQueryData(queryKeys.chats.list)).toEqual([]);
+  });
+
+  it('keeps stream chat-deleted before response and redirects to new conversation', async () => {
+    let answer: (response: Response) => void = () => {};
+    setup({
+      hash: '#/chats/c-1',
+      handlers: {
+        'DELETE /api/chats/c-1': () =>
+          new Promise<Response>((resolve) => (answer = resolve)),
+      },
+    });
+    await screen.findByRole('heading', { level: 2, name: 'PR review setup' });
+    await userEvent.click(
+      screen.getByRole('button', { name: 'PR review setup 대화 삭제' }),
+    );
+    await userEvent.click(
+      within(screen.getByRole('dialog', { name: '대화 삭제' })).getByRole(
+        'button',
+        { name: '삭제' },
+      ),
+    );
+
+    act(() =>
+      applyStreamEvent(client, { type: 'chat-deleted', chatId: 'c-1' }),
+    );
+    expect(
+      screen.getByRole('dialog', { name: '대화 삭제' }),
+    ).toBeInTheDocument();
+    answer(noContent());
+
+    await waitFor(() => expect(window.location.hash).toBe('#/chats'));
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('dialog', { name: '대화 삭제' }),
+      ).not.toBeInTheDocument(),
+    );
+  });
+
+  it('keeps conversation from being deleted when in response or awaiting approval by showing reason', async () => {
+    setup({ chats: [chat({ status: 'running' })] });
+
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'PR review setup 대화 삭제' }),
+    );
+
+    const dialog = screen.getByRole('dialog', { name: '대화 삭제' });
+    expect(dialog).toHaveTextContent(
+      '응답 중이거나 승인 대기 중인 대화는 먼저 ‘중단’을 누른 뒤 삭제하세요.',
+    );
+    expect(within(dialog).getByRole('button', { name: '삭제' })).toBeDisabled();
+  });
+
+  it('returns reason when workflow engine rejects and keeps window open', async () => {
+    setup({
+      handlers: {
+        'DELETE /api/chats/c-1': apiError(
+          'CONFLICT',
+          '응답 중인 대화는 지울 수 없습니다',
+          409,
+        ),
+      },
+    });
+
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'PR review setup 대화 삭제' }),
+    );
+    const dialog = screen.getByRole('dialog', { name: '대화 삭제' });
+    await userEvent.click(within(dialog).getByRole('button', { name: '삭제' }));
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      '응답 중인 대화는 지울 수 없습니다',
+    );
+  });
+});

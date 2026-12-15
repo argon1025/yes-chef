@@ -1,0 +1,5 @@
+dist
+release
+coverage
+pnpm-lock.yaml
+packages/*/src/build-config.generated.ts

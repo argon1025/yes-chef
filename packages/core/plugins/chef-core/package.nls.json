@@ -1,0 +1,11 @@
+{
+  "plugin.name": "Chef's Tools",
+  "plugin.description": "Basic tools provided by yes-chef",
+  "node.notify.name": "Send notification",
+  "node.notify.description": "Sends an OS notification and an in-app notification. Produces no result.",
+  "node.notify.input.title.title": "Title",
+  "node.notify.input.body.title": "Body",
+  "node.set-title.name": "Set task title",
+  "node.set-title.description": "Changes the title of this task",
+  "node.set-title.input.title.title": "Title"
+}

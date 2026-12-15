@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none">
+  <!-- Include the background because the icon fills its frame. Set explicit colors because an img cannot inherit text color. -->
+  <rect width="24" height="24" rx="5" fill="#F97316"/>
+  <g fill="#FFFFFF">
+    <circle cx="8.3" cy="10.6" r="3.3"/>
+    <circle cx="12" cy="8.5" r="4"/>
+    <circle cx="15.7" cy="10.6" r="3.3"/>
+    <rect x="7.7" y="10.5" width="8.6" height="6.2"/>
+    <rect x="7.3" y="16.3" width="9.4" height="3.2" rx="0.8"/>
+  </g>
+  <path d="M10.4 13v3M13.6 13v3" stroke="#FDBA74" stroke-width="1" stroke-linecap="round"/>
+  <path d="M7.3 16.4h9.4" stroke="#C2410C" stroke-width="0.8"/>
+</svg>

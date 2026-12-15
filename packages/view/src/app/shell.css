@@ -1,0 +1,28 @@
+@reference '../index.css';
+
+.w-app {
+  @apply relative isolate flex size-full overflow-hidden;
+}
+
+/* Light pulsing at the edges of the frame */
+.w-app::before {
+  @apply pointer-events-none absolute inset-0 -z-1;
+  background: var(--w-wallpaper);
+  content: '';
+}
+
+.w-main {
+  @apply my-2 mr-2 ml-0 flex min-w-0 flex-1 flex-col overflow-hidden rounded-w-lg border border-w-line bg-w-panel;
+  box-shadow: var(--w-shadow-card);
+}
+
+.w-main > :first-child {
+  animation: w-appear var(--w-enter);
+}
+
+.w-app:has(> .w-main > [data-expanded-screen]) > .w-side {
+  display: none;
+}
+.w-main:has(> [data-expanded-screen]) {
+  margin-left: 8px;
+}

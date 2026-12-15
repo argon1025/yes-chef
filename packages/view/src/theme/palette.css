@@ -1,0 +1,106 @@
+/*
+ * light-dark (white, dark) follows the closest color scheme. The new theme only overrides the required tokens
+ * from either mode, based on [data-theme='id'].
+ */
+@theme static {
+  --color-w-page: light-dark(#f1f2f5, #101012);
+  --color-w-panel: light-dark(#fff, #121214);
+  --color-w-sunken: light-dark(#f6f7f9, #0f0f11);
+  --color-w-raised: light-dark(#fff, #1a1a1d);
+  --color-w-raised-2: light-dark(#f3f4f7, #222225);
+  --color-w-overlay: light-dark(#fff, #202023);
+  --color-w-fg: light-dark(#191a20, #f2f2f4);
+  --color-w-fg-2: light-dark(#494b56, #bfbfc7);
+  --color-w-fg-3: light-dark(#666976, #94949f);
+  --color-w-fg-4: light-dark(#9a9daa, #686872);
+  --color-w-line: light-dark(rgb(20 24 40 / 0.09), rgb(255 255 255 / 0.075));
+  --color-w-line-2: light-dark(rgb(20 24 40 / 0.16), rgb(255 255 255 / 0.135));
+  --color-w-hover: light-dark(rgb(25 27 45 / 0.045), rgb(255 255 255 / 0.055));
+  --color-w-press: light-dark(rgb(25 27 45 / 0.085), rgb(255 255 255 / 0.1));
+  --color-w-input: light-dark(#fff, rgb(255 255 255 / 0.035));
+  --color-w-button: light-dark(#fff, rgb(255 255 255 / 0.055));
+  --color-w-primary: light-dark(#202126, #f0f0f2);
+  --color-w-primary-hover: light-dark(#35363e, #fff);
+  --color-w-on-primary: light-dark(#fff, #18181b);
+  --color-w-on-accent: light-dark(#fff, #0c1929);
+  --color-w-blue: light-dark(#195ec7, #68a9ff);
+  --color-w-amber: light-dark(#905600, #f8bc57);
+  --color-w-green: light-dark(#08774f, #54d6a1);
+  --color-w-red: light-dark(#c33140, #ff797c);
+  --color-w-orange: light-dark(#ba490e, #ff935f);
+  --color-w-violet: light-dark(#6c43c6, #b29bff);
+  --color-w-sky: light-dark(#006d95, #55c8f6);
+  --color-w-lime: light-dark(#507108, #b6e35c);
+  --color-w-pink: light-dark(#b42770, #f58fc1);
+  --color-w-indigo: light-dark(#4a52c7, #9baaff);
+  --color-w-teal: light-dark(#047166, #4fd6be);
+  --color-w-grid: light-dark(#d8dae1, #303036);
+  --color-w-edge: light-dark(#8c909e, #64646e);
+}
+
+@layer base {
+  :root,
+  [data-scheme='dark'] {
+    color-scheme: dark;
+    --w-wallpaper:
+      radial-gradient(ellipse 58% 85% at 0% 52%, #482329, transparent 73%),
+      radial-gradient(ellipse 64% 30% at 42% 0, #321931, transparent 85%),
+      radial-gradient(ellipse 75% 55% at 25% 105%, #2a172f, transparent 72%),
+      radial-gradient(ellipse 45% 70% at 100% 78%, #191d36, transparent);
+  }
+
+  [data-scheme='light'] {
+    color-scheme: light;
+    --w-wallpaper:
+      radial-gradient(ellipse 55% 80% at 0% 48%, #fce0d8, transparent 76%),
+      radial-gradient(ellipse 60% 36% at 30% 0, #faedf1, transparent 85%),
+      radial-gradient(ellipse 70% 52% at 20% 105%, #eae1f6, transparent 72%),
+      radial-gradient(ellipse 45% 70% at 100% 78%, #dce6fa, transparent);
+  }
+
+  :root,
+  [data-theme] {
+    --w-sidebar: light-dark(rgb(255 255 255 / 0.17), rgb(255 255 255 / 0.015));
+    --w-sidebar-muted: color-mix(
+      in srgb,
+      var(--color-w-fg-3) 65%,
+      var(--color-w-fg-2)
+    );
+    --w-search: light-dark(rgb(255 255 255 / 0.6), rgb(0 0 0 / 0.15));
+    --w-selected: light-dark(rgb(255 255 255 / 0.88), rgb(255 255 255 / 0.1));
+    --w-switcher: light-dark(rgb(255 255 255 / 0.34), rgb(0 0 0 / 0.17));
+    --w-switcher-active: light-dark(#fff, rgb(255 255 255 / 0.13));
+    --w-shadow-sm: 0 1px 2px light-dark(rgb(17 20 36 / 0.05), rgb(0 0 0 / 0.2));
+    --w-shadow-card:
+      0 4px 12px light-dark(rgb(17 20 36 / 0.06), rgb(0 0 0 / 0.2)),
+      var(--w-shadow-sm);
+    --w-shadow-menu:
+      0 12px 38px light-dark(rgb(17 20 36 / 0.12), rgb(0 0 0 / 0.45)),
+      0 2px 6px light-dark(rgb(17 20 36 / 0.06), rgb(0 0 0 / 0.25));
+    --w-shadow-dialog:
+      0 24px 80px light-dark(rgb(17 20 36 / 0.18), rgb(0 0 0 / 0.54)),
+      var(--w-shadow-menu);
+    --w-dim: light-dark(rgb(24 25 34 / 0.26), rgb(0 0 0 / 0.58));
+    --w-focus-outline: 2px solid --alpha(var(--color-w-blue) / 75%);
+    --w-focus-ring: 0 0 0 3px --alpha(var(--color-w-blue) / 16%);
+    --w-motion: 160ms cubic-bezier(0.2, 0.75, 0.3, 1);
+    --w-enter: 260ms cubic-bezier(0.2, 0.7, 0.15, 1);
+  }
+}
+
+/*
+ * The preview's default values do not inherit colors changed in the current skin. instead, they are taken from
+ * the build time.
+ */
+@layer theme {
+  :where([data-theme] [data-theme]) {
+    --color-w-page: --theme(--color-w-page inline);
+    --color-w-panel: --theme(--color-w-panel inline);
+    --color-w-fg: --theme(--color-w-fg inline);
+    --color-w-fg-2: --theme(--color-w-fg-2 inline);
+    --color-w-line: --theme(--color-w-line inline);
+    --color-w-line-2: --theme(--color-w-line-2 inline);
+    --color-w-hover: --theme(--color-w-hover inline);
+    --color-w-blue: --theme(--color-w-blue inline);
+  }
+}

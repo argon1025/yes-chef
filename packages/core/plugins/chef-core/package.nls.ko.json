@@ -1,0 +1,11 @@
+{
+  "plugin.name": "셰프의 도구",
+  "plugin.description": "yes-chef에서 제공하는 기본 도구 모음",
+  "node.notify.name": "알림 보내기",
+  "node.notify.description": "OS 알림과 화면 안 알림을 보냅니다. 결과는 만들지 않습니다.",
+  "node.notify.input.title.title": "제목",
+  "node.notify.input.body.title": "내용",
+  "node.set-title.name": "작업 제목 변경",
+  "node.set-title.description": "이 작업의 제목을 바꿉니다",
+  "node.set-title.input.title.title": "제목"
+}

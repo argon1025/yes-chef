@@ -1,0 +1,568 @@
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  stat,
+  writeFile,
+} from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { delimiter, join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type {
+  ApiError,
+  PluginInfo,
+  TaskDetail,
+  TaskEvent,
+  TaskRecord,
+} from './api-types.js';
+import type { ProfileInfo } from './profiles/types.js';
+import { createConfigStore } from './config/config-store.js';
+import { API_URL_ENV } from './config/types.js';
+import {
+  createBuiltinAdapters,
+  startCore,
+  type CoreOptions,
+  type RunningCore,
+} from './index.js';
+import { FakeAdapter } from './test-support/fake-adapter.js';
+import { agentNode, pluginNode, workflow } from './test-support/workflows.js';
+
+let home: string;
+let core: RunningCore | undefined;
+let adapter: FakeAdapter;
+
+beforeEach(async () => {
+  home = await mkdtemp(join(tmpdir(), 'yes-chef-core-'));
+});
+
+afterEach(async () => {
+  await core?.close();
+  core = undefined;
+  await rm(home, { recursive: true, force: true });
+});
+
+/** Update checks prevent GitHub calls in tests. */
+const offline: typeof fetch = () => Promise.reject(new Error('offline'));
+
+async function open(options: Partial<CoreOptions> = {}): Promise<RunningCore> {
+  adapter = new FakeAdapter();
+  core = await startCore({
+    home,
+    version: '1.2.3',
+    port: 0,
+    cliEntry: '/app/cli/main.js',
+    adapters: [adapter],
+    fetch: offline,
+    ...options,
+  });
+  return core;
+}
+
+/**
+ * Place a plugin that includes one plugin profile type in the user plugin
+ * folder. The code is located in the `package/` directory.
+ */
+async function addPlugin(): Promise<void> {
+  const dir = join(home, 'plugins', 'demo', 'package');
+  await mkdir(dir, { recursive: true });
+  await writeFile(
+    join(dir, 'package.json'),
+    JSON.stringify({
+      name: 'demo',
+      type: 'module',
+      main: 'index.js',
+      yesChef: { apiVersion: 1, name: 'demo' },
+    }),
+  );
+  await writeFile(
+    join(dir, 'index.js'),
+    `export default {
+  profiles: {
+    bot: {
+      name: 'Bot',
+      schema: {
+        type: 'object',
+        properties: { token: { type: 'string', format: 'password' } },
+        required: ['token'],
+      },
+    },
+  },
+};
+`,
+  );
+}
+
+function api(path: string, body?: unknown): Promise<Response> {
+  return fetch(`${core!.url}${path}`, {
+    method: body === undefined ? 'GET' : 'POST',
+    ...(body === undefined
+      ? {}
+      : {
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+        }),
+  });
+}
+
+async function createTask(): Promise<TaskRecord> {
+  const saved = await api('/api/workflows', {
+    id: 'w',
+    definition: workflow([agentNode('n1')]),
+  });
+  expect(saved.status).toBe(200);
+  const created = await api('/api/workflows/w/tasks', {
+    trigger: 'manual',
+    input: 'Hello',
+  });
+  expect(created.status).toBe(200);
+  await core!.engine.idle();
+  return (await created.json()) as TaskRecord;
+}
+
+describe('startCore', () => {
+  it('listens to API on a random port', async () => {
+    await open();
+    expect(core!.url).toBe(`http://127.0.0.1:${core!.port}`);
+    const response = await api('/api/health');
+    expect(await response.json()).toEqual({
+      ok: true,
+      name: 'yes-chef',
+      port: core!.port,
+      version: '1.2.3',
+    });
+  });
+
+  it('creates a yes-chef executable in the data folder', async () => {
+    await open({ nodePath: '/app/node' });
+    const sh = await readFile(join(home, 'bin', 'yes-chef'), 'utf8');
+    expect(sh).toContain('"/app/node" "/app/cli/main.js"');
+  });
+
+  it('completes when it receives API address and CLI path from PATH', async () => {
+    await open();
+    const task = await createTask();
+
+    const run = adapter.last;
+    expect(run.options.env[API_URL_ENV]).toBe(core!.url);
+    const pathKey = Object.keys(run.options.env).find(
+      (key) => key.toUpperCase() === 'PATH',
+    )!;
+    expect(run.options.env[pathKey]!.split(delimiter)[0]).toBe(
+      join(home, 'bin'),
+    );
+
+    const declared = await api(`/api/runs/${run.runId}/done`, {
+      result: 'Done',
+    });
+    expect(await declared.json()).toEqual({ ok: true });
+    run.tryStop();
+    await core!.engine.idle();
+
+    const detail = (await (
+      await api(`/api/tasks/${task.id}`)
+    ).json()) as TaskDetail;
+    expect(detail.task).toMatchObject({ status: 'finished', reason: 'done' });
+    expect(detail.results['n1']).toEqual({ name: 'n1 node', result: 'Done' });
+  });
+
+  it('changes the task title node of the default plugin as the first node and updates the title', async () => {
+    await open();
+    const saved = await api('/api/workflows', {
+      id: 'w',
+      definition: workflow(
+        [
+          pluginNode('title', 'chef-core/set-title', {
+            inputs: { title: { template: '{{input.issue}} task' } },
+          }),
+          agentNode('n1', {
+            prompt: { template: 'Title: {{$task.title}}' },
+          }),
+        ],
+        {
+          name: 'Development',
+          input: {
+            type: 'object',
+            properties: { issue: { type: 'string' } },
+            required: ['issue'],
+          },
+        },
+      ),
+    });
+    expect(saved.status).toBe(200);
+    const created = await api('/api/workflows/w/tasks', {
+      trigger: 'manual',
+      input: { issue: 'PROJ-7' },
+    });
+    const task = (await created.json()) as TaskRecord;
+    await core!.engine.idle();
+
+    const detail = (await (
+      await api(`/api/tasks/${task.id}`)
+    ).json()) as TaskDetail;
+    expect(detail.task).toMatchObject({
+      title: 'PROJ-7 task',
+      status: 'running',
+      current: { node: 'n1' },
+    });
+    expect(adapter.last.sent[0]).toContain('Title: PROJ-7 task');
+    const events = (await (
+      await api(`/api/tasks/${task.id}/events`)
+    ).json()) as TaskEvent[];
+    expect(events.find((event) => event.kind === 'title')).toMatchObject({
+      title: 'PROJ-7 task',
+      previous: expect.stringMatching(
+        /^Development \d{4}-\d{2}-\d{2} \d{2}:\d{2}$/,
+      ),
+      node: 'title',
+    });
+  });
+
+  it('validates the definition in reality and rejects saving for incorrect workflows', async () => {
+    await open();
+    const definition = workflow([agentNode('n1')], {
+      edges: [{ from: 'n1', to: 'missing-node' }],
+    });
+    const response = await api('/api/workflows', { id: 'w', definition });
+    expect(response.status).toBe(422);
+    const body = (await response.json()) as ApiError;
+    expect(body.error.issues?.map((issue) => issue.code)).toContain(
+      'edge-unknown-node',
+    );
+  });
+
+  it('actually verifies the cron expression of a cron trigger', async () => {
+    await open();
+    const definition = workflow([agentNode('n1')], {
+      triggers: [{ id: 'c', on: 'cron', cron: 'not a cron expression' }],
+    });
+    const response = await api('/api/workflows/validate', { definition });
+    const body = (await response.json()) as { errors: { code: string }[] };
+    expect(body.errors.map((issue) => issue.code)).toEqual(['cron']);
+  });
+
+  it('creates a user plugin folder when starting and loads the default plugin', async () => {
+    await open();
+    expect((await stat(join(home, 'plugins'))).isDirectory()).toBe(true);
+    expect(await (await api('/api/plugins/folder')).json()).toEqual({
+      path: join(home, 'plugins'),
+    });
+    const plugins = (await (await api('/api/plugins')).json()) as PluginInfo[];
+    expect(plugins[0]).toMatchObject({
+      id: 'chef-core',
+      builtin: true,
+      icon: true,
+      nodes: [
+        expect.objectContaining({ use: 'chef-core/notify' }),
+        expect.objectContaining({ use: 'chef-core/set-title' }),
+      ],
+    });
+  });
+
+  it('loads only the user plugin when passing null to the default plugin folder', async () => {
+    await open({ builtinPluginsDir: null });
+    expect(await (await api('/api/plugins')).json()).toEqual([]);
+  });
+
+  it('keeps the list with reason when a plugin cannot be read and is enabled', async () => {
+    const code = join(home, 'plugins', 'broken', 'package');
+    await mkdir(code, { recursive: true });
+    await writeFile(join(code, 'package.json'), '{');
+    await open();
+    const plugins = (await (await api('/api/plugins')).json()) as PluginInfo[];
+    expect(plugins.find((plugin) => plugin.id === 'broken')).toMatchObject({
+      error: expect.any(String),
+      nodes: [],
+    });
+  });
+
+  it('keeps plugin profile stored in a sealed box at profiles/{plugin profile id}.json and persists on restart', async () => {
+    await addPlugin();
+    const box = {
+      secure: true,
+      encrypt: (text: string) =>
+        `sealed:${Buffer.from(text).toString('base64')}`,
+      decrypt: (sealed: string) =>
+        Buffer.from(sealed.slice('sealed:'.length), 'base64').toString(),
+    };
+    await open({ secretBox: box });
+    const created = await api('/api/profiles', {
+      plugin: 'demo',
+      type: 'bot',
+      name: 'Team bot',
+      values: { token: 's3cret-token' },
+    });
+    expect(created.status).toBe(200);
+    const profile = (await created.json()) as ProfileInfo;
+    expect(profile).toMatchObject({
+      id: expect.stringMatching(/^profile_[0-9a-z]{8}$/),
+      plugin: 'demo',
+      name: 'Team bot',
+      secrets: ['token'],
+    });
+    const file = await readFile(
+      join(home, 'plugins', 'demo', 'profiles', `${profile.id}.json`),
+      'utf8',
+    );
+    expect(file).not.toContain('s3cret-token');
+    expect(file).toContain('sealed:');
+    expect(JSON.parse(file)).not.toHaveProperty('id');
+
+    await core!.close();
+    await open({ secretBox: box });
+    expect(await (await api('/api/profiles')).json()).toEqual([profile]);
+  });
+
+  it('runs task in workspace within tasks/{task id}/ of workflow folder', async () => {
+    await open();
+    const task = await createTask();
+    expect(task.id).toMatch(/^task_[0-9a-z]{8}$/);
+    expect(adapter.last.runId).toMatch(/^run_[0-9a-z]{12}$/);
+    const dir = join(home, 'workflows', 'w', 'tasks', task.id);
+    expect(adapter.last.options.cwd).toBe(join(dir, 'workspace'));
+    await core!.engine.idle();
+    expect((await readdir(dir)).sort()).toEqual([
+      'events.jsonl',
+      'task.json',
+      'workspace',
+    ]);
+    const saved = JSON.parse(
+      await readFile(join(dir, 'task.json'), 'utf8'),
+    ) as Record<string, unknown>;
+    expect(saved).not.toHaveProperty('id');
+    expect(saved).not.toHaveProperty('workflow');
+    // Do not create the old-style folders (tasks/, workspaces/, cache/, plugin-data/).
+    expect((await readdir(home)).sort()).toEqual([
+      'bin',
+      'plugins',
+      'workflows',
+    ]);
+  });
+
+  it('keeps shared files when workflow deletion is rejected and removes tasks and shared folder on deletion', async () => {
+    await open();
+    const task = await createTask();
+    const shared = join(home, 'workflows', 'w', 'shared', 'guide.md');
+    await writeFile(shared, 'Baseline');
+    const send = (method: string, path: string) =>
+      fetch(`${core!.url}${path}`, { method });
+
+    // Reject if a task is currently running.
+    const refused = await send('DELETE', '/api/workflows/w');
+    expect(refused.status).toBe(409);
+    expect(((await refused.json()) as ApiError).error.code).toBe('CONFLICT');
+    expect(await readFile(shared, 'utf8')).toBe('Baseline');
+    expect((await stat(join(home, 'workflows', 'w'))).isDirectory()).toBe(true);
+
+    expect((await send('POST', `/api/tasks/${task.id}/interrupt`)).status).toBe(
+      200,
+    );
+    await core!.engine.idle();
+    expect((await send('DELETE', '/api/workflows/w')).status).toBe(204);
+    expect(await readdir(join(home, 'workflows'))).toEqual([]);
+    expect((await send('GET', `/api/tasks/${task.id}`)).status).toBe(404);
+  });
+
+  it('does not prompt on close and retains task when reopened in the same data folder', async () => {
+    await open();
+    const task = await createTask();
+    const url = core!.url;
+    await core!.close();
+    await expect(fetch(`${url}/api/health`)).rejects.toThrow();
+
+    await open();
+    const detail = (await (
+      await api(`/api/tasks/${task.id}`)
+    ).json()) as TaskDetail;
+    // Stays in a stopped state because it was terminated during execution.
+    expect(detail.task).toMatchObject({
+      status: 'stopped',
+      reason: 'interrupted',
+    });
+  });
+
+  it('uses configured port from settings if port is not specified', async () => {
+    const first = await open();
+    const taken = first.port;
+    await first.close();
+
+    const config = await createConfigStore(join(home, 'config.json'));
+    await config.update({ port: taken });
+
+    await open({ port: undefined });
+    expect(core!.port).toBe(taken);
+  });
+
+  it('cannot start if file is missing at the path passed to A2UI base component catalog', async () => {
+    await expect(
+      open({ a2uiBasicCatalog: join(home, 'missing-catalog.json') }),
+    ).rejects.toThrow('missing-catalog.json');
+  });
+
+  it('cannot start if port is in use by another program', async () => {
+    const first = await open();
+    const other = await mkdtemp(join(tmpdir(), 'yes-chef-core-'));
+    try {
+      await expect(
+        startCore({
+          home: other,
+          version: '1.2.3',
+          port: first.port,
+          cliEntry: '/app/cli/main.js',
+          adapters: [new FakeAdapter()],
+          fetch: offline,
+        }),
+      ).rejects.toThrow(String(first.port));
+    } finally {
+      await rm(other, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('returns an extension path independent of built-in implementation', () => {
+  it('runs user plugins and new adapters together in a standard workflow', async () => {
+    const dir = join(home, 'plugins', 'sample', 'package');
+    await mkdir(dir, { recursive: true });
+    await writeFile(
+      join(dir, 'package.json'),
+      JSON.stringify({
+        name: 'sample',
+        type: 'module',
+        main: 'index.js',
+        yesChef: { apiVersion: 1, name: '%plugin%' },
+      }),
+    );
+    await writeFile(
+      join(dir, 'package.nls.json'),
+      JSON.stringify({ plugin: 'Sample', node: 'Get data' }),
+    );
+    await writeFile(
+      join(dir, 'package.nls.ko.json'),
+      JSON.stringify({ node: 'Read data' }),
+    );
+    await writeFile(
+      join(dir, 'index.js'),
+      `export default {
+       nodes: { read: {
+         name: '%node%',
+         output: { type: 'object', properties: { value: { type:'string', title: '%node%', const: '%node%' } } },
+         execute: async () => ({ value: '%node%' }),
+       }},
+    };`,
+    );
+    const first = new FakeAdapter({
+      id: 'local',
+      models: new Error('offline'),
+    });
+    const next = new FakeAdapter({
+      id: 'other',
+      supports: { stopHook: false, compact: false },
+      models: [{ id: 'small', label: 'Small' }],
+      permissionModes: [{ id: 'sandbox', label: 'Sandbox' }],
+    });
+    const { engine, url } = await open({ adapters: [first, next] });
+    expect(await (await api('/api/agents')).json()).toMatchObject([
+      { id: 'local', error: 'offline', models: [] },
+      {
+        id: 'other',
+        supports: { compact: false, stopHook: false },
+        models: next.modelList,
+        permissionModes: next.modes,
+      },
+    ]);
+
+    async function node() {
+      const plugins = (await (
+        await api('/api/plugins')
+      ).json()) as PluginInfo[];
+      const sample = plugins.find((p) => p.id === 'sample')!;
+      expect(sample.name).toBe('Sample');
+      expect(sample.nodes[0]).not.toHaveProperty('execute');
+      return sample.nodes[0];
+    }
+    expect(await node()).toMatchObject({
+      title: 'Read data',
+      output: {
+        properties: { value: { title: 'Read data', const: '%node%' } },
+      },
+    });
+    const settings = await fetch(`${url}/api/config`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        language: 'en',
+        theme: 'cobalt',
+      }),
+    });
+    expect(await settings.json()).toMatchObject({
+      language: 'en',
+      theme: 'cobalt',
+    });
+    expect(await node()).toMatchObject({ title: 'Get data' });
+    const saved = await api('/api/workflows', {
+      id: 'mixed',
+      definition: workflow([
+        pluginNode('read', 'sample/read'),
+        agentNode('act', {
+          agent: 'other',
+          model: 'small',
+          permission: 'sandbox',
+        }),
+      ]),
+    });
+    expect(saved.status).toBe(200);
+    const created = await api('/api/workflows/mixed/tasks', {
+      trigger: 'manual',
+      input: 'hello',
+    });
+    const task = (await created.json()) as TaskRecord;
+    await engine.idle();
+    expect(first.runs).toHaveLength(0);
+    expect(next.last.options).toMatchObject({
+      model: 'small',
+      permissionMode: 'sandbox',
+    });
+    next.last.turnEnd();
+    await engine.idle();
+    expect(next.last.sent).toHaveLength(2);
+    const done = await api(`/api/runs/${next.last.runId}/done`, {
+      result: 'ok',
+    });
+    expect(done.status).toBe(200);
+    next.last.turnEnd();
+    await engine.idle();
+    expect(await (await api(`/api/tasks/${task.id}`)).json()).toMatchObject({
+      task: { status: 'finished', reason: 'done' },
+      results: { read: { result: { value: '%node%' } }, act: { result: 'ok' } },
+    });
+  });
+
+  it('host can fetch built-in adapter and add new implementation', async () => {
+    const cli = { cliEntry: '/app/cli/main.js' };
+    const defaults = createBuiltinAdapters(cli);
+    const other = new FakeAdapter({ id: 'extra' });
+    // Checks only the registered list and availability, without calling the installed CLI.
+    for (const agent of defaults) agent.models = async () => [];
+    const { engine } = await open({ adapters: [...defaults, other] });
+    expect(await engine.listAgents()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: 'claude' }),
+        expect.objectContaining({ id: 'codex', status: 'no-models' }),
+        expect.objectContaining({ id: 'extra' }),
+      ]),
+    );
+    expect(createBuiltinAdapters(cli)[0]).not.toBe(defaults[0]);
+  });
+
+  it('rejects registration of different implementations with same ID before API start', async () => {
+    await expect(
+      open({
+        adapters: [
+          new FakeAdapter({ id: 'same' }),
+          new FakeAdapter({ id: 'same' }),
+        ],
+      }),
+    ).rejects.toThrow(/agent ID.*same/);
+  });
+});

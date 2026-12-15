@@ -1,0 +1,16 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "lib": ["ES2024"],
+    "types": ["node"],
+    // Reads the core source as a type. The core retrieves JSON.
+    "resolveJsonModule": true,
+    // Building is handled by esbuild. scripts/ and configuration files are executed directly by Node and
+    // electron-builder.
+    "noEmit": true,
+    "allowImportingTsExtensions": true
+  },
+  "include": ["src", "scripts", "electron-builder.ts", "vitest.config.ts"]
+}

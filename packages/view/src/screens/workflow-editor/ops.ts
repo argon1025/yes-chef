@@ -1,0 +1,129 @@
+import type { Translate } from '../../i18n';
+import type * as Api from '@yes-chef/core/api';
+import { INPUT_REF, type NodeChoice } from '../../workflow';
+
+export function newDefinition(random: () => number = Math.random): Api.WorkflowDefinition {
+  return {
+    version: 1,
+    name: '',
+    triggers: [{ id: newTriggerId([], random), on: 'manual' }],
+    start: '',
+    nodes: [],
+    edges: [],
+  };
+}
+
+export function nextId(taken: Iterable<string>, prefix: string): string {
+  const used = new Set(taken);
+  for (let number = 1; ; number += 1) {
+    const id = `${prefix}${number}`;
+    if (!used.has(id)) return id;
+  }
+}
+
+const NODE_ID_PREFIX: Record<Api.NodeType, string> = { agent: 'agent', condition: 'cond', plugin: 'plugin' };
+const ID_CHARS = 'abcdefghijklmnopqrstuvwxyz0123456789';
+
+// If the deleted ID is reused, it may mix with previous run results, so a random 8-character ID is prioritized.
+function randomId(taken: Iterable<string>, name: string, random: () => number): string {
+  const used = new Set(taken);
+  const prefix = `${name}_`;
+  for (let tries = 0; tries < 100; tries += 1) {
+    let suffix = '';
+    for (let index = 0; index < 8; index += 1) {
+      const pick = Math.floor(random() * ID_CHARS.length);
+      suffix += ID_CHARS[Math.min(Math.max(pick, 0), ID_CHARS.length - 1)];
+    }
+    if (!used.has(prefix + suffix)) return prefix + suffix;
+  }
+  return nextId(used, prefix);
+}
+
+export function newNodeId(taken: Iterable<string>, type: Api.NodeType, random: () => number = Math.random): string {
+  return randomId(taken, NODE_ID_PREFIX[type], random);
+}
+
+export function newTriggerId(taken: Iterable<string>, random: () => number = Math.random): string {
+  return randomId(taken, 'trigger', random);
+}
+
+/** Removes items with undefined values. In the definition, "default" means the item is absent. */
+export function omitUndefined<T extends object>(value: T): T {
+  return Object.fromEntries(Object.entries(value).filter(([, item]) => item !== undefined)) as T;
+}
+
+const ids = (nodes: readonly Api.NodeDefinition[]) => nodes.map((n) => n.id);
+
+// The add-node menu and the graph share this, so both assign names and IDs the same way. The agent and model start
+// empty because the user must choose them.
+export function newNode(choice: NodeChoice, base: Api.WorkflowDefinition, t: Translate): Api.NodeDefinition {
+  const { type } = choice;
+  const id = newNodeId(ids(base.nodes), type);
+  if (type === 'plugin') return { id, type, name: choice.title, use: choice.use };
+  const number = base.nodes.filter((node) => node.type === type).length + 1;
+  const name = t('screen.editor.newNodeName', { type: t(`nodeType.${type}`), number });
+  if (type === 'agent') return { id, type, name, agent: '', model: '', prompt: '' };
+  return { id, type, name, left: INPUT_REF, op: 'eq', right: '' };
+}
+
+export function duplicateNode(node: Api.NodeDefinition, base: Api.WorkflowDefinition, t: Translate) {
+  const copy = {
+    ...node,
+    id: newNodeId(ids(base.nodes), node.type),
+    name: t('screen.editor.copyName', { name: node.name }),
+  };
+  delete copy.ui;
+  return copy;
+}
+
+export function replaceNode(definition: Api.WorkflowDefinition, node: Api.NodeDefinition): Api.WorkflowDefinition {
+  return { ...definition, nodes: definition.nodes.map((item) => (item.id === node.id ? node : item)) };
+}
+
+const DEFAULT_CRON = '0 9 * * 1-5';
+
+export function newTrigger(on: Api.TriggerOn, id: string): Api.TriggerDefinition {
+  return on === 'cron' ? { id, on, cron: DEFAULT_CRON } : { id, on };
+}
+
+export function setTriggerOn(trigger: Api.TriggerDefinition, on: Api.TriggerOn): Api.TriggerDefinition {
+  const { id, name, ui, from, each, input, inputs } = trigger;
+  if (on === 'cli') return omitUndefined({ id, name, ui, on });
+  const cron = on === 'cron' ? (trigger.cron ?? DEFAULT_CRON) : undefined;
+  if (from !== undefined) {
+    return omitUndefined({ id, name, ui, on, cron, from, each: on === 'cron' ? each : undefined, input, inputs });
+  }
+  // If no list exists, direct triggers are received from the input field, while Cron passes only fixed values.
+  const fixed = on === 'cron' && input !== undefined && typeof input !== 'string' ? input : undefined;
+  return omitUndefined({ id, name, ui, on, cron, input: fixed });
+}
+
+export function setTriggerListed(trigger: Api.TriggerDefinition, listed: boolean): Api.TriggerDefinition {
+  const { id, name, ui, on, cron } = trigger;
+  return omitUndefined({ id, name, ui, on, cron, from: listed ? newSource('values') : undefined });
+}
+
+export type SourceKind = 'values' | 'use' | 'agent';
+
+export function sourceKind(from: Api.ItemSource): SourceKind {
+  if ('values' in from) return 'values';
+  return 'use' in from ? 'use' : 'agent';
+}
+
+export function newSource(kind: SourceKind, id = ''): Api.ItemSource {
+  switch (kind) {
+    case 'values':
+      return { values: [] };
+    case 'use':
+      return { use: id };
+    case 'agent':
+      return { agent: { agent: '', model: '', prompt: '' } };
+  }
+}
+
+// Allows editing one item at a time, even when duplicate IDs exist, using the current screen order.
+export function editTrigger(definition: Api.WorkflowDefinition, index: number, next?: Api.TriggerDefinition) {
+  const rows = definition.triggers;
+  const triggers = next ? rows.with(index, omitUndefined(next)) : rows.toSpliced(index, 1);
+  return { ...definition, triggers };
+}

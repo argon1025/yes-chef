@@ -1,0 +1,43 @@
+import { memo, type ComponentProps } from 'react';
+import type { ExtraProps } from 'react-markdown';
+import { MarkdownText } from '../ui/MarkdownText';
+import { CodeCard } from './CodeCard';
+
+type HastNode = NonNullable<ExtraProps['node']>;
+type HastChild = HastNode['children'][number];
+
+function textOf(node: HastChild | HastNode): string {
+  if (node.type === 'text') return node.value;
+  if ('children' in node) return node.children.map(textOf).join('');
+  return '';
+}
+
+/** The code block is rendered as a code card. */
+function CodeBlock({ node, children }: ComponentProps<'pre'> & ExtraProps) {
+  const code = node?.children.find((child): child is HastNode => child.type === 'element' && child.tagName === 'code');
+  if (!code) return <pre>{children}</pre>;
+  const classes = code.properties.className;
+  const language = (Array.isArray(classes) ? classes : []).map(String).find((name) => name.startsWith('language-'));
+  const meta = (code.data as { meta?: unknown } | undefined)?.meta;
+  return (
+    <CodeCard
+      code={textOf(code).replace(/\n$/, '')}
+      info={language?.slice('language-'.length) ?? ''}
+      meta={typeof meta === 'string' ? meta : null}
+    />
+  );
+}
+
+/** The wide table is pushed to the side. */
+function Table({ children }: ComponentProps<'table'>) {
+  return (
+    <div className="td-table w-scroll my-2.5 overflow-x-auto rounded-[9px] border border-w-line-2">
+      <table>{children}</table>
+    </div>
+  );
+}
+
+const blocks = { pre: CodeBlock, table: Table };
+export const Markdown = memo(function Markdown({ text }: { text: string }) {
+  return <MarkdownText markdown={text} className="td-md min-w-0 text-w-md text-w-fg" components={blocks} />;
+});

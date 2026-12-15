@@ -1,0 +1,5 @@
+@reference '../../index.css';
+
+.pg-card {
+  @apply flex min-w-0 flex-1 flex-col border border-w-line-2 bg-w-raised;
+}

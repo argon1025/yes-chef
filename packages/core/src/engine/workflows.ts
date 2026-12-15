@@ -1,0 +1,194 @@
+/**
+ * Handles retrieval, validation, storage, and deletion of workflow definitions, along with schedule registration.
+ * Storage and deletion occur within a `workflowLock`, preventing other requests from saving or deleting a
+ * workflow after it has been removed.
+ */
+import { ID_PATTERN } from '../identifiers.js';
+import type { WorkflowDetail, WorkflowSummary } from './contracts.js';
+import { TASK_GROUP, canInterrupt } from '../records.js';
+import { checkTrigger, kindOf } from '../triggers/index.js';
+import type { CronEntry } from '../triggers/types.js';
+import { definitionSchema } from '../workflow/schema.js';
+import type { ValidateContext, ValidationResult } from '../workflow/types.js';
+import { defined } from '../json.js';
+import { triggerKey, workflowLock, type Execution, type Runtime } from './runtime.js';
+import { EngineError, type WorkflowApi, type RequestOrigin } from './types.js';
+import type { EngineDeps, InstalledPlugins, OnSave } from './ports.js';
+
+type WorkflowServices = Pick<Execution, 'emit' | 'lock' | 'newId' | 'signal'> &
+  Pick<Runtime, 'getWorkflow'> &
+  Pick<InstalledPlugins, 'pluginRules'> &
+  Pick<EngineDeps, 'validate' | 'checkCron'> & {
+    agentIds: string[];
+    agentInfo: ValidateContext['agentInfo'];
+    workflows: Omit<EngineDeps['workflows'], 'get'>;
+    tasks: Pick<EngineDeps['tasks'], 'get' | 'list' | 'removeWorkflow'>;
+    lists: Pick<EngineDeps['lists'], 'removeWorkflow'>;
+    cron: ReturnType<EngineDeps['createCron']>;
+  };
+
+interface WorkflowLists {
+  fetchingByAgent(workflow: string): boolean;
+  forget(workflow: string): void;
+}
+
+function notFound(id: string): EngineError {
+  return new EngineError('NOT_FOUND', `Workflow not found: ${id}`);
+}
+
+const NEW_ID_TRIES = 100;
+
+export function createWorkflows(ctx: WorkflowServices, lists: WorkflowLists, onSaved: OnSave<WorkflowDetail>) {
+  async function validateWorkflow(definition: unknown): Promise<ValidationResult> {
+    return ctx.validate(definition, {
+      agents: ctx.agentIds,
+      agentInfo: ctx.agentInfo,
+      ...ctx.pluginRules(),
+      checkCron: ctx.checkCron,
+      checkTrigger,
+    });
+  }
+
+  async function save(id: string, input: unknown, created: boolean, origin?: RequestOrigin): Promise<WorkflowDetail> {
+    const { definition, warnings } = await ctx.lock('plugins:write', async () => {
+      const { definition, errors, warnings } = await validateWorkflow(input);
+      if (errors.length > 0 || !definition) {
+        throw new EngineError(
+          'INVALID',
+          `The workflow definition contains errors: ${errors.map((issue) => issue.message).join(' ')}`,
+          errors,
+        );
+      }
+      await ctx.workflows.save(id, definition);
+      return { definition, warnings };
+    });
+    await syncCron();
+    ctx.emit({ type: 'workflows' });
+    const detail = { id, definition, errors: [], warnings };
+    onSaved(origin, detail, created);
+    return detail;
+  }
+
+  function holdTasks<T>(ids: readonly string[], op: () => Promise<T>): Promise<T> {
+    const lockNext = (i: number): Promise<T> => (i < ids.length ? ctx.lock(ids[i]!, () => lockNext(i + 1)) : op());
+    return lockNext(0);
+  }
+
+  // The full list to be scheduled is applied in the order it is read.
+  function syncCron() {
+    return ctx.lock('cron:sync', async () => {
+      if (ctx.signal.aborted) return;
+      const stored = await ctx.workflows.list();
+      const entries: CronEntry[] = [];
+      for (const { id, definition } of stored) {
+        for (const trigger of definition?.triggers ?? []) {
+          const cron = kindOf(trigger).schedule?.(trigger);
+          if (cron !== undefined) entries.push({ key: triggerKey(id, trigger.id), cron });
+        }
+      }
+      if (ctx.signal.aborted) return;
+      ctx.cron.sync(entries);
+    });
+  }
+
+  const api: WorkflowApi = {
+    getWorkflowSchema: () => structuredClone(definitionSchema),
+    validateWorkflow,
+    async listWorkflows() {
+      const counts = new Map<string, WorkflowSummary['counts']>();
+      const empty = () => ({ active: 0, attention: 0, finished: 0 });
+      for (const { workflow, status } of ctx.tasks.list()) {
+        const count = counts.get(workflow) ?? empty();
+        count[TASK_GROUP[status]]++;
+        counts.set(workflow, count);
+      }
+      const stored = await ctx.workflows.list();
+      return stored.map(({ id, definition, error, file }) =>
+        defined({
+          id,
+          name: definition?.name.trim() ? definition.name : id,
+          icon: definition?.ui?.icon || undefined,
+          error,
+          file,
+          triggers: definition?.triggers ?? [],
+          counts: counts.get(id) ?? empty(),
+        }),
+      );
+    },
+    async getWorkflow(id) {
+      const stored = await ctx.getWorkflow(id);
+      if (!stored) throw notFound(id);
+      if (!stored.definition) {
+        throw new EngineError('INVALID', stored.error ?? `Could not read the workflow definition for ${id}.`);
+      }
+      // After saving, it's possible that plugins, plugin profiles, or adapters have changed, so we reevaluate the
+      // current issue.
+      const { errors, warnings } = await validateWorkflow(stored.definition);
+      return { id, definition: stored.definition, errors, warnings };
+    },
+    async createWorkflow(id, definition, origin) {
+      if (id !== undefined && !ID_PATTERN.test(id)) {
+        throw new EngineError(
+          'INVALID',
+          `Workflow IDs may contain only ASCII letters, digits, underscores and hyphens: ${JSON.stringify(id)}`,
+        );
+      }
+      for (let tries = 0; tries < NEW_ID_TRIES; tries++) {
+        const key = id ?? ctx.newId('workflow');
+        // The existence and storage of automatically generated IDs are handled within the same critical section.
+        const saved = await ctx.lock(workflowLock(key), async () => {
+          if (await ctx.getWorkflow(key)) return null;
+          return save(key, definition, true, origin);
+        });
+        if (saved) return saved;
+        if (id !== undefined) throw new EngineError('CONFLICT', `Workflow already exists: ${id}`);
+      }
+      throw new Error(`Could not generate a unique workflow ID in ${NEW_ID_TRIES} attempts.`);
+    },
+    updateWorkflow(id, definition, origin) {
+      return ctx.lock(workflowLock(id), async () => {
+        if (!(await ctx.getWorkflow(id))) throw notFound(id);
+        return save(id, definition, false, origin);
+      });
+    },
+    // Reject deletion while a task can still be interrupted or an agent is fetching a trigger list. Both use the
+    // workflow folder.
+    async deleteWorkflow(id) {
+      await ctx.lock(workflowLock(id), async () => {
+        if (!(await ctx.getWorkflow(id))) throw notFound(id);
+        const ids = ctx.tasks
+          .list()
+          .filter((task) => task.workflow === id)
+          .map((task) => task.id);
+        // After each task completes, it checks the state of ongoing processing and holds the lock until deletion,
+        // ensuring the state does not change during this period.
+        await holdTasks(ids, async () => {
+          const live = ids.filter((task) => {
+            const found = ctx.tasks.get(task);
+            return found !== undefined && canInterrupt(found);
+          });
+          if (live.length > 0) {
+            throw new EngineError(
+              'CONFLICT',
+              `Stop the following active tasks before deleting the workflow: ${live.join(', ')}`,
+            );
+          }
+          if (lists.fetchingByAgent(id)) {
+            throw new EngineError(
+              'CONFLICT',
+              `Wait for the agent to finish fetching the trigger list before deleting workflow ${id}.`,
+            );
+          }
+          lists.forget(id);
+          await ctx.tasks.removeWorkflow(id);
+          await ctx.lists.removeWorkflow(id);
+          await ctx.workflows.remove(id);
+        });
+      });
+      await syncCron();
+      // The screen receives this event and reads the workflow list and previously deleted tasks again.
+      ctx.emit({ type: 'workflows' });
+    },
+  };
+  return { api, syncCron };
+}

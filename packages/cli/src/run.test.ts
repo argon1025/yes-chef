@@ -1,0 +1,870 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { buildConfig } from './build-config.generated.js';
+import { run, type Io } from './run.js';
+
+const api = `http://127.0.0.1:${buildConfig.apiPort}`;
+
+interface Call {
+  url: string;
+  method: string;
+  headers: Record<string, string>;
+  body: unknown;
+}
+
+interface Setup {
+  env?: Record<string, string>;
+  /** Text from stdin. An absent value indicates an interactive terminal (TTY). */
+  stdin?: string;
+  port?: number;
+  respond?: (call: Call) => Response;
+}
+
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { 'content-type': 'application/json' },
+  });
+
+function setup({ env = {}, stdin, port, respond }: Setup = {}) {
+  const calls: Call[] = [];
+  const output = { stdout: '', stderr: '', stdinReads: 0 };
+  const io: Io = {
+    env,
+    stdin: {
+      isTTY: stdin === undefined,
+      read: async () => {
+        if (stdin === undefined) throw new Error('do not read from a terminal');
+        output.stdinReads += 1;
+        return stdin;
+      },
+    },
+    stdout: (text) => {
+      output.stdout += text;
+    },
+    stderr: (text) => {
+      output.stderr += text;
+    },
+    fetch: async (input, init) => {
+      const call: Call = {
+        url: String(input),
+        method: init?.method ?? 'GET',
+        headers: Object.fromEntries(new Headers(init?.headers)),
+        body:
+          typeof init?.body === 'string' ? JSON.parse(init.body) : init?.body,
+      };
+      calls.push(call);
+      return respond ? respond(call) : json({ ok: true });
+    },
+    readConfigPort: () => port,
+  };
+  return { io, calls, output };
+}
+
+describe('workflows', () => {
+  it('retrieves workflow list and outputs as JSON', async () => {
+    const workflows = [{ id: 'pr-review', name: 'PR review' }];
+    const { io, calls, output } = setup({ respond: () => json(workflows) });
+
+    expect(await run(['workflows'], io)).toBe(0);
+
+    expect(calls).toEqual([
+      {
+        url: `${api}/api/workflows`,
+        method: 'GET',
+        headers: {},
+        body: undefined,
+      },
+    ]);
+    expect(output.stdout).toBe(`${JSON.stringify(workflows, null, 2)}\n`);
+    expect(output.stderr).toBe('');
+  });
+});
+
+describe('API address', () => {
+  it('uses the port from config if port exists', async () => {
+    const { io, calls } = setup({ port: 5000 });
+
+    await run(['workflows'], io);
+
+    expect(calls[0]?.url).toBe('http://127.0.0.1:5000/api/workflows');
+  });
+
+  it('takes address from environment variable before config', async () => {
+    const { io, calls } = setup({
+      env: { YES_CHEF_API_URL: 'http://127.0.0.1:6000' },
+      port: 5000,
+    });
+
+    await run(['workflows'], io);
+
+    expect(calls[0]?.url).toBe('http://127.0.0.1:6000/api/workflows');
+  });
+
+  it('keeps trailing slash from URL without duplication', async () => {
+    const { io, calls } = setup({
+      env: { YES_CHEF_API_URL: 'http://127.0.0.1:6000/' },
+    });
+
+    await run(['workflows'], io);
+
+    expect(calls[0]?.url).toBe('http://127.0.0.1:6000/api/workflows');
+  });
+});
+
+describe('tasks', () => {
+  it('returns task list without filtering conditions', async () => {
+    const { io, calls } = setup();
+
+    expect(await run(['tasks'], io)).toBe(0);
+
+    expect(calls[0]).toMatchObject({
+      url: `${api}/api/tasks`,
+      method: 'GET',
+    });
+  });
+
+  it('filters tasks by workflow and status', async () => {
+    const { io, calls } = setup();
+
+    await run(['tasks', '--workflow', 'pr review', '--status', 'working'], io);
+
+    expect(calls[0]?.url).toBe(
+      `${api}/api/tasks?workflow=pr+review&status=working`,
+    );
+  });
+});
+
+describe('task', () => {
+  it('returns task by ID', async () => {
+    const detail = { task: { id: 't1' }, results: {}, runs: [] };
+    const { io, calls, output } = setup({ respond: () => json(detail) });
+
+    expect(await run(['task', 't1'], io)).toBe(0);
+
+    expect(calls[0]).toMatchObject({
+      url: `${api}/api/tasks/t1`,
+      method: 'GET',
+    });
+    expect(output.stdout).toBe(`${JSON.stringify(detail, null, 2)}\n`);
+  });
+
+  it('returns own task when called without ID inside node', async () => {
+    const { io, calls } = setup({ env: { YES_CHEF_RUN_ID: 'run-1' } });
+
+    expect(await run(['task'], io)).toBe(0);
+
+    expect(calls[0]?.url).toBe(`${api}/api/runs/run-1/task`);
+  });
+
+  it('returns task by ID when called with ID inside node', async () => {
+    const { io, calls } = setup({ env: { YES_CHEF_RUN_ID: 'run-1' } });
+
+    await run(['task', 't2'], io);
+
+    expect(calls[0]?.url).toBe(`${api}/api/tasks/t2`);
+  });
+
+  it('URL encodes ID in path', async () => {
+    const { io, calls } = setup({ env: { YES_CHEF_RUN_ID: 'r/1?' } });
+
+    await run(['task', 'a/b c'], io);
+    await run(['task'], io);
+
+    expect(calls.map((call) => call.url)).toEqual([
+      `${api}/api/tasks/a%2Fb%20c`,
+      `${api}/api/runs/r%2F1%3F/task`,
+    ]);
+  });
+});
+
+describe('trigger', () => {
+  const triggerUrl = `${api}/api/workflows/pr-review/trigger`;
+
+  it('sends input JSON and outputs created task', async () => {
+    const task = { id: 't1', workflow: 'pr-review' };
+    const { io, calls, output } = setup({ respond: () => json(task) });
+
+    expect(
+      await run(['trigger', 'pr-review', '--input', '{"pr":12}'], io),
+    ).toBe(0);
+
+    expect(calls).toEqual([
+      {
+        url: triggerUrl,
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: { input: { pr: 12 } },
+      },
+    ]);
+    expect(output.stdout).toBe(`${JSON.stringify(task, null, 2)}\n`);
+  });
+
+  it('sends input as text if not readable as JSON', async () => {
+    const { io, calls } = setup();
+
+    await run(['trigger', 'pr-review', '--input', 'Fix the login bug'], io);
+
+    expect(calls[0]?.body).toEqual({ input: 'Fix the login bug' });
+  });
+
+  it('sends standard input as input when --input is missing', async () => {
+    const { io, calls } = setup({ stdin: '{ "pr": 12 }\n' });
+
+    await run(['trigger', 'pr-review'], io);
+
+    expect(calls[0]?.body).toEqual({ input: { pr: 12 } });
+  });
+
+  it('strips one trailing newline from input text', async () => {
+    const { io, calls } = setup({ stdin: 'first line\nsecond line\n' });
+
+    await run(['trigger', 'pr-review'], io);
+
+    expect(calls[0]?.body).toEqual({ input: 'first line\nsecond line' });
+  });
+
+  it('skips reading standard input when --input is provided', async () => {
+    const { io, calls, output } = setup({ stdin: '{"pr":99}' });
+
+    await run(['trigger', 'pr-review', '--input', '{"pr":12}'], io);
+
+    expect(calls[0]?.body).toEqual({ input: { pr: 12 } });
+    expect(output.stdinReads).toBe(0);
+  });
+
+  it('keeps input as null when called without --input in terminal', async () => {
+    const { io, calls } = setup();
+
+    expect(await run(['trigger', 'pr-review'], io)).toBe(0);
+
+    expect(calls[0]?.body).toEqual({ input: null });
+  });
+
+  it.each(['', '\n', '  \n'])(
+    'keeps input as null when standard input is empty (%j)',
+    async (stdin) => {
+      const { io, calls } = setup({ stdin });
+
+      await run(['trigger', 'pr-review'], io);
+
+      expect(calls[0]?.body).toEqual({ input: null });
+    },
+  );
+
+  it('returns an empty string when --input is an empty string', async () => {
+    const { io, calls } = setup({ stdin: '{"pr":99}' });
+
+    await run(['trigger', 'pr-review', '--input', ''], io);
+
+    expect(calls[0]?.body).toEqual({ input: '' });
+  });
+
+  it('encodes the workflow ID', async () => {
+    const { io, calls } = setup();
+
+    await run(['trigger', 'a/b'], io);
+
+    expect(calls[0]?.url).toBe(`${api}/api/workflows/a%2Fb/trigger`);
+  });
+});
+
+describe('done', () => {
+  const node = { YES_CHEF_RUN_ID: 'run-1' };
+
+  it('returns input text unchanged', async () => {
+    const { io, calls, output } = setup({
+      env: node,
+      stdin: '{ "summary": "done" }\n',
+    });
+
+    expect(await run(['done'], io)).toBe(0);
+
+    expect(calls).toEqual([
+      {
+        url: `${api}/api/runs/run-1/done`,
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: { result: '{ "summary": "done" }\n' },
+      },
+    ]);
+    expect(output.stdout).toBe('{\n  "ok": true\n}\n');
+  });
+
+  it('returns an empty string when called in terminal', async () => {
+    const { io, calls } = setup({ env: node });
+
+    expect(await run(['done'], io)).toBe(0);
+
+    expect(calls[0]?.body).toEqual({ result: '' });
+  });
+
+  it('encodes the node execution ID', async () => {
+    const { io, calls } = setup({ env: { YES_CHEF_RUN_ID: 'r/1' } });
+
+    await run(['done'], io);
+
+    expect(calls[0]?.url).toBe(`${api}/api/runs/r%2F1/done`);
+  });
+
+  it('rejects when called outside of node', async () => {
+    const { io, calls, output } = setup({ stdin: '{}' });
+
+    expect(await run(['done'], io)).toBe(1);
+
+    expect(calls).toEqual([]);
+    expect(output.stdout).toBe('');
+    expect(output.stderr).toContain('YES_CHEF_RUN_ID');
+  });
+});
+
+describe('ask', () => {
+  it('declares a question', async () => {
+    const { io, calls, output } = setup({
+      env: { YES_CHEF_RUN_ID: 'run-1' },
+      stdin: 'unused input',
+    });
+
+    expect(await run(['ask'], io)).toBe(0);
+
+    expect(calls).toEqual([
+      {
+        url: `${api}/api/runs/run-1/ask`,
+        method: 'POST',
+        headers: {},
+        body: undefined,
+      },
+    ]);
+    expect(output.stdout).toBe('{\n  "ok": true\n}\n');
+    expect(output.stdinReads).toBe(0);
+  });
+
+  it('rejects when called outside a node', async () => {
+    const { io, calls, output } = setup();
+
+    expect(await run(['ask'], io)).toBe(1);
+
+    expect(calls).toEqual([]);
+    expect(output.stdout).toBe('');
+    expect(output.stderr).toContain('YES_CHEF_RUN_ID');
+  });
+});
+
+describe('returns an error', () => {
+  it('returns API error response as JSON to standard error and exits with 1', async () => {
+    const error = {
+      error: { code: 'NOT_FOUND', message: 'Task not found: t9' },
+    };
+    const { io, output } = setup({ respond: () => json(error, 404) });
+
+    expect(await run(['task', 't9'], io)).toBe(1);
+
+    expect(output.stdout).toBe('');
+    expect(output.stderr).toBe(`${JSON.stringify(error, null, 2)}\n`);
+  });
+
+  it('prints one line per error when completion result does not match schema', async () => {
+    const { io, output } = setup({
+      env: { YES_CHEF_RUN_ID: 'run-1' },
+      stdin: '{}',
+      respond: () =>
+        json(
+          {
+            ok: false,
+            errors: ['summary: required', 'score: must be a number'],
+          },
+          422,
+        ),
+    });
+
+    expect(await run(['done'], io)).toBe(1);
+
+    expect(output.stdout).toBe('');
+    expect(output.stderr).toBe('summary: required\nscore: must be a number\n');
+  });
+
+  it('rejects a declaration with HTTP success status but exits with failure', async () => {
+    const { io, output } = setup({
+      env: { YES_CHEF_RUN_ID: 'run-1' },
+      stdin: '{}',
+      respond: () => json({ ok: false, errors: ['summary: required'] }),
+    });
+
+    expect(await run(['done'], io)).toBe(1);
+
+    expect(output.stdout).toBe('');
+    expect(output.stderr).toBe('summary: required\n');
+  });
+
+  it('returns other error responses as JSON', async () => {
+    const error = {
+      error: { code: 'CONFLICT', message: 'Run has ended: run-1' },
+    };
+    const { io, output } = setup({
+      env: { YES_CHEF_RUN_ID: 'run-1' },
+      stdin: '{}',
+      respond: () => json(error, 409),
+    });
+
+    expect(await run(['done'], io)).toBe(1);
+
+    expect(output.stderr).toBe(`${JSON.stringify(error, null, 2)}\n`);
+  });
+
+  it('outputs UNAVAILABLE error when app is off and exits with 2', async () => {
+    const { io, output } = setup({
+      port: 5000,
+      respond: () => {
+        throw new TypeError('fetch failed');
+      },
+    });
+
+    expect(await run(['workflows'], io)).toBe(2);
+
+    expect(output.stdout).toBe('');
+    expect(JSON.parse(output.stderr)).toEqual({
+      error: {
+        code: 'UNAVAILABLE',
+        message: expect.stringMatching(
+          /not running.*http:\/\/127\.0\.0\.1:5000/,
+        ),
+      },
+    });
+  });
+
+  it('does not print non-JSON responses to standard output and exits with error', async () => {
+    const { io, output } = setup({
+      respond: () => new Response('<html>wrong server</html>'),
+    });
+
+    expect(await run(['workflows'], io)).toBe(1);
+
+    expect(output.stdout).toBe('');
+    expect(JSON.parse(output.stderr)).toEqual({
+      error: {
+        code: 'BAD_RESPONSE',
+        message: expect.stringContaining(`${api} (HTTP 200)`),
+      },
+    });
+  });
+
+  it('converts non-JSON error responses to JSON error format', async () => {
+    const { io, output } = setup({
+      respond: () => new Response('Not Found', { status: 404 }),
+    });
+
+    expect(await run(['workflows'], io)).toBe(1);
+
+    expect(JSON.parse(output.stderr)).toMatchObject({
+      error: { code: 'BAD_RESPONSE', message: expect.stringContaining('404') },
+    });
+  });
+});
+
+describe('workflow', () => {
+  const DEFINITION = { version: 1, name: 'Review', nodes: [] };
+
+  it('returns workflow definition by workflow ID', async () => {
+    const { io, calls } = setup();
+
+    expect(await run(['workflow', 'pr review'], io)).toBe(0);
+
+    expect(calls).toEqual([
+      {
+        url: `${api}/api/workflows/pr%20review`,
+        method: 'GET',
+        headers: {},
+        body: undefined,
+      },
+    ]);
+  });
+
+  it("returns workflow definition's JSON Schema", async () => {
+    const schema = { type: 'object' };
+    const { io, calls, output } = setup({ respond: () => json(schema) });
+
+    expect(await run(['workflow', 'schema'], io)).toBe(0);
+
+    expect(calls[0]).toMatchObject({
+      url: `${api}/api/workflow-schema`,
+      method: 'GET',
+    });
+    expect(output.stdout).toBe(`${JSON.stringify(schema, null, 2)}\n`);
+  });
+
+  it('validates standard input definition and exits with 0 if no errors', async () => {
+    const result = { definition: DEFINITION, errors: [], warnings: [] };
+    const { io, calls, output } = setup({
+      stdin: JSON.stringify(DEFINITION),
+      respond: () => json(result),
+    });
+
+    expect(await run(['workflow', 'validate'], io)).toBe(0);
+
+    expect(calls).toEqual([
+      {
+        url: `${api}/api/workflows/validate`,
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: { definition: DEFINITION },
+      },
+    ]);
+    expect(output.stdout).toBe(`${JSON.stringify(result, null, 2)}\n`);
+  });
+
+  it('outputs error details and exits with 1 if validation fails', async () => {
+    const result = {
+      definition: null,
+      errors: [{ code: 'no-start', message: 'Missing start node.' }],
+      warnings: [],
+    };
+    const { io, output } = setup({
+      stdin: '{}',
+      respond: () => json(result),
+    });
+
+    expect(await run(['workflow', 'validate'], io)).toBe(1);
+
+    expect(output.stdout).toContain('no-start');
+  });
+
+  it('creates workflow if no ID provided and outputs save result with warning', async () => {
+    const saved = {
+      id: 'workflow_k3f9x2ab',
+      definition: DEFINITION,
+      errors: [],
+      warnings: [
+        { code: 'profile-missing', message: 'Plugin profile not found' },
+      ],
+    };
+    const { io, calls, output } = setup({
+      stdin: JSON.stringify(DEFINITION),
+      respond: () => json(saved),
+    });
+
+    expect(await run(['workflow', 'save'], io)).toBe(0);
+
+    expect(calls).toEqual([
+      {
+        url: `${api}/api/workflows`,
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: { definition: DEFINITION },
+      },
+    ]);
+    expect(output.stdout).toContain('workflow_k3f9x2ab');
+    expect(output.stdout).toContain('profile-missing');
+  });
+
+  it('updates workflow by given ID', async () => {
+    const { io, calls } = setup({ stdin: JSON.stringify(DEFINITION) });
+
+    expect(await run(['workflow', 'save', 'pr-review'], io)).toBe(0);
+
+    expect(calls[0]).toMatchObject({
+      url: `${api}/api/workflows/pr-review`,
+      method: 'PUT',
+      body: { definition: DEFINITION },
+    });
+  });
+
+  it('outputs invalid locations and exits with 1 on validation rejection', async () => {
+    const error = {
+      error: {
+        code: 'INVALID',
+        message: 'Invalid workflow definition',
+        issues: [{ code: 'no-start', message: 'Missing start node.' }],
+      },
+    };
+    const { io, output } = setup({
+      stdin: '{}',
+      respond: () => json(error, 422),
+    });
+
+    expect(await run(['workflow', 'save'], io)).toBe(1);
+
+    expect(output.stderr).toBe(`${JSON.stringify(error, null, 2)}\n`);
+    expect(output.stdout).toBe('');
+  });
+
+  it('exits with 1 if standard input is not JSON', async () => {
+    const { io, calls, output } = setup({ stdin: '{ name: Review' });
+
+    expect(await run(['workflow', 'save'], io)).toBe(1);
+
+    expect(calls).toEqual([]);
+    expect(JSON.parse(output.stderr)).toMatchObject({
+      error: { code: 'INVALID' },
+    });
+  });
+});
+
+describe('loads plugins and profiles', () => {
+  it.each([
+    ['plugins', '/api/plugins'],
+    ['profiles', '/api/profiles'],
+  ])('%s retrieves %s', async (command, path) => {
+    const { io, calls } = setup();
+
+    expect(await run([command], io)).toBe(0);
+
+    expect(calls).toEqual([
+      {
+        url: `${api}${path}`,
+        method: 'GET',
+        headers: {},
+        body: undefined,
+      },
+    ]);
+  });
+});
+
+describe('profile save', () => {
+  const PROFILE = {
+    plugin: 'telegram',
+    type: 'bot',
+    name: 'Team bot',
+    values: { chat: '42' },
+  };
+
+  it('returns a secret when no id is provided', async () => {
+    const { io, calls } = setup({ stdin: JSON.stringify(PROFILE) });
+
+    expect(await run(['profile', 'save'], io)).toBe(0);
+
+    expect(calls).toEqual([
+      {
+        url: `${api}/api/profiles`,
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: { ...PROFILE, withoutSecrets: true },
+      },
+    ]);
+  });
+
+  it('forces withoutSecrets on profile updates even if the input sets it to false', async () => {
+    const { io, calls } = setup({
+      stdin: JSON.stringify({ name: 'New bot', withoutSecrets: false }),
+    });
+
+    expect(await run(['profile', 'save', 'profile_1'], io)).toBe(0);
+
+    expect(calls[0]).toMatchObject({
+      url: `${api}/api/profiles/profile_1`,
+      method: 'PUT',
+      body: { name: 'New bot', withoutSecrets: true },
+    });
+  });
+
+  it.each(['[]', '"Bot"', 'null'])(
+    'returns 1 when input is not an object like %s',
+    async (stdin) => {
+      const { io, calls } = setup({ stdin });
+
+      expect(await run(['profile', 'save'], io)).toBe(1);
+
+      expect(calls).toEqual([]);
+    },
+  );
+
+  it('outputs error and returns 1 when secret is present and rejected', async () => {
+    const { io, output } = setup({
+      stdin: JSON.stringify({ ...PROFILE, values: { token: 'x' } }),
+      respond: () =>
+        json(
+          {
+            error: {
+              code: 'INVALID',
+              message: 'Cannot supply secrets',
+              issues: [{ code: 'profile-secret', message: '/token' }],
+            },
+          },
+          422,
+        ),
+    });
+
+    expect(await run(['profile', 'save'], io)).toBe(1);
+
+    expect(output.stderr).toContain('profile-secret');
+  });
+});
+
+describe('task --events', () => {
+  it('retrieves task history', async () => {
+    const { io, calls } = setup();
+
+    expect(await run(['task', 't1', '--events'], io)).toBe(0);
+
+    expect(calls[0]).toMatchObject({
+      url: `${api}/api/tasks/t1/events`,
+      method: 'GET',
+    });
+  });
+
+  it('reads with --after and --limit', async () => {
+    const { io, calls } = setup();
+
+    await run(['task', 't1', '--events', '--after', '20', '--limit', '50'], io);
+
+    expect(calls[0]?.url).toBe(`${api}/api/tasks/t1/events?after=20&limit=50`);
+  });
+});
+
+describe('assistant conversation CLI', () => {
+  it('sends header to all requests when assistant conversation id is present', async () => {
+    const { io, calls } = setup({
+      env: { YES_CHEF_CHAT_ID: 'chat_1' },
+      stdin: '{}',
+    });
+
+    await run(['workflows'], io);
+    await run(['workflow', 'save'], io);
+
+    expect(calls.map((call) => call.headers)).toEqual([
+      { 'x-yes-chef-chat': 'chat_1' },
+      { 'content-type': 'application/json', 'x-yes-chef-chat': 'chat_1' },
+    ]);
+  });
+
+  it('rejects done and ask when node execution id is missing in assistant conversation', async () => {
+    const { io, calls } = setup({ env: { YES_CHEF_CHAT_ID: 'chat_1' } });
+
+    expect(await run(['done'], io)).toBe(1);
+    expect(await run(['ask'], io)).toBe(1);
+
+    expect(calls).toEqual([]);
+  });
+});
+
+describe('shows help and version', () => {
+  it.each(['--help', '-h'])('%s writes usage to stdout', async (flag) => {
+    const { io, calls, output } = setup();
+
+    expect(await run([flag], io)).toBe(0);
+
+    for (const word of [
+      'workflows',
+      'tasks',
+      'task',
+      'trigger',
+      'done',
+      'ask',
+      'YES_CHEF_API_URL',
+      'YES_CHEF_RUN_ID',
+      'YES_CHEF_CHAT_ID',
+      'workflow schema',
+      'workflow validate',
+      'workflow save',
+      'plugins',
+      'profiles',
+      'profile save',
+      '--events',
+    ]) {
+      expect(output.stdout).toContain(word);
+    }
+    expect(output.stderr).toBe('');
+    expect(calls).toEqual([]);
+  });
+
+  it('--version outputs the version from package.json', async () => {
+    const { version } = JSON.parse(
+      readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
+    ) as { version: string };
+    const { io, calls, output } = setup();
+
+    expect(await run(['--version'], io)).toBe(0);
+
+    expect(output.stdout).toBe(`${version}\n`);
+    expect(calls).toEqual([]);
+  });
+});
+
+describe('returns usage error', () => {
+  it.each([
+    { name: 'missing command', argv: [] },
+    { name: 'unknown command', argv: ['deploy'] },
+    { name: 'an inherited object property as a command', argv: ['toString'] },
+    { name: 'unknown flag', argv: ['workflows', '--all'] },
+    { name: 'missing flag value', argv: ['tasks', '--workflow'] },
+    {
+      name: 'flag for a different command',
+      argv: ['workflows', '--input', '{}'],
+    },
+    { name: 'extra argument', argv: ['task', 't1', 't2'] },
+    {
+      name: 'unexpected argument to a command that takes none',
+      argv: ['workflows', 'x'],
+    },
+    { name: 'missing workflow ID for trigger', argv: ['trigger'] },
+    { name: 'missing task ID outside a node', argv: ['task'] },
+    { name: 'missing workflow subcommand', argv: ['workflow'] },
+    { name: 'extra argument after workflow ID', argv: ['workflow', 'w', 'x'] },
+    {
+      name: 'extra argument to workflow schema',
+      argv: ['workflow', 'schema', 'x'],
+    },
+    {
+      name: 'extra argument to workflow save',
+      argv: ['workflow', 'save', 'w', 'x'],
+    },
+    { name: 'missing profile subcommand', argv: ['profile'] },
+    {
+      name: 'unknown profile subcommand',
+      argv: ['profile', 'delete', 'p1'],
+    },
+    { name: 'missing task ID for task --events', argv: ['task', '--events'] },
+    {
+      name: '--after without --events',
+      argv: ['task', 't1', '--after', '3'],
+    },
+    {
+      name: '--limit without --events',
+      argv: ['task', 't1', '--limit', '3'],
+    },
+    { name: '--events with another command', argv: ['tasks', '--events'] },
+  ])(
+    '$name outputs usage to standard error and exits with code 64',
+    async ({ argv }) => {
+      const { io, calls, output } = setup({ stdin: '{}' });
+
+      expect(await run(argv, io)).toBe(64);
+
+      expect(output.stderr).toContain('Usage: yes-chef');
+      expect(output.stdout).toBe('');
+      expect(calls).toEqual([]);
+      expect(output.stdinReads).toBe(0);
+    },
+  );
+
+  it.each([
+    ['workflow', 'validate'],
+    ['workflow', 'save'],
+    ['profile', 'save'],
+  ])(
+    '%s %s called in terminal exits with code 64 without waiting for standard input',
+    async (...argv) => {
+      const { io, calls, output } = setup();
+
+      expect(await run(argv, io)).toBe(64);
+
+      expect(output.stderr).toContain('from stdin');
+      expect(calls).toEqual([]);
+    },
+  );
+
+  it('exits with code 64 if standard input is empty', async () => {
+    const { io, calls } = setup({ stdin: ' \n' });
+
+    expect(await run(['workflow', 'save'], io)).toBe(64);
+
+    expect(calls).toEqual([]);
+  });
+
+  it('prefixes usage error with what went wrong', async () => {
+    const { io, output } = setup();
+
+    await run(['deploy'], io);
+
+    expect(output.stderr).toMatch(/^yes-chef: unknown command: deploy\n/);
+  });
+});

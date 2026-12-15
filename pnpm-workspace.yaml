@@ -1,0 +1,15 @@
+packages:
+  - packages/*
+ignoredBuiltDependencies:
+  - electron-winstaller
+
+# Wait seven days (10,080 minutes) before installing newly released versions.
+minimumReleaseAge: 10080
+
+# Use the same DOMPurify patch as Mermaid instead of the 3.4.17 pin in Monaco 0.58.0 (GHSA-hrxw-jjj6-2g2j).
+overrides:
+  'monaco-editor@0.58.0>dompurify': 3.5.1
+
+onlyBuiltDependencies:
+  - electron
+  - esbuild
