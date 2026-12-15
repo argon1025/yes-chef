@@ -39,8 +39,11 @@ const config: Configuration = {
   mac: {
     target: ['dmg', 'zip'],
     category: 'public.app-category.developer-tools',
-    // Not code signed or notarized yet, so the OS warns on first launch.
-    identity: null,
+    // Ad-hoc signed without a certificate or notarization, so the OS still warns on first launch. `null` would skip
+    // signing and leave Electron's bundle signature invalid, which macOS reports as a damaged app once downloaded.
+    identity: '-',
+    // Library validation under the hardened runtime rejects ad-hoc signed frameworks.
+    hardenedRuntime: false,
     notarize: false,
     icon: 'build/icon.png',
   },

@@ -30,4 +30,4 @@ YES_CHEF_HOME="$(mktemp -d)" "release/mac-arm64/Yes Chef.app/Contents/MacOS/Yes 
 - [The build script](scripts/build.ts) bundles Core and the Claude Agent SDK. Users install the agent CLIs separately.
 - [Electron Builder](electron-builder.ts) copies the web UI, CLI, `chef-core`, and [license notices](../../THIRD_PARTY_NOTICES.md). The CLI launcher needs Electron's `RunAsNode` fuse.
 - From the repository root, `pnpm --filter @yes-chef/desktop run dist` creates installers under `packages/desktop/release/`. Neither `pack` nor `dist` publishes a release.
-- Builds are unsigned. If your OS blocks a downloaded app, verify its source and integrity before opening it. You can build from reviewed source instead.
+- macOS builds are ad-hoc signed, without an Apple certificate or notarization. Windows builds are unsigned. If your OS blocks a downloaded app, verify its source and integrity before [opening it](../../README.md#quick-start). You can build from reviewed source instead.
