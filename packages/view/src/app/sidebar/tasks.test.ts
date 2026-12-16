@@ -1,6 +1,6 @@
 import type { TaskRecord } from '@yes-chef/core/api';
 import { describe, expect, it } from 'vitest';
-import { task, workflowSummary } from '../../test/records';
+import { pollingRun, task, workflowSummary } from '../../test/records';
 import {
   searchTasks,
   searchTerm,
@@ -13,12 +13,17 @@ const at = (minute: number) =>
   `2026-12-11T00:${String(minute).padStart(2, '0')}:00.000Z`;
 
 describe('summarizeTasks', () => {
-  it('counts running, queued and waiting tasks as active globally and per workflow', () => {
+  it('counts running and queued tasks as active globally and per workflow', () => {
     const summary = summarizeTasks([
       task({ id: 'a', workflow: 'dev', status: 'running' }),
       task({ id: 'b', workflow: 'dev', status: 'queued' }),
       task({ id: 'c', workflow: 'review', status: 'running' }),
-      task({ id: 'w', workflow: 'review', status: 'waiting' }),
+      task({
+        id: 'w',
+        workflow: 'review',
+        status: 'running',
+        current: pollingRun(),
+      }),
       task({ id: 'd', workflow: 'dev', status: 'finished', reason: 'done' }),
       task({ id: 'e', workflow: 'dev', status: 'finished', reason: 'closed' }),
     ]);

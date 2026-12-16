@@ -2,6 +2,14 @@
 
 /* Value connection input field (ValueField.tsx, ChipTextInput.tsx). Uses w-* tokens from the work skin. */
 
+fieldset[data-missing] :is(.w-input, .vf-box):not(:focus) {
+  border-color: var(--color-w-amber);
+}
+
+fieldset[data-missing] .vf-warning {
+  @apply sr-only;
+}
+
 /*
  * Input field that allows both text and chip entries. Retains the border and focus styling of .w-input, with
  * height increased to match content.
@@ -34,15 +42,15 @@
     grid-template-columns: minmax(0, 1fr) minmax(320px, 34%);
     gap: 24px;
   }
-  .node-editor[data-wide='true'] .vf-editor.vf-editor-prompt {
+  .node-editor[data-wide='true'] .vf-editor.vf-editor-multiline {
     @apply max-h-[55vh] min-h-[32vh];
   }
 }
-.vf-editor.vf-editor-prompt {
+.vf-editor.vf-editor-multiline {
   @apply max-h-[42vh] min-h-[150px] resize-y px-2.5 py-2;
 }
 
-.vf-editor-prompt[data-empty]:not(:focus)::before {
+.vf-editor-multiline[data-empty]:not(:focus)::before {
   inset: 8px 10px auto;
   white-space: normal;
 }

@@ -125,6 +125,15 @@ function Raw({ children }: { children: string }) {
   return <pre className="td-raw w-scroll">{children}</pre>;
 }
 
+export function ActionNote({ at, children }: { at: string; children: ReactNode }) {
+  const t = useT();
+  return (
+    <Note at={at} icon={<Icons.Check size={12} />}>
+      {t('task.human')}: {children}
+    </Note>
+  );
+}
+
 export function AgentEventRow({ event }: { event: TimelineEvent }) {
   const t = useT();
   const { at } = event;
@@ -142,14 +151,8 @@ export function AgentEventRow({ event }: { event: TimelineEvent }) {
     }
     case 'turn-end':
       return (
-        <Note at={at} tone="red" error={event.message}>
-          {t('task.turnFailed')}
-        </Note>
-      );
-    case 'human':
-      return (
-        <Note at={at} icon={<Icons.Check size={12} />}>
-          {t('task.human')}: {t(`action.${event.action}`)}
+        <Note at={at} tone="red">
+          <span className="text-w-base text-w-red">{t(event.error ?? 'task.turnFailed')}</span>
         </Note>
       );
     default:

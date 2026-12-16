@@ -13,7 +13,7 @@ import { parseTemplate as parseCore } from '../packages/core/src/workflow/templa
 import { parseTemplate as parseView } from '../packages/view/src/workflow/template.ts';
 import * as view from '../packages/view/src/workflow/definition.ts';
 import { TASK_GROUP } from '../packages/view/src/tasks/status.ts';
-import { taskActions } from '../packages/view/src/tasks/actions.ts';
+import { resumeMode, taskActions } from '../packages/view/src/tasks/actions.ts';
 import { byRecentChat } from '../packages/view/src/api/cache.ts';
 import { splitUse } from '../packages/view/src/plugins/lookup.ts';
 
@@ -80,7 +80,10 @@ test('matches task groups and interrupt actions between Core and View', () => {
       'review',
       'interrupted',
       'error',
+      'undeclared',
       'done',
+      'failed',
+      'closed',
     ]) {
       const task = { status, reason };
       assert.equal(
@@ -89,6 +92,26 @@ test('matches task groups and interrupt actions between Core and View', () => {
         JSON.stringify(task),
       );
     }
+});
+
+test('matches plugin polling and resume controls between Core and View', () => {
+  const plugin = { type: 'plugin', use: 'demo/wait' };
+  for (const current of [
+    null,
+    plugin,
+    { ...plugin, state: null },
+    { ...plugin, state: false },
+    { ...plugin, state: { job: 1 } },
+    { ...plugin, state: 0, done: true },
+    { type: 'agent', session: 'S' },
+    { type: 'user-input' },
+  ]) {
+    assert.equal(
+      resumeMode(current) === 'poll',
+      core.hasPollingState(current),
+      JSON.stringify(current),
+    );
+  }
 });
 
 test('sorts chats by most recent update and treats identical chats as equal', () => {

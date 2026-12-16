@@ -6,7 +6,8 @@ import { isObject, defined, parseJson, type JsonObject, type JsonSchema, type Js
 import { SerialQueue } from '../serial.js';
 import { validateValue } from '../json-schema.js';
 import { maskSecretProblems, pointerOf, secretKeys } from './secrets.js';
-import { ProfileError, type ProfileInfo, type ProfileStore, type SecretBox } from './types.js';
+import { CoreError, diagnostic } from '../errors.js';
+import type { ProfileInfo, ProfileStore, SecretBox } from './types.js';
 
 export interface ProfileStoreOptions {
   dir: string;
@@ -56,7 +57,8 @@ function toInfo({ secrets, ...profile }: StoredProfile): ProfileInfo {
 
 function cleanName(name: unknown): string {
   const trimmed = typeof name === 'string' ? name.trim() : '';
-  if (trimmed === '') throw new ProfileError('The plugin profile name is empty.');
+  if (trimmed === '')
+    throw new CoreError('INVALID', diagnostic('PROFILE_NAME_REQUIRED', 'The plugin profile name is empty.'));
   return trimmed;
 }
 
@@ -125,7 +127,8 @@ export function createProfileStore(options: ProfileStoreOptions): ProfileStore {
   // Regular values are replaced. If a secret is omitted or sent as an empty string, the previous value is verified
   // and the ciphertext is reused.
   function fields(input: unknown, schema: JsonSchema, current?: StoredProfile) {
-    if (!isObject(input)) throw new ProfileError('Plugin profile values must be an object.');
+    if (!isObject(input))
+      throw new CoreError('INVALID', diagnostic('PROFILE_VALUES_TYPE', 'Plugin profile values must be an object.'));
     // The schema field name is an arbitrary string. It does not call the prototype setter for preserved secrets.
     const merged: JsonObject = Object.assign(Object.create(null), defined(input));
     const keys = secretKeys(schema);
@@ -146,12 +149,22 @@ export function createProfileStore(options: ProfileStoreOptions): ProfileStore {
       }
     }
     if (current && unreadable.length)
-      throw new ProfileError(
-        `Could not decrypt and retain the following secrets in plugin profile "${current.name}" (${current.id}). Re-enter their values: ${unreadable.join(', ')}`,
-        unreadable.map((key) => `${pointerOf(key)} could not decrypt the stored secret`),
+      throw new CoreError(
+        'INVALID',
+        diagnostic(
+          'PROFILE_REENTER_SECRETS',
+          `Could not decrypt and retain the following secrets in plugin profile "${current.name}" (${current.id}). Re-enter their values: ${unreadable.join(', ')}`,
+          { name: current.name, id: current.id, keys: unreadable },
+        ),
+        unreadable.map((key) =>
+          diagnostic('profile-secret-unreadable', `${pointerOf(key)} could not decrypt the stored secret`, {
+            path: [key],
+          }),
+        ),
       );
     const problems = maskSecretProblems(validateValue(schema, merged), keys);
-    if (problems.length) throw new ProfileError(`Invalid plugin profile values:\n${problems.join('\n')}`, problems);
+    if (problems.length)
+      throw new CoreError('INVALID', diagnostic('PROFILE_INVALID', 'Invalid plugin profile values.'), problems);
 
     for (const key of keys) {
       if (!Object.hasOwn(merged, key)) continue;

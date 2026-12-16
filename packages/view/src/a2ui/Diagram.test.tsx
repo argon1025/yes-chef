@@ -30,7 +30,7 @@ describe('DiagramView', () => {
 
     expect(
       await screen.findByText(
-        '다이어그램을 표시할 수 없습니다. Parse error on line 1',
+        '다이어그램을 표시할 수 없습니다. (Parse error on line 1)',
       ),
     ).toBeInTheDocument();
     expect(screen.getByText('oops')).toBeInTheDocument();

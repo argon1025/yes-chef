@@ -1,3 +1,4 @@
+import { CoreError } from '../errors.js';
 import {
   chmod,
   mkdir,
@@ -19,7 +20,6 @@ import {
   type StoredProfile,
 } from './store.js';
 import {
-  ProfileError,
   type ProfileInput,
   type ProfileStore,
   type SecretBox,
@@ -507,18 +507,18 @@ describe('creates a new node', () => {
   });
 
   it.each(['', '   ', '\t\n'])(
-    'throws ProfileError if name is empty (%j) and does not create anything',
+    'throws CoreError if name is empty (%j) and does not create anything',
     async (name) => {
       const store = await open();
       const error = await caught(store.create({ ...BOT, name }, SCHEMA));
-      expect(error).toBeInstanceOf(ProfileError);
+      expect(error).toBeInstanceOf(CoreError);
       expect(error.message).toBe('The plugin profile name is empty.');
       expect(store.list()).toEqual([]);
       expect(await readdir(root)).toEqual([]);
     },
   );
 
-  it('returns a ProfileError when value does not match schema', async () => {
+  it('returns a CoreError when value does not match schema', async () => {
     const store = await open();
     const error = await caught(
       store.create(
@@ -526,8 +526,8 @@ describe('creates a new node', () => {
         SCHEMA,
       ),
     );
-    expect(error).toBeInstanceOf(ProfileError);
-    expect((error as ProfileError).problems).toEqual([
+    expect(error).toBeInstanceOf(CoreError);
+    expect((error as CoreError).issues!.map((issue) => issue.message)).toEqual([
       '/host must be string',
       '/port must be integer',
     ]);
@@ -536,13 +536,13 @@ describe('creates a new node', () => {
   });
 
   it.each([null, [], 'values'])(
-    'returns a ProfileError when value is not an object %j',
+    'returns a CoreError when value is not an object %j',
     async (values) => {
       const store = await open();
       const error = await caught(
         store.create({ ...BOT, values: values as never }, SCHEMA),
       );
-      expect(error).toBeInstanceOf(ProfileError);
+      expect(error).toBeInstanceOf(CoreError);
     },
   );
 
@@ -562,8 +562,8 @@ describe('creates a new node', () => {
     const error = await caught(
       store.create({ ...BOT, values: { host: 'h', token: '' } }, SCHEMA),
     );
-    expect(error).toBeInstanceOf(ProfileError);
-    expect((error as ProfileError).problems).toEqual([
+    expect(error).toBeInstanceOf(CoreError);
+    expect((error as CoreError).issues!.map((issue) => issue.message)).toEqual([
       "(root) must have required property 'token'",
     ]);
   });
@@ -584,8 +584,8 @@ describe('creates a new node', () => {
     const error = await caught(
       store.create({ ...BOT, values: { token: 'leak-me' } }, schema),
     );
-    expect(error).toBeInstanceOf(ProfileError);
-    const problems = (error as ProfileError).problems;
+    expect(error).toBeInstanceOf(CoreError);
+    const problems = (error as CoreError).issues!.map((issue) => issue.message);
     expect(problems.length).toBeGreaterThan(0);
     for (const problem of problems) expect(problem).toMatch(/^\/token /);
     expect(error.message).not.toContain('leak-me');
@@ -758,11 +758,11 @@ describe('updates the task', () => {
   });
 
   it.each(['', '  '])(
-    'throws a ProfileError when name is set to empty string (%j)',
+    'throws a CoreError when name is set to empty string (%j)',
     async (name) => {
       const store = await seeded();
       const error = await caught(store.update('profile_1', { name }, SCHEMA));
-      expect(error).toBeInstanceOf(ProfileError);
+      expect(error).toBeInstanceOf(CoreError);
       expect(store.get('profile_1')!.name).toBe('Work bot');
     },
   );
@@ -831,14 +831,14 @@ describe('updates the task', () => {
     const error = await caught(
       store.update('profile_1', { values: { host: 'h' } }, schema),
     );
-    expect(error).toBeInstanceOf(ProfileError);
-    expect((error as ProfileError).problems).toEqual([
+    expect(error).toBeInstanceOf(CoreError);
+    expect((error as CoreError).issues!.map((issue) => issue.message)).toEqual([
       '/token must NOT have fewer than 10 characters',
     ]);
     expect(error.message).not.toContain('tok-1');
   });
 
-  it("throws ProfileError if concatenated value doesn't match schema", async () => {
+  it("throws CoreError if concatenated value doesn't match schema", async () => {
     const store = await seeded();
     const before = await readFile(fileOf('profile_1'), 'utf8');
     const error = await caught(
@@ -848,21 +848,31 @@ describe('updates the task', () => {
         SCHEMA,
       ),
     );
-    expect(error).toBeInstanceOf(ProfileError);
-    expect((error as ProfileError).problems).toEqual([
+    expect(error).toBeInstanceOf(CoreError);
+    expect((error as CoreError).issues!.map((issue) => issue.message)).toEqual([
       "(root) must have required property 'host'",
     ]);
     expect(store.get('profile_1')!.name).toBe('Work bot');
     expect(await readFile(fileOf('profile_1'), 'utf8')).toBe(before);
   });
 
-  it('throws ProfileError if cannot decrypt kept secret, can be edited on reinput', async () => {
+  it('throws CoreError if cannot decrypt kept secret, can be edited on reinput', async () => {
     await seeded();
     const store = await open({ box: base64Box() });
     const error = await caught(
       store.update('profile_1', { values: { host: 'h' } }, SCHEMA),
     );
-    expect(error).toBeInstanceOf(ProfileError);
+    expect(error).toBeInstanceOf(CoreError);
+    expect(error).toMatchObject({
+      code: 'INVALID',
+      diagnostic: { code: 'PROFILE_REENTER_SECRETS' },
+      issues: expect.arrayContaining([
+        expect.objectContaining({
+          code: 'profile-secret-unreadable',
+          params: { path: ['token'] },
+        }),
+      ]),
+    });
     expect(error.message).toContain('token');
     expect(error.message).not.toContain('tok-1');
 
@@ -879,12 +889,12 @@ describe('updates the task', () => {
     });
   });
 
-  it('throws ProfileError if value is not an object', async () => {
+  it('throws CoreError if value is not an object', async () => {
     const store = await seeded();
     const error = await caught(
       store.update('profile_1', { values: [] as never }, SCHEMA),
     );
-    expect(error).toBeInstanceOf(ProfileError);
+    expect(error).toBeInstanceOf(CoreError);
   });
 
   it('keeps created timestamp and updates modified timestamp', async () => {
@@ -1115,7 +1125,7 @@ describe('triggers concurrently', () => {
     await store.create(BOT, SCHEMA);
     const failed = store.update('profile_1', { name: '' }, SCHEMA);
     const next = store.update('profile_1', { name: 'New name' }, SCHEMA);
-    await expect(failed).rejects.toBeInstanceOf(ProfileError);
+    await expect(failed).rejects.toBeInstanceOf(CoreError);
     expect((await next)!.name).toBe('New name');
   });
 });

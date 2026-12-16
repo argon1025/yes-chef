@@ -21,7 +21,14 @@ export function nextId(taken: Iterable<string>, prefix: string): string {
   }
 }
 
-const NODE_ID_PREFIX: Record<Api.NodeType, string> = { agent: 'agent', condition: 'cond', plugin: 'plugin' };
+const NODE_ID_PREFIX: Record<Api.NodeType, string> = {
+  agent: 'agent',
+  condition: 'cond',
+  'user-input': 'ask',
+  switch: 'switch',
+  end: 'end',
+  plugin: 'plugin',
+};
 const ID_CHARS = 'abcdefghijklmnopqrstuvwxyz0123456789';
 
 // If the deleted ID is reused, it may mix with previous run results, so a random 8-character ID is prioritized.
@@ -62,6 +69,9 @@ export function newNode(choice: NodeChoice, base: Api.WorkflowDefinition, t: Tra
   if (type === 'plugin') return { id, type, name: choice.title, use: choice.use };
   const number = base.nodes.filter((node) => node.type === type).length + 1;
   const name = t('screen.editor.newNodeName', { type: t(`nodeType.${type}`), number });
+  if (type === 'user-input') return { id, type, name, question: '' };
+  if (type === 'end') return { id, type, name, outcome: 'done' };
+  if (type === 'switch') return { id, type, name, left: INPUT_REF, cases: [{ id: 'case1', value: '' }] };
   if (type === 'agent') return { id, type, name, agent: '', model: '', prompt: '' };
   return { id, type, name, left: INPUT_REF, op: 'eq', right: '' };
 }
@@ -77,7 +87,12 @@ export function duplicateNode(node: Api.NodeDefinition, base: Api.WorkflowDefini
 }
 
 export function replaceNode(definition: Api.WorkflowDefinition, node: Api.NodeDefinition): Api.WorkflowDefinition {
-  return { ...definition, nodes: definition.nodes.map((item) => (item.id === node.id ? node : item)) };
+  const nodes = definition.nodes.map((item) => (item.id === node.id ? node : item));
+  if (node.type !== 'switch') return { ...definition, nodes };
+  const edges = definition.edges.filter(
+    (edge) => edge.from !== node.id || edge.when === 'default' || node.cases.some((entry) => entry.id === edge.when),
+  );
+  return { ...definition, nodes, edges: edges.length === definition.edges.length ? definition.edges : edges };
 }
 
 const DEFAULT_CRON = '0 9 * * 1-5';

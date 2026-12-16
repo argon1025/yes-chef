@@ -1,3 +1,4 @@
+import { messages } from '../errors.js';
 import { isLiteral } from '../workflow/refs.js';
 import { error } from '../workflow/rules.js';
 import type { RuleIssue } from '../workflow/types.js';
@@ -24,7 +25,7 @@ export const cronKind: TriggerKind = {
         cron === undefined
           ? 'Specify a schedule for the Cron trigger.'
           : `Invalid cron expression (${cron}): ${reason}`;
-      issues.push(error('cron', message));
+      issues.push(error('cron', message, ['cron']));
     }
     // If a list exists, the input comes from the list items. Inputs that are not fixed values are signaled via
     // `trigger-fields`.
@@ -37,7 +38,9 @@ export const cronKind: TriggerKind = {
       issues.push(
         error(
           'cron-input',
-          `Scheduled tasks cannot start because the fixed input does not match the workflow input schema: ${problems.join('; ')}`,
+          `Scheduled tasks cannot start because the fixed input does not match the workflow input schema: ${messages(problems)}`,
+          ['input'],
+          { detail: problems },
         ),
       );
     }

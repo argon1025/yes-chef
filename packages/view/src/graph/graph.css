@@ -185,6 +185,10 @@
   transform: translateY(-50%);
 }
 
+.yc-branch.yc-case {
+  @apply left-3 border-t border-w-line text-right text-[12px] leading-[26px] text-w-fg-2;
+}
+
 .yc-branch-false {
   top: 71px;
 }

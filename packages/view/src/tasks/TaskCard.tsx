@@ -2,7 +2,7 @@ import type { AgentInfo, TaskLast, TaskReason, TaskRecord } from '@yes-chef/core
 import { useId, type ComponentType } from 'react';
 import { useLanguage, useT } from '../i18n';
 import { Link, type Route } from '../router';
-import { displayReason, stateCaption, stateLabel, stateTone } from '../status';
+import { displayReason, stateCaption, stateDetail, stateLabel, stateTone } from '../status';
 import { Icons } from '../ui';
 import * as format from './format';
 import { needsAttention } from './status';
@@ -26,7 +26,8 @@ const REASON_ICON: Record<TaskReason, ComponentType<Icons.LucideProps>> = {
   undeclared: Icons.TriangleAlert,
   interrupted: Icons.Pause,
   done: Icons.CircleCheck,
-  closed: Icons.Pause,
+  closed: Icons.Square,
+  failed: Icons.CircleX,
 };
 
 /** The same icon is used for the same reason in both nodes and the workbench */
@@ -52,8 +53,7 @@ export function TaskCard({ task, to, workflowName, now, agents }: TaskCardProps)
   const progress = format.progressOf(task);
   const node = task.current?.nodeName.trim() || undefined;
   const model = task.current?.model;
-  // In external response waiting states, no text is shown—only the node name and elapsed time are displayed
-  const message = task.message?.trim() || undefined;
+  const message = stateDetail(t, task) || task.current?.inputRequest?.question;
   const where = node ? (progress ? t('tasks.stepLabel', { node, ...progress }) : node) : undefined;
   const describedBy = task.last || message ? `${id}-message ${id}-meta` : `${id}-meta`;
   return (

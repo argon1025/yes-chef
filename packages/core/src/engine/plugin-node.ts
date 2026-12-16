@@ -1,4 +1,5 @@
-import { errorMessage } from '../errors.js';
+import { problems } from './problems.js';
+import { errorMessage, type Diagnostic } from '../errors.js';
 import { defined, isObject, type JsonObject, type JsonValue } from '../json.js';
 import { resolveInputs, type ValueLookup } from '../nodes/bindings.js';
 import { notifyContent } from '../nodes/notify.js';
@@ -9,9 +10,9 @@ import {
   type PluginContext,
   type PluginNodeDef,
 } from '../plugins/types.js';
-import type { CurrentRun, TaskRecord } from '../records.js';
+import { hasPollingState, type TaskRecord } from '../records.js';
 import type { PluginNode } from '../workflow/types.js';
-import { fail, recordFor, saveTask, setStatus, type CompleteRun, type TaskContext, type Live } from './task-state.js';
+import { fail, recordFor, saveTask, type CompleteRun, type TaskContext, type Live } from './task-state.js';
 import { titleUpdate } from './task-title.js';
 
 export function startPluginNode(
@@ -22,16 +23,15 @@ export function startPluginNode(
   complete: CompleteRun,
 ) {
   const { use } = node;
-  const reasons = ctx.text().reason;
   const found = ctx.pluginNode(use);
-  if (!found) return fail(ctx, task, reasons.pluginNodeMissing(use));
+  if (!found) return fail(ctx, task, problems.pluginNodeMissing(use));
   const { def } = found;
   let input: JsonObject = {};
   if (def.input) {
     const resolved = resolveInputs(node.inputs, lookup);
     if (!resolved.ok) return fail(ctx, task, resolved.error);
     const checked = pluginInput(def.input, resolved.value);
-    if (!checked.ok) return fail(ctx, task, reasons.pluginInput(use, checked.errors));
+    if (!checked.ok) return fail(ctx, task, problems.pluginInput(use, checked.errors));
     input = checked.value;
   }
   const profile = found.profile(node.profile);
@@ -47,18 +47,14 @@ export function startPluginNode(
     (latest, value) => {
       if (!def.poll) return run.succeed(latest, use, def, value);
       const state = pluginOutput({}, value);
-      if (!state.ok) return run.failed(latest, ctx.text().reason.pluginState(use, state.errors));
+      if (!state.ok) return run.failed(latest, problems.pluginState(use, state.errors));
       Object.assign(latest.current!, defined({ use, profile: profileId, state: state.value }));
       const intervalSeconds = interval(def);
       recordFor(ctx, latest, { kind: 'plugin-wait', state: state.value, intervalSeconds });
-      setStatus(ctx, latest, { status: 'waiting' });
+      saveTask(ctx, latest);
       run.schedule(intervalSeconds);
     },
   );
-}
-
-export function canResumeWaiting(current?: CurrentRun | null) {
-  return current?.type === 'plugin' && !current.done && current.use !== undefined && current.state !== undefined;
 }
 
 export function resumePolling(ctx: TaskContext, task: TaskRecord, complete: CompleteRun) {
@@ -81,6 +77,7 @@ function pluginRun(ctx: TaskContext, { id, workflow }: TaskRecord, complete: Com
     return {
       signal: abort.signal,
       task: { id, workflow, workspace: ctx.tasks.workspaceDir(id) },
+      prepareShared: () => ctx.tasks.prepareShared(workflow),
       store,
       async notify(notification) {
         const content = notifyContent(notification);
@@ -104,7 +101,7 @@ function pluginRun(ctx: TaskContext, { id, workflow }: TaskRecord, complete: Com
     };
   }
 
-  function failed(task: TaskRecord, error: string) {
+  function failed(task: TaskRecord, error: Diagnostic) {
     ctx.live.delete(id);
     recordFor(ctx, task, { kind: 'plugin-end', ok: false, error });
     fail(ctx, task, error);
@@ -114,7 +111,7 @@ function pluginRun(ctx: TaskContext, { id, workflow }: TaskRecord, complete: Com
     let result: JsonValue | undefined;
     if (def.output) {
       const checked = pluginOutput(def.output, value);
-      if (!checked.ok) return failed(task, ctx.text().reason.pluginOutput(use, checked.errors));
+      if (!checked.ok) return failed(task, problems.pluginOutput(use, checked.errors));
       result = checked.value;
     }
     ctx.live.delete(id);
@@ -134,7 +131,7 @@ function pluginRun(ctx: TaskContext, { id, workflow }: TaskRecord, complete: Com
       .then(call)
       .then(
         (value) => commit((task) => settle(task, value)),
-        (error) => commit((task) => failed(task, errorMessage(error) || ctx.text().reason.pluginFailed(use))),
+        (error) => commit((task) => failed(task, problems.pluginFailed(use, errorMessage(error)))),
       );
   }
 
@@ -150,24 +147,23 @@ function pluginRun(ctx: TaskContext, { id, workflow }: TaskRecord, complete: Com
 
   function poll() {
     const snapshot = current()?.current;
-    if (!snapshot || snapshot.use === undefined) return;
+    if (!hasPollingState(snapshot)) return;
     const { use, state } = snapshot;
-    const reasons = ctx.text().reason;
-    const reject = (error: string) => commit((task) => failed(task, error));
+    const reject = (error: Diagnostic) => commit((task) => failed(task, error));
     // Reads plugins and profiles again on each poll. When pausing and resuming, only continues from the saved
     // state.
     const found = ctx.pluginNode(use);
-    if (!found) return reject(reasons.pluginNodeMissing(use));
+    if (!found) return reject(problems.pluginNodeMissing(use));
     const { def } = found;
-    if (!def.poll) return reject(reasons.pluginPollMissing(use));
+    if (!def.poll) return reject(problems.pluginPollMissing(use));
     const profile = found.profile(snapshot.profile);
     if (!profile.ok) return reject(profile.error);
-    const args = defined({ state: state ?? null, profile: profile.profile });
+    const args = defined({ state, profile: profile.profile });
     invoke(
       use,
       () => def.poll!(args, context(found.store())),
       (task, reply) => {
-        if (!isObject(reply) || typeof reply.done !== 'boolean') return failed(task, reasons.pluginPollReply(use));
+        if (!isObject(reply) || typeof reply.done !== 'boolean') return failed(task, problems.pluginPollReply(use));
         if (!reply.done) return schedule(interval(def));
         return succeed(task, use, def, reply.result);
       },

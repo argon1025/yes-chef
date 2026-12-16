@@ -69,8 +69,9 @@ function setup(
       status: 'action-required',
       reason: 'question',
     }),
-    'GET /api/plugins': pluginList(),
+    [`GET /api/plugins?language=${appConfig.language}`]: pluginList(),
     'GET /api/profiles': profileList(),
+    'GET /api/plugin-market-settings': { defaults: [], custom: [] },
     'GET /api/plugins/folder': { path: '/Users/me/.yes-chef/plugins' },
     'GET /api/agents': [agentInfo()],
     ...chatRoutes([chat()]),
@@ -344,15 +345,16 @@ describe('App: template', () => {
         type: 'notification',
         notification: {
           kind: 'question',
-          title: 'PR 123',
-          body: '질문이 있습니다',
+          task: 'PR 123',
+          workflowName: 'PR',
+          node: 'Review',
           taskId: 't1',
           workflow: 'pr-review',
         },
       }),
     );
     await userEvent.click(
-      screen.getByRole('button', { name: /질문이 있습니다/ }),
+      screen.getByRole('button', { name: /답변을 기다립니다/ }),
     );
 
     expect(
@@ -363,8 +365,7 @@ describe('App: template', () => {
   it('keeps assistant conversation notification hidden when the conversation is open, shows it only when clicked from another screen', async () => {
     const done = {
       kind: 'done' as const,
-      title: 'PR review setup',
-      body: '응답을 마쳤습니다',
+      chat: 'PR review setup',
       chatId: 'c-1',
     };
     setup('#/chats/c-1');
@@ -374,14 +375,14 @@ describe('App: template', () => {
     act(() => Source.last.send({ type: 'notification', notification: done }));
 
     expect(
-      screen.queryByRole('button', { name: /응답을 마쳤습니다/ }),
+      screen.queryByRole('button', { name: /답변을 마쳤습니다/ }),
     ).not.toBeInTheDocument();
 
     await userEvent.click(within(nav()).getByRole('link', { name: '설정' }));
     await screen.findByRole('heading', { level: 1, name: '설정' });
     act(() => Source.last.send({ type: 'notification', notification: done }));
     await userEvent.click(
-      screen.getByRole('button', { name: /응답을 마쳤습니다/ }),
+      screen.getByRole('button', { name: /답변을 마쳤습니다/ }),
     );
 
     await waitFor(() => expect(window.location.hash).toBe('#/chats/c-1'));

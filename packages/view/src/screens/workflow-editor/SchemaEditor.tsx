@@ -77,7 +77,7 @@ export function SchemaEditor({
             className="accent-w-blue"
             name={name}
             checked={!structured}
-            id={!structured ? id : undefined}
+            id={!structured ? (id ?? note.id) : undefined}
             onChange={() => {
               setPrevious(value);
               onChange(undefined);
@@ -91,7 +91,7 @@ export function SchemaEditor({
             className="accent-w-blue"
             name={name}
             checked={structured}
-            id={structured ? id : undefined}
+            id={structured ? (id ?? note.id) : undefined}
             onChange={() => (previous ? onChange(previous) : setEditing(true))}
           />
           {option}

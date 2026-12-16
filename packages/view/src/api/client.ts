@@ -7,8 +7,8 @@ function isApiError(body: unknown): body is Api.ApiError {
   if (typeof body !== 'object' || body === null) return false;
   const error = (body as { error?: unknown }).error;
   if (typeof error !== 'object' || error === null) return false;
-  const { code, message } = error as Record<string, unknown>;
-  return typeof code === 'string' && typeof message === 'string';
+  const { code, reason, message } = error as Record<string, unknown>;
+  return typeof code === 'string' && typeof reason === 'string' && typeof message === 'string';
 }
 
 const GATEWAY_STATUSES = [502, 503, 504];
@@ -34,17 +34,33 @@ async function request<T>(method: Method, path: string, body?: unknown): Promise
   const parsed: unknown = await response.json().catch(() => undefined);
   if (response.ok) {
     if (parsed !== undefined) return parsed as T;
-    throw new ApiRequestError({ code: 'INTERNAL', message: 'Could not read the response.', status });
+    throw new ApiRequestError({
+      code: 'INTERNAL',
+      reason: 'BAD_RESPONSE',
+      message: 'Could not read the response.',
+      status,
+    });
   }
   if (isApiError(parsed)) {
     throw new ApiRequestError({ ...parsed.error, status });
   }
   if (GATEWAY_STATUSES.includes(status)) throw offline(status);
-  throw new ApiRequestError({ code: 'INTERNAL', message: `Request failed (HTTP ${status}).`, status });
+  throw new ApiRequestError({
+    code: 'INTERNAL',
+    reason: 'HTTP_ERROR',
+    params: { status },
+    message: `Request failed (HTTP ${status}).`,
+    status,
+  });
 }
 
 function offline(status: number) {
-  return new ApiRequestError({ code: 'UNAVAILABLE', message: 'Could not connect to the workflow engine.', status });
+  return new ApiRequestError({
+    code: 'UNAVAILABLE',
+    reason: 'UNAVAILABLE',
+    message: 'Could not connect to the workflow engine.',
+    status,
+  });
 }
 
 const segment = encodeURIComponent;
@@ -61,11 +77,15 @@ export const updateConfig = (patch: Partial<Api.AppConfig>) => request<Api.AppCo
 export const listAgents = () => request<Api.AgentInfo[]>('GET', '/api/agents');
 
 export const listMarkets = () => request<Api.PluginMarket[]>('GET', '/api/plugin-markets');
+export const marketSettings = () => request<Api.MarketSettings>('GET', '/api/plugin-market-settings');
+export const changeMarket = (change: Api.MarketChange) => request<void>('POST', '/api/plugin-markets/change', change);
 export const browseMarket = (id: string) => request<Api.MarketCatalog>('GET', '/api/plugin-markets/' + segment(id));
-export const changePlugin = (change: Api.PluginChange) =>
-  request<Api.PluginInfo[]>('POST', '/api/plugins/change', change);
-export const listPlugins = () => request<Api.PluginInfo[]>('GET', '/api/plugins');
-export const reloadPlugins = () => request<Api.PluginInfo[]>('POST', '/api/plugins/reload');
+export const changePlugin = (change: Api.PluginChange, language?: Api.Language) =>
+  request<Api.PluginInfo[]>('POST', withQuery('/api/plugins/change', { language }), change);
+export const listPlugins = (language?: Api.Language) =>
+  request<Api.PluginInfo[]>('GET', withQuery('/api/plugins', { language }));
+export const reloadPlugins = (language?: Api.Language) =>
+  request<Api.PluginInfo[]>('POST', withQuery('/api/plugins/reload', { language }));
 export const getPluginFolder = () => request<Api.PluginFolder>('GET', '/api/plugins/folder');
 export const listProfiles = () => request<Api.ProfileInfo[]>('GET', '/api/profiles');
 export const createProfile = (body: Api.CreateProfileRequest) =>
@@ -73,7 +93,7 @@ export const createProfile = (body: Api.CreateProfileRequest) =>
 export const updateProfile = (id: string, body: Api.UpdateProfileRequest) =>
   request<Api.ProfileInfo>('PUT', profilePath(id), body);
 export const runProfileAction = (id: string, action: string) =>
-  request<Api.ProfileActionResult>('POST', profilePath(id) + '/actions/' + segment(action));
+  request<Api.CommandAck>('POST', profilePath(id) + '/actions/' + segment(action));
 export const deleteProfile = (id: string) => request<void>('DELETE', profilePath(id));
 
 export const listWorkflows = () => request<Api.WorkflowSummary[]>('GET', '/api/workflows');
@@ -109,8 +129,10 @@ export const sendMessage = (id: string, body: Api.MessageRequest) =>
 export const answerApproval = (id: string, body: Api.ApprovalRequest) =>
   request<Api.TaskRecord>('POST', `${taskPath(id)}/approval`, body);
 export type TaskAction = Api.HumanAction;
-export const runTaskAction = (id: string, action: TaskAction) =>
-  request<Api.TaskRecord>('POST', `${taskPath(id)}/${action}`);
+export const runTaskAction = (id: string, action: TaskAction, memo?: string) =>
+  request<Api.TaskRecord>('POST', `${taskPath(id)}/${action}`, memo ? { memo } : undefined);
+export const submitInput = (id: string, run: string, value: string) =>
+  request<Api.TaskRecord>('POST', `${taskPath(id)}/input`, { run, value });
 
 export const listChats = () => request<Api.ChatRecord[]>('GET', '/api/chats');
 export const createChat = (body: Api.CreateChatRequest) => request<Api.ChatRecord>('POST', '/api/chats', body);

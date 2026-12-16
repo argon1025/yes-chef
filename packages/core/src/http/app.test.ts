@@ -23,7 +23,7 @@ import type {
   WorkflowDetail,
   WorkflowSummary,
 } from '../api-types.js';
-import { EngineError, type EngineApi } from '../engine/types.js';
+import { CoreError, type EngineApi } from '../engine/types.js';
 import { createApp } from './app.js';
 
 type SystemApi = EngineApi['system'];
@@ -198,7 +198,11 @@ describe('Startup', () => {
 
     expect(response.status).toBe(500);
     expect(await response.json()).toEqual({
-      error: { code: 'INTERNAL', message: 'Could not read the task' },
+      error: {
+        code: 'INTERNAL',
+        reason: 'INTERNAL_ERROR',
+        message: 'Could not read the task',
+      },
     });
     logged.mockRestore();
   });
@@ -210,12 +214,16 @@ describe('Error responses', () => {
     ['INVALID', 422],
     ['CONFLICT', 409],
     ['FORBIDDEN', 403],
+    ['FAILED', 500],
   ] as const)(
     'returns %i if workflow engine rejects with %s',
     async (code, status) => {
       const { get } = setup({
         getTask: () => {
-          throw new EngineError(code, 'Reason for rejection');
+          throw new CoreError(code, {
+            code: 'REJECTED',
+            message: 'Reason for rejection',
+          });
         },
       });
 
@@ -223,7 +231,7 @@ describe('Error responses', () => {
 
       expect(response.status).toBe(status);
       expect(await response.json()).toEqual({
-        error: { code, message: 'Reason for rejection' },
+        error: { code, reason: 'REJECTED', message: 'Reason for rejection' },
       });
     },
   );
@@ -235,7 +243,11 @@ describe('Error responses', () => {
     const { put } = setup({
       updateWorkflow: () =>
         Promise.reject(
-          new EngineError('INVALID', 'Invalid definition.', issues),
+          new CoreError(
+            'INVALID',
+            { code: 'REJECTED', message: 'Invalid definition.' },
+            issues,
+          ),
         ),
     });
 
@@ -243,7 +255,12 @@ describe('Error responses', () => {
 
     expect(response.status).toBe(422);
     expect(await response.json()).toEqual({
-      error: { code: 'INVALID', message: 'Invalid definition.', issues },
+      error: {
+        code: 'INVALID',
+        reason: 'REJECTED',
+        message: 'Invalid definition.',
+        issues,
+      },
     });
   });
 
@@ -258,7 +275,11 @@ describe('Error responses', () => {
 
     expect(response.status).toBe(500);
     expect(await response.json()).toEqual({
-      error: { code: 'INTERNAL', message: 'Disk full.' },
+      error: {
+        code: 'INTERNAL',
+        reason: 'INTERNAL_ERROR',
+        message: 'Disk full.',
+      },
     });
     expect(logged).toHaveBeenCalledWith(failure);
   });
@@ -308,7 +329,11 @@ describe('Request bodies', () => {
 
     expect(response.status).toBe(400);
     expect(await response.json()).toEqual({
-      error: { code: 'INVALID', message: expect.any(String) },
+      error: {
+        code: 'INVALID',
+        reason: 'BAD_REQUEST',
+        message: expect.any(String),
+      },
     });
   });
 
@@ -575,11 +600,21 @@ describe('Plugin profiles', () => {
   );
 
   it("returns 422 INVALID when value doesn't match schema with error locations", async () => {
-    const issues = [{ code: 'profile-value', message: '/token: required' }];
+    const issues = [
+      {
+        code: 'value-required',
+        message: "(root) must have required property 'token'",
+        params: { path: ['token'] },
+      },
+    ];
     const { post } = setup({
       createProfile: () =>
         Promise.reject(
-          new EngineError('INVALID', 'Invalid plugin profile values', issues),
+          new CoreError(
+            'INVALID',
+            { code: 'REJECTED', message: 'Invalid plugin profile values' },
+            issues,
+          ),
         ),
     });
 
@@ -594,6 +629,7 @@ describe('Plugin profiles', () => {
     expect(await response.json()).toEqual({
       error: {
         code: 'INVALID',
+        reason: 'REJECTED',
         message: 'Invalid plugin profile values',
         issues,
       },
@@ -639,7 +675,10 @@ describe('Plugin profiles', () => {
     const { send } = setup({
       deleteProfile: () =>
         Promise.reject(
-          new EngineError('NOT_FOUND', 'Plugin profile not found: profile_9'),
+          new CoreError('NOT_FOUND', {
+            code: 'REJECTED',
+            message: 'Plugin profile not found: profile_9',
+          }),
         ),
     });
 
@@ -740,8 +779,7 @@ describe('task', () => {
     });
   });
 
-  // Old state values (asking) are not received.
-  it.each(['unknown', 'DONE', '', 'asking'])(
+  it.each(['unknown', 'DONE', '', 'asking', 'waiting'])(
     'returns 400 INVALID when unknown status %j is provided',
     async (status) => {
       const listTasks = vi.fn(() => [TASK]);
@@ -927,6 +965,31 @@ describe('task', () => {
     },
   );
 
+  it('binds a user input to the current run', async () => {
+    const submitInput = vi.fn(() => Promise.resolve(TASK));
+    const { post } = setup({ submitInput });
+    expect(
+      (await post('/api/tasks/t1/input', { run: 'r1', value: 'yes' })).status,
+    ).toBe(200);
+    expect(submitInput).toHaveBeenCalledWith('t1', 'r1', 'yes');
+    expect((await post('/api/tasks/t1/input', { value: 'late' })).status).toBe(
+      400,
+    );
+  });
+
+  it.each(['interrupt', 'close'] as const)(
+    'accepts an optional note with %s',
+    async (action) => {
+      const control = vi.fn(() => Promise.resolve(TASK));
+      const { post } = setup({ [action]: control });
+      const path = `/api/tasks/t1/${action}`;
+      expect((await post(path, { memo: 'Check' })).status).toBe(200);
+      expect(control).toHaveBeenCalledWith('t1', 'Check');
+      expect((await post(path, { memo: 1 })).status).toBe(400);
+      expect(control).toHaveBeenCalledTimes(1);
+    },
+  );
+
   it.each(['proceed', 'rerun', 'close', 'resume', 'interrupt'] as const)(
     'POST /api/tasks/:id/%s calls the corresponding engine operation and returns the task',
     async (action) => {
@@ -1052,6 +1115,38 @@ describe('GET /api/stream', () => {
 });
 
 describe('CLI inside node', () => {
+  it.each([
+    ['', 'summary'],
+    ['?view=map', 'map'],
+    ['?view=output', 'output'],
+  ])(
+    'passes the context view %s and run to the engine',
+    async (query, view) => {
+      const result = { node: 'plan', format: 'text' as const, consumers: {} };
+      const getRunContext = vi.fn(async () => result);
+      const { get } = setup({ getRunContext });
+      const response = await get(`/api/runs/r1/context${query}`);
+      expect(getRunContext).toHaveBeenCalledWith('r1', view);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual(result);
+    },
+  );
+
+  it('rejects unknown views before reading any task data', async () => {
+    const { get } = setup({});
+    expect((await get('/api/runs/r1/context?view=unknown')).status).toBe(400);
+  });
+
+  it('asks the engine for just one result in the active task', async () => {
+    const result = { name: 'Plan', result: false };
+    const getRunResult = vi.fn(() => result);
+    const { get } = setup({ getRunResult });
+    const response = await get('/api/runs/r1/results/plan');
+    expect(getRunResult).toHaveBeenCalledWith('r1', 'plan');
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual(result);
+  });
+
   it('GET /api/runs/:run/task returns the task of node execution', async () => {
     const getTaskByRunId = vi.fn(() => TASK_DETAIL);
     const { get } = setup({ getTaskByRunId });
@@ -1078,16 +1173,44 @@ describe('CLI inside node', () => {
   );
 
   it('POST /api/runs/:run/done returns 422 with reason when result is rejected', async () => {
-    const rejected = {
-      ok: false as const,
-      errors: ['summary: required.'],
-    };
-    const { post } = setup({ declareDone: () => Promise.resolve(rejected) });
+    const rejected = new CoreError('INVALID', {
+      code: 'OUTPUT_SCHEMA',
+      message: 'summary: required.',
+      params: {
+        node: 'n',
+        nodeName: 'Review',
+        detail: [
+          {
+            code: 'value-required',
+            message: 'summary: required.',
+            params: { path: ['summary'] },
+          },
+        ],
+      },
+    });
+    const { post } = setup({ declareDone: () => Promise.reject(rejected) });
 
     const response = await post('/api/runs/r1/done', { result: '{}' });
 
     expect(response.status).toBe(422);
-    expect(await response.json()).toEqual(rejected);
+    expect(await response.json()).toEqual({
+      error: {
+        code: 'INVALID',
+        reason: 'OUTPUT_SCHEMA',
+        message: rejected.message,
+        params: {
+          node: 'n',
+          nodeName: 'Review',
+          detail: [
+            {
+              code: 'value-required',
+              message: 'summary: required.',
+              params: { path: ['summary'] },
+            },
+          ],
+        },
+      },
+    });
   });
 
   it.each([[{}], [{ result: { summary: 'Good' } }]])(
@@ -1118,26 +1241,36 @@ describe('CLI inside node', () => {
   });
 
   it('POST /api/runs/:run/ask returns 422 error with the same reason if rejected', async () => {
-    const rejected = { ok: false as const, errors: ['No question.'] };
-    const { post } = setup({ declareAsk: () => Promise.resolve(rejected) });
+    const rejected = new CoreError('INVALID', {
+      code: 'LIST_ASK',
+      message: 'No question.',
+    });
+    const { post } = setup({ declareAsk: () => Promise.reject(rejected) });
 
     const response = await post('/api/runs/r1/ask');
 
     expect(response.status).toBe(422);
-    expect(await response.json()).toEqual(rejected);
+    expect(await response.json()).toEqual({
+      error: { code: 'INVALID', reason: 'LIST_ASK', message: rejected.message },
+    });
   });
 
   it('keeps ApiError if workflow engine rejects the node execution', async () => {
     const { post } = setup({
       declareDone: () =>
-        Promise.reject(new EngineError('NOT_FOUND', 'Run ended.')),
+        Promise.reject(
+          new CoreError('NOT_FOUND', {
+            code: 'REJECTED',
+            message: 'Run ended.',
+          }),
+        ),
     });
 
     const response = await post('/api/runs/r1/done', { result: '' });
 
     expect(response.status).toBe(404);
     expect(await response.json()).toEqual({
-      error: { code: 'NOT_FOUND', message: 'Run ended.' },
+      error: { code: 'NOT_FOUND', reason: 'REJECTED', message: 'Run ended.' },
     });
   });
 });
@@ -1484,7 +1617,12 @@ describe('handles assistant conversation', () => {
   it('returns 422 INVALID if agent is unknown', async () => {
     const { post } = setup({
       createChat: () =>
-        Promise.reject(new EngineError('INVALID', 'Unavailable agent')),
+        Promise.reject(
+          new CoreError('INVALID', {
+            code: 'REJECTED',
+            message: 'Unavailable agent',
+          }),
+        ),
     });
 
     const response = await post('/api/chats', {
@@ -1521,7 +1659,10 @@ describe('handles assistant conversation', () => {
   it('returns 404 for a non-existent conversation', async () => {
     const { get } = setup({
       getChat: () => {
-        throw new EngineError('NOT_FOUND', 'Assistant conversation not found');
+        throw new CoreError('NOT_FOUND', {
+          code: 'REJECTED',
+          message: 'Assistant conversation not found',
+        });
       },
     });
 
@@ -1588,7 +1729,9 @@ describe('handles assistant conversation', () => {
     const deleteChat = vi
       .fn<(id: string) => Promise<void>>()
       .mockResolvedValueOnce(undefined)
-      .mockRejectedValueOnce(new EngineError('CONFLICT', 'Responding'));
+      .mockRejectedValueOnce(
+        new CoreError('CONFLICT', { code: 'REJECTED', message: 'Responding' }),
+      );
     const { send } = setup({ deleteChat });
 
     const deleted = await send('DELETE', '/api/chats/chat_1');

@@ -35,6 +35,7 @@ export interface NodeCard {
   subtitle: string;
   body?: CardBody;
   sections: CardSection[];
+  branches?: number;
 }
 
 export const MAX_ROWS = 5;
@@ -220,6 +221,21 @@ export function nodeCard(
   switch (node.type) {
     case 'agent':
       return agentCard(definition, node, t);
+    case 'switch': {
+      const text = workflow.refText(definition, node.left, t);
+      return { subtitle: kind, body: { text, title: text, lines: 1 }, sections: [], branches: node.cases.length + 1 };
+    }
+    case 'user-input':
+    case 'end': {
+      const text = workflow.promptText(definition, node.type === 'user-input' ? node.question : (node.memo ?? ''), t);
+      const subtitle =
+        node.type === 'end' ? t(`outcome.${node.outcome}`) : t(node.options ? 'input.choice' : 'input.text');
+      return {
+        subtitle: kind + ' · ' + subtitle,
+        body: text ? { text, title: text, lines: 3 } : undefined,
+        sections: [],
+      };
+    }
     case 'condition':
       return conditionCard(definition, node, t);
     case 'plugin':
@@ -257,5 +273,5 @@ export function cardHeight(card: NodeCard): number {
     height += index === 0 ? CARD.gap : hasDivider(item, index) ? CARD.divider : CARD.rowGap;
     height += lines * CARD.line + Math.max(0, lines - 1) * CARD.rowGap;
   });
-  return Math.max(NODE_HEIGHT, height);
+  return Math.max(NODE_HEIGHT, height + (card.branches ?? 0) * 28);
 }

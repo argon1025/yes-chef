@@ -201,7 +201,10 @@ describe('summarizeEvent', () => {
       { kind: 'approval-answer', id: 'a1', allow: true },
       { kind: 'plugin-end', ok: true },
       { kind: 'stop-blocked', count: 1 },
-      { kind: 'declare-rejected', errors: ['x'] },
+      {
+        kind: 'declare-rejected',
+        error: { code: 'OUTPUT_SCHEMA', message: 'Invalid output' },
+      },
       { kind: 'human', action: 'proceed' },
       { kind: 'task-created', trigger: { id: 'manual', on: 'manual' } },
     ];

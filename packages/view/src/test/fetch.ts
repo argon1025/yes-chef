@@ -34,7 +34,7 @@ export function apiError(
   message: string,
   status: number,
 ): Response {
-  return json({ error: { code, message } }, status);
+  return json({ error: { code, reason: 'TEST_ERROR', message } }, status);
 }
 
 /**
@@ -62,6 +62,7 @@ export function stubFetch(
           {
             error: {
               code: 'NOT_FOUND',
+              reason: 'ROUTE_NOT_FOUND',
               message: `Unhandled mock route: ${key}`,
             },
           },

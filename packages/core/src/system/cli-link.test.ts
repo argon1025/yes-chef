@@ -152,6 +152,6 @@ describe('creates CLI link (Windows)', () => {
     const result = await link.link();
 
     expect(result.linked).toBe(false);
-    expect(result.error).toContain('powershell not found');
+    expect(result.error?.message).toContain('powershell not found');
   });
 });

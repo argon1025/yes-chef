@@ -1,11 +1,10 @@
-import type { ChatStatus, TaskReason, TaskStatus, CurrentRun } from '@yes-chef/core/api';
+import type { ChatStatus, TaskReason, TaskRecord, TaskStatus, CurrentRun } from '@yes-chef/core/api';
 import { useT, type Translate } from './i18n';
 import { Badge, type Tone } from './ui';
 
 export const STATUS_TONE: Record<TaskStatus, Tone> = {
   queued: 'grey',
   running: 'blue',
-  waiting: 'sky',
   'action-required': 'amber',
   stopped: 'grey',
   finished: 'green',
@@ -20,6 +19,7 @@ export const REASON_TONE: Record<TaskReason, Tone> = {
   interrupted: 'grey',
   done: 'green',
   closed: 'grey',
+  failed: 'red',
 };
 
 export const CHAT_STATUS_TONE: Record<ChatStatus, Tone> = {
@@ -42,17 +42,23 @@ export function displayReason(task: TaskStateLike) {
   return task.reason === 'approval' && task.current?.approval?.questions ? 'question' : task.reason;
 }
 
+export function stateDetail(t: Translate, { statusMemo, error }: Pick<TaskRecord, 'statusMemo' | 'error'>) {
+  return statusMemo || (error && t(error));
+}
+
 export function stateLabel(t: Translate, task: TaskStateLike) {
   const { status } = task;
   const reason = displayReason(task);
+  if (reason === 'interrupted') return t('reason.interrupted');
   const name = t(`status.${status}`);
   return reason ? `${name} · ${t(`reason.${reason}`)}` : name;
 }
 
 export function stateCaption(t: Translate, task: TaskStateLike) {
   const reason = displayReason(task);
-  if (!reason || reason === 'done' || reason === 'closed') return stateLabel(t, task);
-  return t(`tasks.label.${reason}`);
+  if (reason === 'question' || reason === 'approval' || reason === 'review') return t(`tasks.label.${reason}`);
+  if (reason === 'error' || reason === 'undeclared') return t(`reason.${reason}`);
+  return stateLabel(t, task);
 }
 
 export const isBusy = (status: ChatStatus) => status !== 'idle';

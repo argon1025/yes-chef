@@ -342,7 +342,14 @@ describe('error', () => {
     ];
     stubFetch({
       'PUT /api/workflows/w': json(
-        { error: { code: 'INVALID', message: 'Invalid definition.', issues } },
+        {
+          error: {
+            code: 'INVALID',
+            reason: 'TEST_ERROR',
+            message: 'Invalid definition.',
+            issues,
+          },
+        },
         422,
       ),
     });

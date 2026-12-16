@@ -17,8 +17,6 @@ export interface ScheduledSelection {
   batch: boolean;
 }
 
-export type TriggerErrorCode = 'INVALID' | 'NOT_FOUND' | 'FORBIDDEN';
-
 export interface TriggerKind {
   readonly on: TriggerOn;
   accepts(trigger: TriggerDefinition, caller: TriggerCaller): boolean;

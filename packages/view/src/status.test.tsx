@@ -34,7 +34,7 @@ describe('StatusBadge', () => {
 
     expect(badge()).toHaveAttribute('data-reason', 'error');
     expect(badge()).toHaveAttribute('data-tone', 'red');
-    expect(badge()).toHaveTextContent('중지 · 실행 오류');
+    expect(badge()).toHaveTextContent('중단 · 실행 오류');
   });
 
   it('shows name in current language', () => {
@@ -65,6 +65,7 @@ describe('stateTone', () => {
     ['undeclared', 'red'],
     ['interrupted', 'grey'],
     ['done', 'green'],
+    ['failed', 'red'],
     ['closed', 'grey'],
   ] as const)('reason %s is %s', (reason, tone) => {
     expect(REASON_TONE[reason]).toBe(tone);
@@ -72,7 +73,6 @@ describe('stateTone', () => {
 
   it('shows state color when no reason', () => {
     expect(stateTone({ status: 'running' })).toBe(STATUS_TONE.running);
-    expect(stateTone({ status: 'waiting' })).toBe(STATUS_TONE.waiting);
     expect(stateTone({ status: 'finished', reason: 'closed' })).toBe('grey');
   });
 
@@ -83,10 +83,14 @@ describe('stateTone', () => {
 });
 
 describe('stateLabel', () => {
+  it('labels a resumable interruption as paused', () => {
+    const paused = { status: 'stopped', reason: 'interrupted' } as const;
+    expect(stateLabel(createT('ko'), paused)).toBe('일시정지');
+    expect(stateLabel(createT('en'), paused)).toBe('Paused');
+  });
+
   it('shows only state name when no reason', () => {
-    expect(stateLabel(createT('ko'), { status: 'waiting' })).toBe(
-      '외부 응답 대기',
-    );
+    expect(stateLabel(createT('ko'), { status: 'running' })).toBe('실행 중');
     expect(
       stateLabel(createT('en'), { status: 'finished', reason: 'closed' }),
     ).toBe('Finished · Closed by user');

@@ -21,7 +21,10 @@ function builtin(id: string, ...names: string[]): PluginInfo {
     })),
   };
 }
-const chef = builtin('chef-core', 'notify', 'set-title');
+const chef = builtin('chef-core', 'notify', 'set-title', 'wait', 'write-file');
+chef.sources = [
+  { use: 'chef-core/files', name: 'files', title: 'Files', icon: false },
+];
 
 /** Responds only with `plugins` for `/api/plugins`, leaving everything else unchanged. */
 function answeringPlugins(body: unknown, status = 200): Partial<SmokeDeps> {
@@ -159,16 +162,19 @@ describe('runSmoke', () => {
   it.each([
     ['chef-core/notify', [builtin('chef-core', 'other')]],
     ['chef-core/set-title', [builtin('chef-core', 'notify')]],
-  ] as const)(
-    'keeps error if node %s missing and displays node name',
-    async (name, body) => {
-      const { deps, closed } = fake(answeringPlugins(body));
-      const { line } = await runSmoke(deps);
-      expect(line).toMatch(/^SMOKE FAIL plugins: /);
-      expect(line).toContain(name);
-      expect(closed()).toBe(1);
-    },
-  );
+    ['chef-core/wait', [builtin('chef-core', 'notify', 'set-title')]],
+    [
+      'chef-core/write-file',
+      [builtin('chef-core', 'notify', 'set-title', 'wait')],
+    ],
+    ['chef-core/files', [{ ...chef, sources: [] }]],
+  ] as const)('reports a missing built-in tool %s', async (name, body) => {
+    const { deps, closed } = fake(answeringPlugins(body));
+    const { line } = await runSmoke(deps);
+    expect(line).toMatch(/^SMOKE FAIL plugins: /);
+    expect(line).toContain(name);
+    expect(closed()).toBe(1);
+  });
 
   it('keeps error if plugin list not received or not an array', async () => {
     const failed = fake(answeringPlugins({ error: 'boom' }, 500));

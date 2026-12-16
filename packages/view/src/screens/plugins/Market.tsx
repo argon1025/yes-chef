@@ -129,9 +129,7 @@ function ChangeButton({
   const t = useT();
   const [open, setOpen] = useState(false);
   const change = useChangePlugin();
-  const issues = change.error instanceof ApiRequestError ? change.error.issues : [];
-  const incompatible = issues[0]?.code === 'plugin-incompatible';
-  const inUse = issues[0]?.code === 'plugin-in-use';
+  const failure = change.error instanceof ApiRequestError && change.error.issues.length ? change.error : undefined;
   const remove = request.action === 'remove';
   const label = t(`screen.plugins.market.${request.action}`);
   const close = () => {
@@ -155,9 +153,9 @@ function ChangeButton({
         open={open}
         onClose={close}
         title={t('screen.plugins.market.title', { name, action: label })}
-        footer={incompatible || inUse ? <Button onClick={close}>{t('common.close')}</Button> : undefined}
+        footer={failure ? <Button onClick={close}>{t('common.close')}</Button> : undefined}
         confirm={
-          incompatible || inUse
+          failure
             ? undefined
             : {
                 label: change.isPending ? t('screen.plugins.market.pending') : label,
@@ -174,17 +172,15 @@ function ChangeButton({
           </p>
           {url && <p className="w-mono break-all text-w-fg-3">{url}</p>}
           <p>{t(remove ? 'screen.plugins.market.keep' : 'screen.plugins.market.trust')}</p>
-          {incompatible || inUse ? (
+          {failure ? (
             <div role="alert" className="flex flex-col gap-2 border-t border-w-line pt-3">
-              <p className="font-medium text-w-red">
-                {t(incompatible ? 'screen.plugins.market.incompatible' : 'screen.plugins.market.inUse')}
-              </p>
+              <p className="font-medium text-w-red">{t(failure.diagnostic)}</p>
               <ul className="list-disc pl-5 text-w-fg-2">
-                {issues.map((issue) => (
-                  <li key={issue.message}>{issue.message}</li>
+                {failure.issues.map((issue) => (
+                  <li key={issue.message}>{t(issue)}</li>
                 ))}
               </ul>
-              {incompatible && <p>{t('screen.plugins.market.reinstall')}</p>}
+              {request.action === 'update' && <p>{t('screen.plugins.market.reinstall')}</p>}
             </div>
           ) : (
             change.isError && <Alert>{errorText(t, change.error)}</Alert>

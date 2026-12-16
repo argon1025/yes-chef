@@ -11,7 +11,7 @@ import * as workflow from '../workflow';
 import { FIT_VIEW, useCanvas, type CanvasProps } from './canvas';
 import { cardHeight, nodeCard } from './card';
 import { connectionChoices } from './choices';
-import { nodeKind, type FlowEdge, type FlowNode } from './flow';
+import { branchOf, nodeKind, type FlowEdge, type FlowNode } from './flow';
 import './graph.css';
 import { GraphEdge } from './GraphEdge';
 import { AddContext, BelowContext, GraphNode, outputKey } from './GraphNode';
@@ -111,11 +111,16 @@ function FlowGraph(props: WorkflowGraphProps) {
     const kind = nodeKind(node, t, catalog.pluginTitle);
     const card = nodeCard({ ...base, nodes: [...base.nodes, node] }, node, { t, kind, catalog });
     const size = { width: NODE_WIDTH, height: cardHeight(card) };
-    const point = placeAfter({ source, when: output.when, size, others: [...boxes.values()] });
+    const point = placeAfter({
+      source,
+      when: typeof output.when === 'boolean' ? output.when : undefined,
+      size,
+      others: [...boxes.values()],
+    });
     apply(workflow.addAfter(base, { ...node, ui: roundPoint(point) }, output), node.id);
   }
   const onConnect = ({ source, target, sourceHandle }: Connection, replace = false) => {
-    const when = sourceHandle === 'true' ? true : sourceHandle === 'false' ? false : undefined;
+    const when = branchOf(sourceHandle);
     const link = replace && source !== workflow.START_BLOCK_ID ? workflow.setNext : workflow.connectNodes;
     apply(link(pin(), { from: source, to: target, when }));
   };

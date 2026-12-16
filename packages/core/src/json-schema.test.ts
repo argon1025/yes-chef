@@ -16,13 +16,27 @@ describe('validateValue', () => {
     const errors = validateValue(schema, { mine: 'yes' });
 
     expect(errors).toHaveLength(2);
-    expect(errors.join('\n')).toContain('/mine');
-    expect(errors.join('\n')).toContain('summary');
+    expect(errors).toEqual([
+      {
+        code: 'value-required',
+        message: "(root) must have required property 'summary'",
+        params: { path: ['summary'] },
+      },
+      {
+        code: 'value-type',
+        message: '/mine must be boolean',
+        params: { path: ['mine'], types: ['boolean'] },
+      },
+    ]);
   });
 
   it('invalid top-level value returns position as (root)', () => {
     expect(validateValue({ type: 'string' }, 3)).toEqual([
-      '(root) must be string',
+      {
+        code: 'value-type',
+        message: '(root) must be string',
+        params: { path: [], types: ['string'] },
+      },
     ]);
   });
 
@@ -30,7 +44,10 @@ describe('validateValue', () => {
     'base property %s is not included in input',
     (key) => {
       expect(validateValue({ type: 'object', required: [key] }, {})).toEqual([
-        expect.stringContaining(key),
+        expect.objectContaining({
+          code: 'value-required',
+          params: { path: [key] },
+        }),
       ]);
       expect(
         validateValue(
@@ -44,11 +61,64 @@ describe('validateValue', () => {
     },
   );
 
+  it.each([
+    [{ minLength: 3 }, 'x', 'value-min-length', { limit: 3 }],
+    [{ maxLength: 1 }, 'aa', 'value-max-length', { limit: 1 }],
+    [{ minItems: 1 }, [], 'value-min-items', { limit: 1 }],
+    [{ maxItems: 1 }, [1, 2], 'value-max-items', { limit: 1 }],
+    [{ minProperties: 1 }, {}, 'value-min-properties', { limit: 1 }],
+    [{ maxProperties: 0 }, { a: true }, 'value-max-properties', { limit: 0 }],
+    [{ additionalProperties: false }, { a: true }, 'value-properties', {}],
+    [{ exclusiveMinimum: 3 }, 3, 'value-range', { limit: 3, comparison: '>' }],
+    [{ maximum: 3 }, 4, 'value-range', { limit: 3, comparison: '<=' }],
+    [{ multipleOf: 3 }, 4, 'value-multiple', { multiple: 3 }],
+    [{ pattern: '^a' }, 'b', 'value-pattern', { pattern: '^a' }],
+    [{ uniqueItems: true }, [1, 1], 'value-unique', {}],
+    [{ enum: ['ok'] }, 'bad', 'value-choice', {}],
+    [{ not: { type: 'string' } }, 'abc', 'value-rule', { rule: 'not' }],
+  ] as const)(
+    'reports %j as a constraint without serializing values',
+    (rule, value, code, params) => {
+      const errors = validateValue(
+        { properties: { quantity: rule } },
+        { quantity: value },
+      );
+      expect(errors).toEqual([
+        {
+          code,
+          message: expect.stringContaining('/quantity'),
+          params: { path: ['quantity'], ...params },
+        },
+      ]);
+    },
+  );
+
+  it('preserves object keys, array indices and accepted types without parsing English errors', () => {
+    const schema = {
+      properties: {
+        'a.b/c~': {
+          type: 'array',
+          items: { properties: { '0': { type: ['boolean', 'null'] } } },
+        },
+      },
+    };
+    const value = { 'a.b/c~': [{ '0': 'yes' }] };
+    expect(validateValue(schema, value)).toMatchObject([
+      {
+        code: 'value-type',
+        params: { path: ['a.b/c~', 0, '0'], types: ['boolean', 'null'] },
+      },
+    ]);
+  });
+
   it('invalid schema returns schema issues instead of value', () => {
     const errors = validateValue({ type: 'strng' }, 'a');
 
     expect(errors).toHaveLength(1);
-    expect(errors[0]).toContain('schema');
+    expect(errors[0]).toMatchObject({
+      code: 'schema-invalid',
+      message: expect.stringContaining('schema'),
+    });
   });
 });
 

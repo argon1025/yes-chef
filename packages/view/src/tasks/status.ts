@@ -4,7 +4,6 @@ import type { TaskRecord, TaskStatus, TaskGroup } from '@yes-chef/core/api';
 export const TASK_GROUP: Readonly<Record<TaskStatus, TaskGroup>> = {
   queued: 'active',
   running: 'active',
-  waiting: 'active',
   'action-required': 'attention',
   stopped: 'attention',
   finished: 'finished',

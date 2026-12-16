@@ -51,7 +51,11 @@ const BROKEN = agentInfo({
   status: 'error',
   models: [],
   permissionModes: [],
-  error: 'gemini를 찾을 수 없습니다',
+  error: {
+    code: 'AGENT_DISCOVERY',
+    message: 'gemini not found',
+    params: { agent: 'gemini' },
+  },
 });
 
 const WORKFLOWS = [
@@ -340,7 +344,9 @@ describe('workflow assistant: new conversation', () => {
       ),
     ).toBeInTheDocument();
     expect(
-      screen.getByText('Gemini: 모델 조회 실패 · gemini를 찾을 수 없습니다'),
+      within(screen.getByRole('alert')).getByText(
+        'Gemini · 모델 조회 실패 (gemini not found)',
+      ),
     ).toBeInTheDocument();
     await userEvent.type(box(), 'Create it');
     expect(sendButton()).toBeDisabled();
@@ -739,10 +745,14 @@ describe('workflow assistant: record', () => {
     await openWith([
       chatEvent(1, {
         kind: 'error',
-        message: 'Could not start the agent',
+        error: { code: 'EXTERNAL', message: 'Could not start the agent' },
       }),
       chatEvent(2, { kind: 'human', action: 'interrupt' }),
-      chatEvent(3, { kind: 'turn-end', ok: false, message: 'Limit exceeded' }),
+      chatEvent(3, {
+        kind: 'turn-end',
+        ok: false,
+        error: { code: 'EXTERNAL', message: 'Limit exceeded' },
+      }),
     ]);
 
     expect(
@@ -753,8 +763,8 @@ describe('workflow assistant: record', () => {
     ).toBeInTheDocument();
     expect(within(log()).getByText(/사용자 동작: 중단/)).toBeInTheDocument();
     expect(
-      within(log()).getByText('턴을 처리하는 중에 오류가 발생했습니다.'),
-    ).toBeInTheDocument();
+      within(log()).queryByText('턴을 처리하는 중에 오류가 발생했습니다.'),
+    ).not.toBeInTheDocument();
     expect(within(log()).getByText('Limit exceeded')).toBeInTheDocument();
   });
 

@@ -1,3 +1,4 @@
+import type { Diagnostic } from '../errors.js';
 import type { EngineApi, PluginApi, RequestOrigin } from './types.js';
 import type { SystemApi } from '../system/types.js';
 import type { A2uiProcessor } from '../a2ui/types.js';
@@ -34,7 +35,7 @@ type PluginLookup<T> = (
 ) => {
   def: T;
   store(): PluginStore;
-  profile(id?: string): { ok: true; profile?: JsonObject } | { ok: false; error: string };
+  profile(id?: string): { ok: true; profile?: JsonObject } | { ok: false; error: Diagnostic };
 } | null;
 
 export interface InstalledPlugins {

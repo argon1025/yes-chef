@@ -1,6 +1,7 @@
+import { problems } from './problems.js';
+import { CoreError, diagnostic, messages } from '../errors.js';
 import { defined, type JsonValue } from '../json.js';
 import type { TaskRecord } from '../records.js';
-import { TriggerError } from '../triggers/error.js';
 import { kindOf } from '../triggers/index.js';
 import { inputProblems } from '../triggers/input.js';
 import { fixedItems, itemInput, selectItems, sourceKey } from '../triggers/items.js';
@@ -10,7 +11,6 @@ import { record, type TaskContext } from './task-state.js';
 import { workflowLock } from './runtime.js';
 import { startNode } from './node-runner.js';
 import { initialTitle, inputText } from './task-title.js';
-import { EngineError } from './types.js';
 import type { CreateTaskRequest } from './contracts.js';
 import type { EngineDeps } from './ports.js';
 
@@ -56,18 +56,28 @@ function pickTrigger(workflow: string, definition: WorkflowDefinition, request: 
   if (caller === 'cli') {
     const first = definition.triggers.find((item) => accepts(item, caller));
     if (!first) {
-      throw new EngineError('FORBIDDEN', `Workflow ${workflow} has no CLI trigger.`);
+      throw new CoreError(
+        'FORBIDDEN',
+        diagnostic('CLI_TRIGGER_MISSING', `Workflow ${workflow} has no CLI trigger.`, { workflow }),
+      );
     }
     return first;
   }
   const trigger = definition.triggers.find((item) => item.id === request.trigger);
   if (!trigger) {
-    throw new EngineError('NOT_FOUND', `Trigger not found: ${request.trigger}`);
+    throw new CoreError(
+      'NOT_FOUND',
+      diagnostic('TRIGGER_NOT_FOUND', `Trigger not found: ${request.trigger}`, { trigger: request.trigger }),
+    );
   }
   if (!accepts(trigger, caller)) {
-    throw new EngineError(
+    throw new CoreError(
       'FORBIDDEN',
-      `Cannot invoke trigger ${trigger.id} (${trigger.on}) from ${caller === 'ui' ? 'the UI' : 'Cron'}.`,
+      diagnostic(
+        'TRIGGER_FORBIDDEN',
+        `Cannot invoke trigger ${trigger.id} (${trigger.on}) from ${caller === 'ui' ? 'the UI' : 'Cron'}.`,
+        { trigger: trigger.id, on: trigger.on, caller },
+      ),
     );
   }
   return trigger;
@@ -84,27 +94,39 @@ async function selectedItems(
   if (request.caller === 'schedule' && request.selection) {
     const { source, items, batch: scheduledBatch } = request.selection;
     if (!from || sourceKey(from) !== source || scheduledBatch !== batch) {
-      throw new EngineError('CONFLICT', `The list source or task mode changed for ${workflow}/${trigger.id}.`);
+      throw new CoreError('CONFLICT', problems.listChanged(workflow, trigger.id));
     }
     return items;
   }
   const { items: ids, input } = request.caller === 'ui' ? request : {};
   if (!from) {
-    if (ids) throw new EngineError('INVALID', 'Cannot specify items for a trigger without a list.');
+    if (ids)
+      throw new CoreError(
+        'INVALID',
+        diagnostic('LIST_NOT_SUPPORTED', 'Cannot specify items for a trigger without a list.'),
+      );
     return;
   }
-  if (!ids?.length) throw new EngineError('INVALID', 'Select an item to create a task.');
-  if (input !== undefined) throw new EngineError('INVALID', 'Cannot combine list selection with direct input.');
-  if (!batch && ids.length !== 1) throw new EngineError('INVALID', 'Select only one item per task.');
-  if (new Set(ids).size !== ids.length) throw new EngineError('INVALID', 'Cannot select the same item more than once.');
+  if (!ids?.length) throw new CoreError('INVALID', diagnostic('ITEM_REQUIRED', 'Select an item to create a task.'));
+  if (input !== undefined)
+    throw new CoreError('INVALID', diagnostic('ITEM_AND_INPUT', 'Cannot combine list selection with direct input.'));
+  if (!batch && ids.length !== 1)
+    throw new CoreError('INVALID', diagnostic('SINGLE_ITEM_REQUIRED', 'Select only one item per task.'));
+  if (new Set(ids).size !== ids.length)
+    throw new CoreError('INVALID', diagnostic('DUPLICATE_ITEM', 'Cannot select the same item more than once.'));
   const items = 'values' in from ? fixedItems(from.values) : ((await ctx.lists.get(workflow, trigger.id))?.items ?? []);
   return selectItems(items, ids);
 }
 
 function checkInput(definition: WorkflowDefinition, value: JsonValue | undefined): JsonValue {
-  const problems = inputProblems(definition.input, value);
-  if (problems.length > 0) {
-    throw new EngineError('INVALID', `The input does not match the workflow input schema: ${problems.join('; ')}`);
+  const errors = inputProblems(definition.input, value);
+  if (errors.length > 0) {
+    throw new CoreError(
+      'INVALID',
+      diagnostic('INPUT_SCHEMA', `The input does not match the workflow input schema: ${messages(errors)}`, {
+        detail: errors,
+      }),
+    );
   }
   return definition.input ? (value ?? null) : inputText(value);
 }
@@ -114,21 +136,14 @@ async function prepareTask(ctx: TriggerContext, workflow: string, request: Trigg
   const trigger = pickTrigger(workflow, definition, request);
   const mode = definition.taskMode ?? 'each';
   const batch = mode === 'batch';
-  let input: JsonValue;
-  let selection: TaskRecord['trigger']['selection'];
-  try {
-    const items = await selectedItems(ctx, workflow, trigger, request, batch);
-    // Mapping and validation are performed per item, and only after that, tasks are grouped together.
-    const supplied = request.caller === 'schedule' ? undefined : request.input;
-    const values = items
-      ? items.map((item) => checkInput(definition, itemInput(trigger, item)))
-      : [checkInput(definition, kindOf(trigger).resolveInput(trigger, supplied))];
-    if (items) selection = { mode, ids: items.map((item) => item.id) };
-    input = batch ? values : values[0]!;
-  } catch (error) {
-    if (error instanceof TriggerError) throw new EngineError(error.code, error.message);
-    throw error;
-  }
+  const items = await selectedItems(ctx, workflow, trigger, request, batch);
+  // Mapping and validation are performed per item, and only after that, tasks are grouped together.
+  const supplied = request.caller === 'schedule' ? undefined : request.input;
+  const values = items
+    ? items.map((item) => checkInput(definition, itemInput(trigger, item)))
+    : [checkInput(definition, kindOf(trigger).resolveInput(trigger, supplied))];
+  const selection = items ? { mode, ids: items.map((item) => item.id) } : undefined;
+  const input = batch ? values : values[0]!;
   const id = ctx.newId('task');
   const now = ctx.now();
   const task: TaskRecord = {

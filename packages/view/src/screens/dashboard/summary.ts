@@ -3,10 +3,7 @@ import type { TaskRecord } from '@yes-chef/core/api';
 import { isFinished, isActive, isSameDay, needsAttention } from '../../tasks/model';
 
 export interface DashboardSummary {
-  /**
-   * Number of tasks currently in progress (waiting to run, running, waiting for external response). This matches
-   * the count in the sidebar under "Dashboard".
-   */
+  /** Queued and running tasks, matching the sidebar count. */
   active: number;
   /** Number of tasks requiring user confirmation (waiting for user response, paused). */
   attention: number;

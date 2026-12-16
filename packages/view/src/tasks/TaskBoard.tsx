@@ -8,7 +8,7 @@ import { Button, cx, Icons } from '../ui';
 import { formatCost, formatDateTime, formatDuration, formatFinishedAt } from './format';
 import { useNow } from './now';
 import { splitTasks } from './status';
-import { TaskCard } from './TaskCard';
+import { TaskCard, TaskStateIcon } from './TaskCard';
 import './tasks.css';
 
 export const HISTORY_PAGE = 30;
@@ -130,7 +130,6 @@ function History({ tasks, linkTo, workflowName }: Rows) {
   const language = useLanguage();
   const now = useNow();
   return tasks.map((task) => {
-    const Icon = task.reason === 'closed' ? Icons.X : Icons.Check;
     const state = task.reason ? t(`reason.${task.reason}`) : stateLabel(t, task);
     const workflow = workflowName?.(task);
     return (
@@ -143,11 +142,21 @@ function History({ tasks, linkTo, workflowName }: Rows) {
             className="row-span-2 grid size-4 place-items-center text-(--tone)"
             data-tone={stateTone(task)}
           >
-            <Icon size={13} />
+            <TaskStateIcon task={task} />
           </span>
           <span className="row-span-2 flex min-w-0 flex-col">
             <span className="truncate font-medium" title={task.title}>
               {task.title}
+            </span>
+            <span className="flex min-w-0 items-center gap-1.5 text-w-xs" data-tone={stateTone(task)}>
+              <span className="shrink-0 font-medium text-(--tone)">
+                {task.reason === 'done' ? t('outcome.done') : state}
+              </span>
+              {task.statusMemo && (
+                <span className="truncate text-w-fg-2" title={task.statusMemo}>
+                  {task.statusMemo}
+                </span>
+              )}
             </span>
             {workflow ? (
               <span className="truncate text-w-xs text-w-fg-3" title={workflow}>

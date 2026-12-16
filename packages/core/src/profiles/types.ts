@@ -21,15 +21,6 @@ export interface SecretBox {
   encrypt(text: string): string;
   decrypt(sealed: string): string;
 }
-export class ProfileError extends Error {
-  constructor(
-    message: string,
-    readonly problems: string[] = [],
-  ) {
-    super(message);
-    this.name = 'ProfileError';
-  }
-}
 
 export interface ProfileStore {
   load(): Promise<void>;

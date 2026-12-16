@@ -68,12 +68,12 @@ it('reads only target lookup for assistant conversation, and only execution defi
   >();
 });
 
-it('queries current language for plugins, and cannot delete workflows for list or task', () => {
+it('isolates plugins from language settings and prevents lists or tasks from deleting workflows', () => {
   type Plugin = Parameters<typeof createPlugins>[0];
   type Lists = Parameters<typeof createLists>[0];
   expectTypeOf<
     Extract<keyof Plugin, 'config' | 'getConfig' | 'language' | 'agents'>
-  >().toEqualTypeOf<'language'>();
+  >().toBeNever();
   expectTypeOf<
     Extract<keyof Lists['lists'] | keyof TaskContext['tasks'], 'removeWorkflow'>
   >().toBeNever();

@@ -3,7 +3,7 @@
  * `osNotify` so Core can run without Electron.
  */
 import { buildConfig } from './build-config.generated.js';
-import { parseMarkets } from './plugins/market-config.js';
+import { configuredMarkets } from './plugins/market-config.js';
 import { mkdir } from 'node:fs/promises';
 import { createA2uiProcessor } from './a2ui/processor.js';
 import { a2uiCatalog } from './a2ui/catalog.js';
@@ -99,13 +99,12 @@ export async function startCore(options: CoreOptions): Promise<RunningCore> {
   // Create the user plugin folder at startup so users can find it from Settings. Each plugin keeps its code in
   // `{plugin ID}/package/`. Profiles and `store.json` sit beside `package/`, so replacing the code keeps them.
   await mkdir(paths.plugins, { recursive: true });
+  const override = process.env.YES_CHEF_PLUGIN_MARKETS;
   const plugins = createPluginRepo({
     builtinDir: options.builtinPluginsDir === undefined ? defaultBuiltinDir() : options.builtinPluginsDir,
     userDir: paths.plugins,
-    markets:
-      process.env.YES_CHEF_PLUGIN_MARKETS === undefined
-        ? buildConfig.markets
-        : parseMarkets(process.env.YES_CHEF_PLUGIN_MARKETS),
+    marketStore: override === undefined ? config.markets : undefined,
+    markets: configuredMarkets(buildConfig.markets, override),
   });
   const profiles = createProfileStore({
     dir: paths.plugins,

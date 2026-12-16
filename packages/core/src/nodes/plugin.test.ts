@@ -54,8 +54,8 @@ describe('pluginInput', () => {
     expect(result).toHaveProperty(
       'errors',
       expect.arrayContaining([
-        expect.stringContaining('text'),
-        expect.stringContaining('/count'),
+        expect.objectContaining({ message: expect.stringContaining('text') }),
+        expect.objectContaining({ message: expect.stringContaining('/count') }),
       ]),
     );
   });
@@ -88,7 +88,9 @@ describe('pluginOutput', () => {
   it('returns an error if the value does not match the schema', () => {
     expect(pluginOutput(output, { id: '7' })).toEqual({
       ok: false,
-      errors: [expect.stringContaining('/id')],
+      errors: [
+        expect.objectContaining({ message: expect.stringContaining('/id') }),
+      ],
     });
     expect(pluginOutput(output, undefined)).toMatchObject({ ok: false });
   });
@@ -99,7 +101,9 @@ describe('pluginOutput', () => {
 
     expect(pluginOutput({}, loop)).toEqual({
       ok: false,
-      errors: [expect.stringContaining('JSON')],
+      errors: [
+        expect.objectContaining({ message: expect.stringContaining('JSON') }),
+      ],
     });
     expect(pluginOutput({}, 10n)).toMatchObject({ ok: false });
   });

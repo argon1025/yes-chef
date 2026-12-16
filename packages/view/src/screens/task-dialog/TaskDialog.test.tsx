@@ -24,6 +24,7 @@ import { renderWithClient } from '../../test/query';
 import {
   agentRun,
   pluginList,
+  pollingRun,
   profileList,
   reviewDefinition,
   task,
@@ -143,7 +144,11 @@ describe('TaskDialog: head', () => {
       detail: taskDetail({
         status: 'stopped',
         reason: 'error',
-        message: '사용량 한도에 걸렸습니다',
+        error: {
+          code: 'TURN_FAILED',
+          message: 'The agent could not finish. Usage limit',
+          params: { detail: 'Usage limit' },
+        },
         current: agentRun(),
       }),
     });
@@ -151,14 +156,20 @@ describe('TaskDialog: head', () => {
     const label = await screen.findByText('사유');
     expect(label.parentElement).toHaveAttribute('data-tone', 'red');
     const reason = label.nextElementSibling;
-    expect(reason).toHaveTextContent('사용량 한도에 걸렸습니다');
+    expect(reason).toHaveTextContent('요청에 실패했습니다. (Usage limit)');
   });
 
   it('keeps no task showing error and close button', async () => {
     const { onClose } = setup({
       handlers: {
         'GET /api/tasks/t1': json(
-          { error: { code: 'NOT_FOUND', message: '작업 t1이 없습니다.' } },
+          {
+            error: {
+              code: 'NOT_FOUND',
+              reason: 'TEST_ERROR',
+              message: '작업 t1이 없습니다.',
+            },
+          },
           404,
         ),
       },
@@ -180,7 +191,11 @@ describe('TaskDialog: head', () => {
           deleted
             ? json(
                 {
-                  error: { code: 'NOT_FOUND', message: '작업 t1이 없습니다.' },
+                  error: {
+                    code: 'NOT_FOUND',
+                    reason: 'TEST_ERROR',
+                    message: '작업 t1이 없습니다.',
+                  },
                 },
                 404,
               )
@@ -278,7 +293,7 @@ describe('TaskDialog: record', () => {
             kind: 'status',
             status: 'stopped',
             reason: 'error',
-            message: 'Usage limit',
+            error: { code: 'EXTERNAL', message: 'Usage limit' },
           },
           r1,
         ),
@@ -286,7 +301,7 @@ describe('TaskDialog: record', () => {
     });
 
     const list = await log();
-    expect(await within(list).findByText('중지 · 실행 오류')).toHaveAttribute(
+    expect(await within(list).findByText('중단 · 실행 오류')).toHaveAttribute(
       'data-tone',
       'red',
     );
@@ -520,8 +535,11 @@ describe('TaskDialog: record', () => {
   it('keeps plugin node in confirmation interval and polling state as a single line', async () => {
     setup({
       detail: taskDetail({
-        status: 'waiting',
-        current: agentRun({ type: 'plugin', nodeName: '묻기' }),
+        status: 'running',
+        current: pollingRun({
+          nodeName: '묻기',
+          state: { chatId: '42', messageId: 900 },
+        }),
       }),
       events: [
         taskEvent(
@@ -541,11 +559,26 @@ describe('TaskDialog: record', () => {
       ],
     });
 
-    const line = (
-      await screen.findByText('외부 응답 대기 · 2초마다 확인')
-    ).closest('li')!;
+    const line = (await screen.findByText('응답 확인 시작 · 2초 간격')).closest(
+      'li',
+    )!;
     const state = within(line).getByText('폴링 상태').closest('details')!;
     expect(state).toHaveTextContent('"messageId": 900');
+    expect(
+      screen.getByRole('button', { name: '작업 일시정지' }),
+    ).toHaveAccessibleDescription(/응답 확인을 멈추고/);
+    expect(
+      screen.getByRole('button', { name: '묻기 실행 중' }),
+    ).toBeInTheDocument();
+    await userEvent.click(
+      screen.getByRole('button', { name: '작업 일시정지' }),
+    );
+    const confirm = screen.getByRole('dialog', {
+      name: '‘묻기’ 단계에서 작업을 일시정지할까요?',
+    });
+    expect(
+      within(confirm).getByRole('button', { name: '작업 일시정지' }),
+    ).toBeInTheDocument();
   });
 
   it('returns error when plugin node fails', async () => {
@@ -563,7 +596,11 @@ describe('TaskDialog: record', () => {
         ),
         taskEvent(
           2,
-          { kind: 'plugin-end', ok: false, error: 'Invalid bot token' },
+          {
+            kind: 'plugin-end',
+            ok: false,
+            error: { code: 'EXTERNAL', message: 'Invalid bot token' },
+          },
           { run: 'r1' },
         ),
       ],
@@ -691,7 +728,13 @@ describe('shows message in TaskDialog', () => {
     setup({
       handlers: {
         'POST /api/tasks/t1/message': json(
-          { error: { code: 'CONFLICT', message: 'Cannot send right now.' } },
+          {
+            error: {
+              code: 'CONFLICT',
+              reason: 'TEST_ERROR',
+              message: 'Cannot send right now.',
+            },
+          },
           409,
         ),
       },
@@ -842,7 +885,13 @@ describe('shows message in TaskDialog', () => {
       events: [START, PROMPT, SURFACE],
       handlers: {
         'POST /api/tasks/t1/message': json(
-          { error: { code: 'CONFLICT', message: 'Cannot send right now.' } },
+          {
+            error: {
+              code: 'CONFLICT',
+              reason: 'TEST_ERROR',
+              message: 'Cannot send right now.',
+            },
+          },
           409,
         ),
       },
@@ -1050,7 +1099,7 @@ describe('returns task control in TaskDialog', () => {
         'POST /api/tasks/t1/resume': task({ current: agentRun({ run: 'r2' }) }),
       },
     });
-    const resume = await screen.findByRole('button', { name: '재개' });
+    const resume = await screen.findByRole('button', { name: '작업 재개' });
     expect(resume).toHaveAccessibleDescription(/처음부터 실행/);
     expect(screen.queryByRole('button', { name: '노드 재실행' })).toBeNull();
     await userEvent.click(resume);
@@ -1063,21 +1112,59 @@ describe('returns task control in TaskDialog', () => {
     await waitFor(() => expect(posted('/api/tasks/t1/resume')).toHaveLength(1));
   });
 
-  it('when a polling plugin is active, does not resend the request and resumes', async () => {
+  it('shows the pause note and resumes polling without sending a new request', async () => {
     setup({
       detail: taskDetail({
         status: 'stopped',
         reason: 'interrupted',
-        current: agentRun({
-          type: 'plugin',
-          use: 'example/poll',
-          state: { job: 'sample' },
-        }),
+        current: pollingRun(),
       }),
-      handlers: { 'POST /api/tasks/t1/resume': task({ status: 'waiting' }) },
+      events: [
+        taskEvent(
+          1,
+          { kind: 'node-start', type: 'plugin', name: 'Wait' },
+          { run: 'r1' },
+        ),
+        taskEvent(2, { kind: 'status', status: 'running' }, { run: 'r1' }),
+        taskEvent(3, { kind: 'human', action: 'interrupt' }, { run: 'r1' }),
+        taskEvent(
+          4,
+          {
+            kind: 'status',
+            status: 'stopped',
+            reason: 'interrupted',
+            error: {
+              code: 'INTERRUPTED_BY_USER',
+              message: 'The user paused the task.',
+            },
+            statusMemo: 'Check schedule',
+          },
+          { run: 'r1' },
+        ),
+      ],
+      handlers: {
+        'POST /api/tasks/t1/resume': task({
+          status: 'running',
+          current: pollingRun(),
+        }),
+      },
     });
-    const resume = await screen.findByRole('button', { name: '재개' });
+    const resume = await screen.findByRole('button', { name: '작업 재개' });
     expect(resume).toHaveAccessibleDescription(/응답만 확인/);
+    const history = await log();
+    await userEvent.click(
+      await within(history).findByText('상태 변경 및 실행 기록 3건'),
+    );
+    expect(history).toHaveTextContent('사용자 동작: 작업 일시정지');
+    expect(within(history).getByText('일시정지')).toBeVisible();
+    expect(
+      within(history).getByText(
+        '사용자가 작업을 일시정지했습니다. (사유: Check schedule)',
+      ),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole('textbox', { name: '일시정지 메모 (선택)' }),
+    ).toBeNull();
     await userEvent.click(resume);
     await waitFor(() => expect(posted('/api/tasks/t1/resume')).toHaveLength(1));
   });
@@ -1105,6 +1192,91 @@ describe('returns task control in TaskDialog', () => {
     await waitFor(() =>
       expect(posted('/api/tasks/t1/proceed')).toHaveLength(1),
     );
+  });
+
+  it('pauses an agent only after confirmation and saves the note in one request', async () => {
+    const current = agentRun({ session: 'session' });
+    setup({
+      detail: taskDetail({ status: 'running', current }),
+      handlers: {
+        'POST /api/tasks/t1/interrupt': task({
+          status: 'stopped',
+          reason: 'interrupted',
+          statusMemo: 'Check schedule',
+          error: {
+            code: 'INTERRUPTED_BY_USER',
+            message: 'The user paused the task.',
+          },
+          current,
+        }),
+      },
+    });
+    await userEvent.click(
+      await screen.findByRole('button', { name: '작업 일시정지' }),
+    );
+    const confirm = screen.getByRole('dialog', {
+      name: /작업을 일시정지할까요/,
+    });
+    const note = within(confirm).getByRole('textbox', {
+      name: '일시정지 메모 (선택)',
+    });
+    await userEvent.type(note, '  Check schedule  ');
+    expect(posted('/api/tasks/t1/interrupt')).toHaveLength(0);
+    await userEvent.click(
+      within(confirm).getByRole('button', { name: '작업 일시정지' }),
+    );
+    expect(await screen.findByText('Check schedule')).toBeVisible();
+    expect(screen.getByText('사유').nextElementSibling).toHaveTextContent(
+      'Check schedule',
+    );
+    expect(screen.queryByText('사용자가 작업을 일시정지했습니다.')).toBeNull();
+    expect(
+      screen.queryByRole('textbox', { name: '일시정지 메모 (선택)' }),
+    ).toBeNull();
+    expect(requests.filter((r) => r.method === 'POST')).toEqual([
+      {
+        method: 'POST',
+        url: '/api/tasks/t1/interrupt',
+        body: { memo: 'Check schedule' },
+      },
+    ]);
+  });
+
+  it('discards a cancelled pause note and allows pausing without a note', async () => {
+    const current = pollingRun();
+    setup({
+      detail: taskDetail({ status: 'running', current }),
+      handlers: {
+        'POST /api/tasks/t1/interrupt': task({
+          status: 'stopped',
+          reason: 'interrupted',
+          current,
+        }),
+      },
+    });
+    await userEvent.click(
+      await screen.findByRole('button', { name: '작업 일시정지' }),
+    );
+    const pause = screen.getByRole('dialog', { name: /작업을 일시정지할까요/ });
+    await userEvent.type(within(pause).getByRole('textbox'), 'Discard');
+    await userEvent.click(within(pause).getByRole('button', { name: '취소' }));
+    expect(posted('/api/tasks/t1/interrupt')).toHaveLength(0);
+    await userEvent.click(screen.getByRole('button', { name: '작업 종료' }));
+    const close = screen.getByRole('dialog', { name: '작업을 종료할까요?' });
+    expect(within(close).getByRole('textbox')).toHaveValue('');
+    await userEvent.click(within(close).getByRole('button', { name: '취소' }));
+    await userEvent.click(
+      screen.getByRole('button', { name: '작업 일시정지' }),
+    );
+    const again = screen.getByRole('dialog', { name: /작업을 일시정지할까요/ });
+    expect(within(again).getByRole('textbox')).toHaveValue('');
+    await userEvent.click(
+      within(again).getByRole('button', { name: '작업 일시정지' }),
+    );
+    await waitFor(() =>
+      expect(posted('/api/tasks/t1/interrupt')).toHaveLength(1),
+    );
+    expect(posted('/api/tasks/t1/interrupt')[0]!.body).toBeUndefined();
   });
 
   it('requests task completion after confirmation', async () => {
@@ -1144,13 +1316,19 @@ describe('returns task control in TaskDialog', () => {
       }),
       handlers: {
         'POST /api/tasks/t1/resume': json(
-          { error: { code: 'CONFLICT', message: '이어 갈 수 없습니다.' } },
+          {
+            error: {
+              code: 'CONFLICT',
+              reason: 'TEST_ERROR',
+              message: '이어 갈 수 없습니다.',
+            },
+          },
           409,
         ),
       },
     });
 
-    const resume = await screen.findByRole('button', { name: '재개' });
+    const resume = await screen.findByRole('button', { name: '작업 재개' });
     expect(resume).toHaveAccessibleDescription('기존 세션에서 이어서 실행');
     await userEvent.click(resume);
 
@@ -1249,7 +1427,9 @@ describe('TaskDialog: input and output per run', () => {
       screen.getByRole('button', { name: '현재 단계로 돌아가기' }),
     );
     expect(screen.getByRole('textbox')).toHaveValue('Drafting');
-    expect(screen.getByRole('button', { name: '중단' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: '작업 일시정지' }),
+    ).toBeInTheDocument();
   });
 
   it('keeps output expanded on repeated conversation completion and retains full conversation and execution history', async () => {
@@ -1286,27 +1466,19 @@ describe('TaskDialog: input and output per run', () => {
     ).not.toHaveAttribute('open');
   });
 
-  it('shows failure cause in previous turn immediately if state change is the only reason for failure', async () => {
+  it('shows the failure saved in the run even if its event log is unavailable', async () => {
     setup({
       detail: {
         ...finished,
-        runs: [completed({ status: 'failed' }), finished.runs[1]!],
+        runs: [
+          completed({
+            status: 'failed',
+            error: { code: 'PLUGIN_ERROR', message: 'Connection timeout' },
+          }),
+          finished.runs[1]!,
+        ],
       },
-      events: [
-        START,
-        PROMPT,
-        taskEvent(
-          3,
-          {
-            kind: 'status',
-            status: 'stopped',
-            reason: 'error',
-            message: 'Connection timeout',
-          },
-          r1,
-        ),
-        ...events.slice(3),
-      ],
+      events: [START, PROMPT, ...events.slice(3)],
     });
     await screen.findByText('Score it too');
     await chooseStep(/^Review 실패/);
@@ -1444,7 +1616,13 @@ describe('TaskDialog: input and output per run', () => {
       detail: finished,
       handlers: {
         'GET /api/tasks/t1/events': json(
-          { error: { code: 'INTERNAL', message: 'Could not read history' } },
+          {
+            error: {
+              code: 'INTERNAL',
+              reason: 'TEST_ERROR',
+              message: 'Could not read history',
+            },
+          },
           500,
         ),
       },
@@ -1456,5 +1634,76 @@ describe('TaskDialog: input and output per run', () => {
     expect(
       screen.getByRole('button', { name: '다시 시도' }),
     ).toBeInTheDocument();
+  });
+});
+
+describe('TaskDialog: user input', () => {
+  function question(inputRequest: {
+    question: string;
+    options?: string[];
+    initial?: string;
+  }) {
+    const current = {
+      run: 'r1',
+      node: 'ask',
+      nodeName: 'Review',
+      type: 'user-input' as const,
+      startedAt: START.at,
+      inputRequest,
+    };
+    setup({
+      detail: taskDetail({
+        status: 'action-required',
+        reason: 'question',
+        current,
+      }),
+      events: [
+        taskEvent(
+          1,
+          { kind: 'node-start', type: 'user-input', name: 'Review' },
+          { run: 'r1', node: 'ask' },
+        ),
+        taskEvent(
+          2,
+          { kind: 'user-input', question: inputRequest.question },
+          { run: 'r1', node: 'ask' },
+        ),
+      ],
+      handlers: {
+        'POST /api/tasks/t1/input': task({
+          status: 'finished',
+          reason: 'done',
+        }),
+      },
+    });
+  }
+
+  it('submits one selected value for the current run', async () => {
+    question({ question: 'Proceed?', options: ['Yes', 'No'] });
+    const submit = await screen.findByRole('button', { name: '답변 제출' });
+    expect(submit).toBeDisabled();
+    expect(screen.getAllByText('Proceed?')).toHaveLength(1);
+    await userEvent.click(screen.getByRole('radio', { name: 'Yes' }));
+    await userEvent.click(submit);
+    await waitFor(() =>
+      expect(posted('/api/tasks/t1/input')[0]?.body).toEqual({
+        run: 'r1',
+        value: 'Yes',
+      }),
+    );
+    expect(posted('/api/tasks/t1/message')).toHaveLength(0);
+  });
+
+  it('retains a modified answer while reviewing the task input', async () => {
+    question({ question: 'Comments?', initial: 'Draft' });
+    const input = await screen.findByDisplayValue('Draft');
+    fireEvent.change(input, { target: { value: '  ' } });
+    expect(screen.getByRole('button', { name: '답변 제출' })).toBeDisabled();
+    fireEvent.change(input, { target: { value: 'Updated' } });
+    await chooseStep(/^작업 입력/);
+    await userEvent.click(
+      screen.getByRole('button', { name: '현재 단계로 돌아가기' }),
+    );
+    expect(screen.getByDisplayValue('Updated')).toBeInTheDocument();
   });
 });

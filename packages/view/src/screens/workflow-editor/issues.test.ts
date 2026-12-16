@@ -45,14 +45,15 @@ describe('locateIssues', () => {
       { ...issue, path: ['triggers', '1', 'from', 'agent', 'agent'] },
     ];
     const items = locateIssues({ errors, warnings: [] }, def);
-    expect(items[0]).toMatchObject({ node: 'n1', field: 'next' });
+    expect(items[0]).toMatchObject({ node: 'n1' });
+    expect(items[0]).not.toHaveProperty('field');
     expect(items[1]).toMatchObject({ trigger: 'daily', field: 'from.agent' });
   });
   it('links mandatory secret warning to node and list source profile selectors', () => {
-    const issue = { code: 'profile-secret-missing', message: '…' };
+    const issue = { code: 'PROFILE_SECRET_MISSING', message: '…' };
     const warnings = [
-      { ...issue, node: 's' },
-      { ...issue, trigger: 'daily' },
+      { ...issue, node: 's', path: ['profile'] },
+      { ...issue, trigger: 'daily', path: ['from', 'profile'] },
     ];
     const items = locateIssues({ warnings, errors: [] }, definition);
     expect(items).toMatchObject([
@@ -60,32 +61,47 @@ describe('locateIssues', () => {
       { trigger: 'daily', severity: 'warning', field: 'from.profile' },
     ]);
   });
-  it("places node issues in the node's input field", () => {
+  it.each([
+    { node: 'n1', path: ['agent'], field: 'agent' },
+    { node: 'n1', path: ['session', 'from'], field: 'session' },
+    { node: 's', path: ['use'], field: 'use' },
+    { node: 's', path: ['profile'], field: 'profile' },
+  ])(
+    'locates $field on $node without knowing the error code',
+    ({ node, path, field }) => {
+      expect(
+        locate({ code: 'new-rule', message: 'New rule', node, path }),
+      ).toMatchObject({ node, field, severity: 'error' });
+    },
+  );
+
+  it('does not invent an input field from a known code when the issue concerns the whole node', () => {
     expect(
-      locate({ code: 'unknown-agent', message: '…', node: 'n1' }),
-    ).toMatchObject({ node: 'n1', field: 'agent', severity: 'error' });
-    expect(
-      locate({ code: 'session-from', message: '…', node: 'n1' }),
-    ).toMatchObject({ node: 'n1', field: 'session' });
-    expect(
-      locate({ code: 'unknown-plugin', message: '…', node: 's' }),
-    ).toMatchObject({ node: 's', field: 'use', severity: 'error' });
-    for (const code of [
-      'profile-missing',
-      'profile-mismatch',
-      'profile-unused',
-    ]) {
-      expect(locate({ code, message: '…', node: 's' })).toMatchObject({
-        node: 's',
-        field: 'profile',
-      });
-    }
-    expect(
-      locate({ code: 'edge-count', message: '…', node: 's' }),
-    ).toMatchObject({
+      locate({ code: 'unknown-agent', message: 'Unavailable.', node: 'n1' }),
+    ).not.toHaveProperty('field');
+  });
+
+  it('uses the plugin field title without changing the shared issue or its lookup path', () => {
+    const issue = {
       node: 's',
-      field: 'next',
+      code: 'plugin-input-missing',
+      message: 'Required.',
+      params: { field: 'topic' },
+      path: ['inputs', 'topic'],
+    };
+    const items = locateIssues(
+      { errors: [], warnings: [issue] },
+      definition,
+      (use) =>
+        use === 'telegram/send-message'
+          ? { properties: { topic: { title: '메시지 제목' } } }
+          : undefined,
+    );
+    expect(items[0]).toMatchObject({
+      field: 'inputs.topic',
+      issue: { params: { field: '메시지 제목' } },
     });
+    expect(issue.params.field).toBe('topic');
   });
 
   it('links plugin node input issues to the input name of the path', () => {
@@ -180,7 +196,7 @@ describe('locateIssues', () => {
     expect(trigger).not.toHaveProperty('field');
   });
 
-  describe('finds input field by node name in core message', () => {
+  describe('locates input fields independently of the displayed node name', () => {
     const named = definitionOf({
       nodes: [
         agent('agent_k3f9x2ab', { name: 'Review result' }),
@@ -358,35 +374,28 @@ describe('locateIssues', () => {
     });
   });
 
-  it('issues in trigger and workflow are found in the input field', () => {
+  it.each([
+    { path: ['cron'], field: 'cron' },
+    { path: ['input'], field: 'input' },
+    { path: ['from', 'agent', 'agent'], field: 'from.agent' },
+    { path: ['from', 'agent', 'model'], field: 'from.agent.model' },
+    { path: ['from', 'values'], field: 'from.values' },
+    { path: ['from', 'use'], field: 'from.use' },
+    { path: ['from', 'params'], field: 'from.params' },
+    { path: ['from', 'profile'], field: 'from.profile' },
+  ])('locates trigger $field from the path alone', ({ path, field }) => {
     expect(
-      locate({ code: 'cron', message: '…', trigger: 'daily' }),
-    ).toMatchObject({ trigger: 'daily', field: 'cron' });
-    expect(
-      locate({ code: 'cron-input', message: '…', trigger: 'daily' }),
-    ).toMatchObject({ trigger: 'daily', field: 'input' });
-    expect(
-      locate({ code: 'unknown-agent', message: '…', trigger: 'daily' }),
-    ).toMatchObject({ trigger: 'daily', field: 'from.agent' });
-    expect(
-      locate({ code: 'fixed-items', message: '…', trigger: 'daily' }),
-    ).toMatchObject({ trigger: 'daily', field: 'from.values' });
-    expect(
-      locate({ code: 'unknown-plugin', message: '…', trigger: 'daily' }),
-    ).toMatchObject({ trigger: 'daily', field: 'from.use' });
-    expect(
-      locate({ code: 'trigger-params', message: '…', trigger: 'daily' }),
-    ).toMatchObject({ trigger: 'daily', field: 'from.params' });
-    expect(
-      locate({ code: 'profile-mismatch', message: '…', trigger: 'daily' }),
-    ).toMatchObject({ trigger: 'daily', field: 'from.profile' });
-    expect(locate({ code: 'start-missing', message: '…' })).toMatchObject({
-      field: 'start',
-    });
-    expect(locate({ code: 'no-trigger', message: '…' })).toMatchObject({
-      field: 'triggers',
-    });
-    expect(locate({ code: 'cycle', message: '…' })).toEqual({
+      locate({ code: 'new-rule', message: 'New rule', trigger: 'daily', path }),
+    ).toMatchObject({ trigger: 'daily', field });
+  });
+
+  it('links root issues to a property only if it has a path', () => {
+    for (const field of ['start', 'triggers']) {
+      expect(
+        locate({ code: 'new-rule', message: 'New rule', path: [field] }),
+      ).toMatchObject({ field });
+    }
+    expect(locate({ code: 'cycle', message: 'Cycle.' })).toEqual({
       issue: expect.anything(),
       severity: 'error',
     });
@@ -447,7 +456,8 @@ describe('locateIssues', () => {
     );
 
     expect(located.map((item) => item.severity)).toEqual(['error', 'warning']);
-    expect(located[1]).toMatchObject({ node: 'm', field: 'next' });
+    expect(located[1]).toMatchObject({ node: 'm' });
+    expect(located[1]).not.toHaveProperty('field');
   });
 });
 
@@ -466,11 +476,13 @@ describe('marksOf', () => {
   it('keeps the heaviest issue per node and at the start block', () => {
     const located = locateIssues(
       {
-        errors: [{ code: 'unknown-agent', message: '…', node: 'n1' }],
+        errors: [
+          { code: 'unknown-agent', path: ['agent'], message: '…', node: 'n1' },
+        ],
         warnings: [
           { code: 'unreachable', message: '…', node: 'n1' },
           { code: 'unreachable', message: '…', node: 'm' },
-          { code: 'cron', message: '…', trigger: 'daily' },
+          { code: 'cron', path: ['cron'], message: '…', trigger: 'daily' },
         ],
       },
       definition,
@@ -488,12 +500,18 @@ describe('onBlock', () => {
   const place = (issue: Issue) => onBlock(locate(issue)!);
 
   it('attaches issues from trigger, no trigger, first node, input schema, and block position to the start block', () => {
-    expect(place({ code: 'cron', message: '…', trigger: 'daily' })).toBe(true);
+    expect(
+      place({ code: 'cron', path: ['cron'], message: '…', trigger: 'daily' }),
+    ).toBe(true);
     expect(place({ code: 'duplicate-id', message: '…', trigger: 't1' })).toBe(
       true,
     );
-    expect(place({ code: 'no-trigger', message: '…' })).toBe(true);
-    expect(place({ code: 'start-missing', message: '…' })).toBe(true);
+    expect(
+      place({ code: 'no-trigger', path: ['triggers'], message: '…' }),
+    ).toBe(true);
+    expect(
+      place({ code: 'start-missing', path: ['start'], message: '…' }),
+    ).toBe(true);
     expect(
       place({
         path: ['input'],
@@ -528,10 +546,15 @@ describe('at', () => {
     const located = locateIssues(
       {
         errors: [
-          { code: 'unknown-agent', message: 'a', node: 'n1' },
-          { code: 'session-from', message: 'b', node: 'n1' },
-          { code: 'cron', message: 'c', trigger: 'daily' },
-          { code: 'start-missing', message: 'd' },
+          { code: 'unknown-agent', path: ['agent'], message: 'a', node: 'n1' },
+          {
+            code: 'session-from',
+            path: ['session', 'from'],
+            message: 'b',
+            node: 'n1',
+          },
+          { code: 'cron', path: ['cron'], message: 'c', trigger: 'daily' },
+          { code: 'start-missing', path: ['start'], message: 'd' },
         ],
         warnings: [],
       },

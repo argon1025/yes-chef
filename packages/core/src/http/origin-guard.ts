@@ -34,7 +34,13 @@ export function originGuard(options: OriginGuardOptions): MiddlewareHandler {
       (origin === undefined || (origin.startsWith(HTTP) && isLocal(origin.slice(HTTP.length))));
 
     if (!allowed) {
-      return c.json(apiError('FORBIDDEN_ORIGIN', 'Only requests from the local yes-chef UI or CLI are allowed.'), 403);
+      return c.json(
+        apiError('FORBIDDEN_ORIGIN', {
+          code: 'LOCAL_ONLY',
+          message: 'Only requests from the local yes-chef UI or CLI are allowed.',
+        }),
+        403,
+      );
     }
     await next();
   };

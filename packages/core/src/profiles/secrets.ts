@@ -1,3 +1,4 @@
+import { diagnostic, type Diagnostic } from '../errors.js';
 import { passwordFields } from '../json-schema.js';
 import type { JsonSchema } from '../json.js';
 
@@ -27,16 +28,16 @@ export function pointerOf(key: string): string {
   return `/${key.replaceAll('~', '~0').replaceAll('/', '~1')}`;
 }
 
-const NESTED_REASON = 'Invalid secret payload';
-
-// Nested keys from Ajv errors are also part of the secret. Only the field name is exposed.
-export function maskSecretProblems(problems: string[], keys: string[]): string[] {
-  // `/` and `~` are replaced in pointers, so if it starts with `/{property}/`, it refers to the inner content of
-  // that property.
-  const pointers = keys.map(pointerOf);
-  const masked = problems.map((problem) => {
-    const inside = pointers.find((p) => problem.startsWith(p + '/'));
-    return inside ? inside + ' ' + NESTED_REASON : problem;
+// A nested JSON pointer can contain secret data. Drop the entire issue, including its parameters.
+export function maskSecretProblems(problems: Diagnostic[], keys: string[]): Diagnostic[] {
+  const masked = new Set<string>();
+  return problems.flatMap((problem) => {
+    const path = problem.params?.path;
+    if (!Array.isArray(path) || path.length < 2) return [problem];
+    const field = path[0];
+    if (typeof field !== 'string' || !keys.includes(field)) return [problem];
+    if (masked.has(field)) return [];
+    masked.add(field);
+    return [diagnostic('profile-secret-invalid', pointerOf(field) + ' Invalid secret payload', { path: [field] })];
   });
-  return [...new Set(masked)];
 }

@@ -1,15 +1,16 @@
 import type { Context, Hono } from 'hono';
 import { z } from 'zod';
-import type { DeclareResponse, HumanAction, TaskStatus } from '../api-types.js';
+import type { HumanAction, TaskStatus } from '../api-types.js';
 import type { ConversationApi } from '../engine/types.js';
 import { defined } from '../json.js';
 import { body, flag, text } from './body.js';
 import { BadRequest } from './errors.js';
 
 const status = z
-  .enum(['queued', 'running', 'waiting', 'action-required', 'stopped', 'finished'] satisfies TaskStatus[])
+  .enum(['queued', 'running', 'action-required', 'stopped', 'finished'] satisfies TaskStatus[])
   .optional();
-const actions = ['proceed', 'rerun', 'close', 'resume', 'interrupt'] as const satisfies readonly HumanAction[];
+const actions = ['proceed', 'rerun', 'resume'] as const satisfies readonly HumanAction[];
+const note = z.strictObject({ memo: text.optional() });
 const message = z.object({ text, display: text.optional() });
 const chatMessage = z.strictObject({
   text,
@@ -32,10 +33,6 @@ function after(c: Context) {
   return Number(value);
 }
 
-function declared(c: Context, response: DeclareResponse) {
-  return c.json(response, response.ok ? 200 : 422);
-}
-
 export function registerConversationRoutes(app: Hono, engine: ConversationApi) {
   app.get('/api/tasks', (c) => {
     const raw = c.req.query('status');
@@ -54,6 +51,19 @@ export function registerConversationRoutes(app: Hono, engine: ConversationApi) {
     const { text, display } = await body(c, message);
     return c.json(await engine.sendMessage(c.req.param('id'), text, display));
   });
+  app.post('/api/tasks/:id/input', async (c) => {
+    const { run, value } = await body(c, z.strictObject({ run: text, value: text }));
+    return c.json(await engine.submitInput(c.req.param('id'), run, value));
+  });
+  for (const action of ['interrupt', 'close'] as const) {
+    app.post(`/api/tasks/:id/${action}`, async (c) => {
+      const id = c.req.param('id');
+      // Node can expose an empty POST as a stream. Hono caches the text for subsequent JSON parsing.
+      if (!(await c.req.text())) return c.json(await engine[action](id));
+      const { memo } = await body(c, note);
+      return c.json(await engine[action](id, memo));
+    });
+  }
   for (const action of actions) {
     app.post(`/api/tasks/:id/${action}`, async (c) => c.json(await engine[action](c.req.param('id'))));
   }
@@ -81,8 +91,14 @@ export function registerConversationRoutes(app: Hono, engine: ConversationApi) {
   }
 
   app.get('/api/runs/:run/task', (c) => c.json(engine.getTaskByRunId(c.req.param('run'))));
+  app.get('/api/runs/:run/context', async (c) => {
+    const view = c.req.query('view') ?? 'summary';
+    if (view !== 'summary' && view !== 'map' && view !== 'output') throw new BadRequest('Unknown context view.');
+    return c.json(await engine.getRunContext(c.req.param('run'), view));
+  });
+  app.get('/api/runs/:run/results/:node', (c) => c.json(engine.getRunResult(c.req.param('run'), c.req.param('node'))));
   app.post('/api/runs/:run/done', async (c) =>
-    declared(c, await engine.declareDone(c.req.param('run'), (await body(c, done)).result)),
+    c.json(await engine.declareDone(c.req.param('run'), (await body(c, done)).result)),
   );
-  app.post('/api/runs/:run/ask', async (c) => declared(c, await engine.declareAsk(c.req.param('run'))));
+  app.post('/api/runs/:run/ask', async (c) => c.json(await engine.declareAsk(c.req.param('run'))));
 }

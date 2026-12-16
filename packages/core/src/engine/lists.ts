@@ -1,10 +1,11 @@
+import { problems } from './problems.js';
+import { prompts } from '../prompts/index.js';
 import type { ScheduledSelection } from '../triggers/types.js';
-import type { DeclareResponse, ListState } from './contracts.js';
-import { errorMessage } from '../errors.js';
+import type { CommandAck, ListState } from './contracts.js';
+import { CoreError, errorMessage, diagnostic, type Diagnostic } from '../errors.js';
 import { defined, parseJson } from '../json.js';
 import { notifyContent } from '../nodes/notify.js';
 import { pluginOutput } from '../nodes/plugin.js';
-import { TriggerError } from '../triggers/error.js';
 import { kindOf } from '../triggers/index.js';
 import { inputProblems } from '../triggers/input.js';
 import { fixedItems, itemInput, newItems, parseItems, sourceKey } from '../triggers/items.js';
@@ -12,7 +13,7 @@ import { validateValue } from '../json-schema.js';
 import type * as W from '../workflow/types.js';
 import { triggerKey, workflowLock, type WorkflowExecution } from './runtime.js';
 import { AgentTurn, reminders, type DeclareCommand } from './turn.js';
-import { EngineError, runNotFound } from './types.js';
+import { runNotFound } from './types.js';
 import type { EngineDeps, InstalledPlugins } from './ports.js';
 
 interface Load {
@@ -32,7 +33,7 @@ interface ListProc {
   items?: W.ListItem[];
 }
 
-type Outcome = { items: W.ListItem[] } | { error: string };
+type Outcome = { items: W.ListItem[] } | { error: Diagnostic };
 
 type ListServices = WorkflowExecution &
   Pick<InstalledPlugins, 'pluginSource'> & {
@@ -42,7 +43,7 @@ type ListServices = WorkflowExecution &
 type Schedule = (workflow: string, trigger: string, selection: ScheduledSelection) => Promise<unknown>;
 
 export function createLists(ctx: ListServices, schedule: Schedule) {
-  const states = new Map<string, Load | { status: 'error'; error: string; source: string }>();
+  const states = new Map<string, Load | { status: 'error'; error: Diagnostic; source: string }>();
   const procs = new Map<string, ListProc>();
   const current = (load: Load) => !ctx.signal.aborted && states.get(load.key) === load;
   const store = ctx.lists;
@@ -74,17 +75,19 @@ export function createLists(ctx: ListServices, schedule: Schedule) {
     ctx.emit({ type: 'list', workflow, trigger, list });
   }
 
-  function itemErrors(items: W.ListItem[], input: W.WorkflowDefinition['input'], trigger?: W.TriggerDefinition) {
-    const { rejection } = ctx.text();
-    return items.flatMap((item) => {
+  function itemError(items: W.ListItem[], input: W.WorkflowDefinition['input'], trigger: W.TriggerDefinition) {
+    const failures = items.flatMap((item) => {
       try {
-        const problems = inputProblems(input, trigger ? itemInput(trigger, item) : item.data);
-        return problems.length ? [rejection.itemInput(item.id, problems)] : [];
+        const errors = inputProblems(input, itemInput(trigger, item));
+        return errors.length ? [problems.itemInput(item.id, errors)] : [];
       } catch (error) {
-        if (!(error instanceof TriggerError)) throw error;
-        return [rejection.itemInput(item.id, [error.message])];
+        if (!(error instanceof CoreError)) throw error;
+        return [error.diagnostic];
       }
     });
+    if (failures.length <= 1) return failures[0];
+    const detail = failures.map(({ message }) => message).join('\n');
+    return diagnostic('ITEMS_INPUT', detail, { failures });
   }
 
   async function save(load: Load, items: W.ListItem[], trigger: W.TriggerDefinition, definition: W.WorkflowDefinition) {
@@ -100,8 +103,8 @@ export function createLists(ctx: ListServices, schedule: Schedule) {
         : newItems(items, seen, taken(workflow, trigger.id));
     // A single invalid item blocks the batch. Keep the baseline so the next fetch can retry.
     if (definition.taskMode === 'batch' && selected.length) {
-      const errors = itemErrors(selected, definition.input, trigger);
-      if (errors.length) throw new Error(errors.join('\n'));
+      const error = itemError(selected, definition.input, trigger);
+      if (error) throw new CoreError('INVALID', error);
     }
     // Only scheduled fetches update `seen`. A manual refresh must not change the baseline Cron uses to find new
     // items.
@@ -114,11 +117,15 @@ export function createLists(ctx: ListServices, schedule: Schedule) {
     return selected;
   }
 
-  async function latestTrigger({ workflow, trigger }: Load) {
+  // Declaration and delivery must check the same live source, input schema and item bindings.
+  async function latestTrigger({ workflow, trigger: id, source }: Load) {
     const read = await ctx.readDefinition(workflow);
-    if (!read.ok || ctx.signal.aborted) return;
-    const found = read.definition.triggers.find((t) => t.id === trigger);
-    if (found) return { trigger: found, definition: read.definition };
+    if (!read.ok) return { ok: false as const, error: read.error, from: undefined };
+    const trigger = read.definition.triggers.find((t) => t.id === id);
+    if (!trigger?.from || sourceKey(trigger.from) !== source) {
+      return { ok: false as const, error: problems.listChanged(workflow, id), from: trigger?.from };
+    }
+    return { ok: true as const, definition: read.definition, trigger, from: trigger.from };
   }
 
   async function finish(load: Load, outcome: Outcome) {
@@ -126,22 +133,22 @@ export function createLists(ctx: ListServices, schedule: Schedule) {
     // Discard the response if the source changed or the workflow was deleted while the request was pending.
     const opening = await ctx.lock(workflowLock(workflow), async () => {
       if (!current(load)) return;
-      const currentTrigger = await latestTrigger(load);
-      const latest = currentTrigger?.trigger;
+      const latest = await latestTrigger(load);
+      if (!current(load)) return;
       let items: W.ListItem[] = [];
-      let failure: string | undefined;
-      if (currentTrigger && latest?.from && sourceKey(latest.from) === source) {
+      let failure: Diagnostic | undefined;
+      if (latest.ok) {
         try {
-          if ('items' in outcome) items = await save(load, outcome.items, latest, currentTrigger.definition);
+          if ('items' in outcome) items = await save(load, outcome.items, latest.trigger, latest.definition);
           else failure = outcome.error;
         } catch (error) {
-          failure = errorMessage(error);
+          failure = error instanceof CoreError ? error.diagnostic : diagnostic('LIST_FAILED', errorMessage(error));
         }
       }
       if (failure === undefined) states.delete(key);
       else states.set(key, { status: 'error', error: failure, source });
-      if (latest?.from && !ctx.signal.aborted) await publish(load, latest.from);
-      return { items, batch: currentTrigger?.definition.taskMode === 'batch' };
+      if (latest.from && !ctx.signal.aborted) await publish(load, latest.from);
+      return { items, batch: latest.ok && latest.definition.taskMode === 'batch' };
     });
     // Task creation also uses workflowLock, so it starts after the list is saved.
     if (!opening?.items.length) return;
@@ -158,18 +165,17 @@ export function createLists(ctx: ListServices, schedule: Schedule) {
     }
     // If the source changes during task creation, do not overwrite the new screen with the previous list.
     await ctx.lock(workflowLock(workflow), async () => {
-      const latest = (await latestTrigger(load))?.trigger;
-      if (latest?.from && sourceKey(latest.from) === source) await publish(load, latest.from);
+      const latest = await latestTrigger(load);
+      if (latest.ok && !ctx.signal.aborted) await publish(load, latest.from);
     });
   }
 
   async function fromPlugin(load: Load, from: W.PluginSource): Promise<Outcome> {
-    const reasons = ctx.text().reason;
     const found = ctx.pluginSource(from.use);
-    if (!found) return { error: reasons.pluginSourceMissing(from.use) };
+    if (!found) return { error: problems.pluginSourceMissing(from.use) };
     const params = from.params ?? {};
-    const problems = found.def.params ? validateValue(found.def.params, params) : [];
-    if (problems.length) return { error: reasons.pluginParams(from.use, problems) };
+    const errors = found.def.params ? validateValue(found.def.params, params) : [];
+    if (errors.length) return { error: problems.pluginParams(from.use, errors) };
     const profile = found.profile(from.profile);
     if (!profile.ok) return { error: profile.error };
     const controller = new AbortController();
@@ -184,9 +190,9 @@ export function createLists(ctx: ListServices, schedule: Schedule) {
       store: found.store(),
     });
     const json = pluginOutput({}, value);
-    if (!json.ok) return { error: reasons.pluginItems(from.use, json.errors.join('; ')) };
+    if (!json.ok) return { error: problems.pluginItems(from.use, json.errors) };
     const parsed = parseItems(json.value);
-    return parsed.ok ? { items: parsed.items } : { error: reasons.pluginItems(from.use, parsed.error) };
+    return parsed.ok ? { items: parsed.items } : { error: problems.pluginItems(from.use, parsed.error) };
   }
 
   async function fromAgent(
@@ -195,24 +201,22 @@ export function createLists(ctx: ListServices, schedule: Schedule) {
     trigger: W.TriggerDefinition,
     source: W.AgentSource['agent'],
   ) {
-    const text = ctx.text();
     const adapter = ctx.agents.get(source.agent);
-    if (!adapter) return finish(load, { error: text.reason.unknownAgent(source.agent) });
+    if (!adapter) return finish(load, { error: problems.unknownAgent(source.agent) });
     const cwd = await store.prepareWorkspace(load.workflow, load.trigger);
     if (!current(load)) return;
     const run = ctx.newId('run');
-    const remind = reminders(ctx);
+    const remind = reminders(prompts.listReminder);
     const turn = new AgentTurn(ctx, `list:${load.key}`, {
       dispose: () => procs.delete(run),
       stop: () => (proc.items ? null : remind()),
       finish(event) {
-        const reason = ctx.text().reason;
-        if (event.type === 'turn-end' && !event.ok) return finish(load, { error: reason.turnFailed(event.message) });
+        if (event.type === 'turn-end' && !event.ok) return finish(load, { error: event.error });
         return finish(
           load,
           proc.items
             ? { items: proc.items }
-            : { error: event.type === 'closed' ? reason.processClosed(event.message) : reason.noDeclaration() },
+            : { error: event.type === 'closed' ? problems.processClosed(event.message) : problems.noDeclaration() },
         );
       },
     });
@@ -221,16 +225,17 @@ export function createLists(ctx: ListServices, schedule: Schedule) {
     load.cancel = () => turn.close(true);
     const error = turn.start(adapter, () => ({
       run,
+      runKind: 'list',
       cwd,
-      systemPrompt: text.listSystem(),
-      denyMessage: text.listToolDenied(),
+      systemPrompt: prompts.listSystem,
+      denyMessage: prompts.listToolDenied,
       model: source.model,
       permissionMode: source.permission,
     }));
     if (error !== undefined) return finish(load, { error });
     const { input, inputs } = trigger;
     turn.send(
-      text.listStart({
+      prompts.listStart({
         workflow: definition.name,
         inputSchema: definition.input,
         prompt: source.prompt,
@@ -278,14 +283,14 @@ export function createLists(ctx: ListServices, schedule: Schedule) {
         // Queue only result processing so waiting for the plugin does not block idle().
         const end = (outcome: Outcome) => ctx.background(lock, () => finish(load, outcome));
         void fromPlugin(load, from).then(end, (error: unknown) =>
-          end({ error: errorMessage(error) || ctx.text().reason.pluginFailed(from.use) }),
+          end({ error: problems.pluginFailed(from.use, errorMessage(error)) }),
         );
         return;
       }
       try {
         await fromAgent(load, definition, trigger, from.agent);
       } catch (error) {
-        await finish(load, { error: errorMessage(error) });
+        await finish(load, { error: diagnostic('LIST_FAILED', errorMessage(error)) });
       }
     });
   }
@@ -294,7 +299,11 @@ export function createLists(ctx: ListServices, schedule: Schedule) {
     const read = async () => {
       const definition = await ctx.requireDefinition(workflow);
       const trigger = definition.triggers.find((t) => t.id === id);
-      if (!trigger?.from) throw new EngineError('NOT_FOUND', `No list trigger found at ${workflow}/${id}.`);
+      if (!trigger?.from)
+        throw new CoreError(
+          'NOT_FOUND',
+          diagnostic('LIST_NOT_FOUND', `No list trigger found at ${workflow}/${id}.`, { workflow, trigger: id }),
+        );
       return { from: trigger.from, start: refresh ? prepare(workflow, definition, trigger, false) : undefined };
     };
     const { from, start } = await (refresh ? ctx.lock(workflowLock(workflow), read) : read());
@@ -308,21 +317,19 @@ export function createLists(ctx: ListServices, schedule: Schedule) {
     prepare,
     owns: (run: string) => procs.has(run),
 
-    async declare(run: string, command: DeclareCommand): Promise<DeclareResponse> {
+    async declare(run: string, command: DeclareCommand): Promise<CommandAck> {
       const proc = procs.get(run);
       if (!proc?.turn.active) throw runNotFound(run);
-      const { rejection } = ctx.text();
-      if (command.state === 'ask') return { ok: false, errors: [rejection.listAsk()] };
+      if (command.state === 'ask') throw new CoreError('INVALID', diagnostic('LIST_ASK', prompts.listAsk));
       const json = parseJson(command.raw);
-      if ('error' in json) return { ok: false, errors: [rejection.notJson(json.error)] };
+      if ('error' in json) throw new CoreError('INVALID', problems.notJson(json.error));
       const parsed = parseItems(json.value);
-      if (!parsed.ok) return { ok: false, errors: [parsed.error] };
-      const read = await ctx.readDefinition(proc.load.workflow);
-      if (!proc.turn.active) throw runNotFound(run);
-      const definition = read.ok ? read.definition : undefined;
-      const trigger = definition?.triggers.find((t) => t.id === proc.load.trigger);
-      const errors = itemErrors(parsed.items, definition?.input, trigger);
-      if (errors.length) return { ok: false, errors };
+      if (!parsed.ok) throw new CoreError('INVALID', parsed.error);
+      const latest = await latestTrigger(proc.load);
+      if (!proc.turn.active || !current(proc.load)) throw runNotFound(run);
+      if (!latest.ok) throw new CoreError('INVALID', latest.error);
+      const error = itemError(parsed.items, latest.definition.input, latest.trigger);
+      if (error) throw new CoreError('INVALID', error);
       proc.items = parsed.items;
       return { ok: true };
     },

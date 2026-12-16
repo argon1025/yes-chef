@@ -5,7 +5,17 @@ import { roundedPath, type Box as Rect } from '../diagram';
  */
 import type { NodeDefinition, WorkflowDefinition } from '@yes-chef/core/api';
 import { triggerNodes, START_EDGE_ID, START_BLOCK_ID, edgeIds } from '../workflow';
-import { FALSE_HANDLE_Y, HANDLE_Y, NODE_WIDTH, nodeRects, ROW_GAP, type Point, type Size } from './layout';
+import {
+  caseIndex,
+  switchHandleY,
+  FALSE_HANDLE_Y,
+  HANDLE_Y,
+  NODE_WIDTH,
+  nodeRects,
+  ROW_GAP,
+  type Point,
+  type Size,
+} from './layout';
 
 export const EDGE_EXIT = 20;
 /**
@@ -27,7 +37,7 @@ interface Link {
   id: string;
   from: string;
   to: string;
-  when?: boolean;
+  when?: boolean | string;
   source?: NodeDefinition;
   target: NodeDefinition;
 }
@@ -39,7 +49,14 @@ export function diagramEdges(definition: WorkflowDefinition) {
     const source = nodes.get(from),
       target = nodes.get(to);
     if (source && target)
-      links.push({ id: ids[index]!, from, to, source, target, when: source.type === 'condition' ? when : undefined });
+      links.push({
+        id: ids[index]!,
+        from,
+        to,
+        source,
+        target,
+        when: source.type === 'condition' || source.type === 'switch' ? when : undefined,
+      });
   }
   const target = nodes.get(definition.start);
   const start: Link[] = target ? [{ id: START_EDGE_ID, from: START_BLOCK_ID, to: target.id, target }] : [];
@@ -97,7 +114,13 @@ export function routeLanes(
     const from = rects.get(edge.from);
     const to = rects.get(edge.to);
     if (!from || !to) continue;
-    const source = { x: from.x + NODE_WIDTH, y: from.y + (edge.when === false ? FALSE_HANDLE_Y : HANDLE_Y) };
+    const offset =
+      typeof edge.when === 'string' && 'source' in edge && edge.source?.type === 'switch'
+        ? switchHandleY(caseIndex(edge.source, edge.when))
+        : edge.when === false
+          ? FALSE_HANDLE_Y
+          : HANDLE_Y;
+    const source = { x: from.x + NODE_WIDTH, y: from.y + offset };
     const target = { x: to.x, y: to.y + HANDLE_Y };
     const others = [...rects].filter(([id]) => id !== edge.from && id !== edge.to).map(([, rect]) => rect);
 

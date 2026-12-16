@@ -107,6 +107,19 @@ export function agentRun(patch: Partial<CurrentRun> = {}): CurrentRun {
   };
 }
 
+export function pollingRun(patch: Partial<CurrentRun> = {}): CurrentRun {
+  return {
+    run: 'r1',
+    node: 'n1',
+    nodeName: 'Wait',
+    type: 'plugin',
+    use: 'example/poll',
+    state: { job: 'sample' },
+    startedAt: '2026-12-11T00:00:00.000Z',
+    ...patch,
+  };
+}
+
 /** Build an event with optional run and node IDs. Use the sequence number as the seconds field. */
 export function taskEvent(
   seq: number,
@@ -376,7 +389,10 @@ export function brokenPlugin(patch: Partial<PluginInfo> = {}): PluginInfo {
     version: '0.3.0',
     builtin: false,
     icon: false,
-    error: 'Could not read index.js: Unexpected token',
+    error: {
+      code: 'PLUGIN_LOAD_FAILED',
+      message: 'Could not read index.js: Unexpected token',
+    },
     profiles: [],
     nodes: [],
     sources: [],

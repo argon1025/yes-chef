@@ -74,6 +74,8 @@ export interface PluginItem {
 export interface PluginContext {
   signal: AbortSignal;
   task?: { id: string; workflow: string; workspace: string };
+  /** Available to task nodes only. Creates the workflow's shared folder if needed and returns its absolute path. */
+  prepareShared?(): Promise<string>;
   notify(notification: { title: string; body?: string }): Promise<void>;
   updateTask(patch: { title?: string }): Promise<void>;
   /**

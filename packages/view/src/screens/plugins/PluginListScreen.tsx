@@ -121,7 +121,8 @@ export function PluginListScreen() {
                       {plugin.market && (
                         <div className="mt-1 flex items-center justify-between gap-2 px-1 text-w-sm text-w-fg-3">
                           <span className="truncate">
-                            {tabs.find((tab) => tab.id === plugin.market)?.name ?? plugin.market}
+                            {tabs.find((tab) => tab.id === plugin.market)?.name ??
+                              t('screen.plugins.market.disconnected')}
                           </span>
                           <RemovePlugin plugin={plugin} />
                         </div>
@@ -188,7 +189,7 @@ function PluginCard({ plugin, ...state }: CardProps) {
             broken ? 'line-clamp-3 break-words text-w-fg-2' : 'line-clamp-2 break-words break-keep text-w-fg-2'
           }
         >
-          {broken ? plugin.error : description}
+          {plugin.error ? t(plugin.error) : description}
         </span>
       )}
       {!broken ? (

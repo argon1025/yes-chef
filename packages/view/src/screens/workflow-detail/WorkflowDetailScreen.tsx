@@ -46,14 +46,12 @@ export function WorkflowDetailScreen({ id }: WorkflowDetailScreenProps) {
   }
   const unreadable = code === 'INVALID';
   if (!unreadable && workflow.data) return <Detail detail={workflow.data} />;
-  // File error messages provide specific engine-level causes, independent of language.
   return (
     <Screen title={id}>
       {unreadable ? (
         <ErrorState
           error={workflow.error}
           title={t('screen.detail.unreadable')}
-          message={workflow.error?.message}
           onRetry={() => void workflow.refetch()}
         />
       ) : (
@@ -71,7 +69,10 @@ function Detail({ detail }: { detail: WorkflowDetail }) {
   const [expanded, setExpanded] = useState(false);
   const canvas = useRef<HTMLDivElement>(null);
   const groups = useMemo(() => groupByNode(tasks.data ?? []), [tasks.data]);
-  const located = useMemo(() => locateIssues(detail, definition), [detail, definition]);
+  const located = useMemo(
+    () => locateIssues(detail, definition, catalog.plugins.inputSchema),
+    [detail, definition, catalog.plugins],
+  );
   const marks = useMemo(() => marksOf(located), [located]);
   const linkTo = useCallback((task: TaskRecord): Route => ({ name: 'workflow', id, task: task.id }), [id]);
   const renderBelow = useCallback(

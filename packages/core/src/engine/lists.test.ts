@@ -1,9 +1,10 @@
+import { problems } from './problems.js';
+import { prompts } from '../prompts/index.js';
 import { stat } from 'node:fs/promises';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { RUN_ID_ENV } from '../config/types.js';
+import { RUN_ID_ENV } from '../agents/node-cli.js';
 import type { PluginContext, PluginSourceDef } from '../plugins/types.js';
-import { prompts } from '../prompts/index.js';
 import { sourceKey } from '../triggers/items.js';
 import { FakeAdapter } from '../test-support/fake-adapter.js';
 import { testPlugin } from '../test-support/fakes.js';
@@ -22,7 +23,6 @@ import type {
   WorkflowDefinition,
 } from '../workflow/types.js';
 
-const ko = prompts('ko');
 let t: TestEngine;
 afterEach(async () => {
   await t.cleanup();
@@ -248,10 +248,7 @@ describe('runs with data source', () => {
     [
       'reports missing item data',
       () => [{ id: 'a' }],
-      ko.reason.pluginItems(
-        'test/issues',
-        'Item at index 0 (zero-based): Missing data.',
-      ),
+      'The list returned by test/issues could not be read. Item at index 0 (zero-based): Missing data.',
     ],
   ] as unknown as [string, Items, string][])(
     'keeps error for %s and retains previous list',
@@ -264,7 +261,7 @@ describe('runs with data source', () => {
       await refresh();
       expect(await t.engine.getList('w', 'prs')).toMatchObject({
         status: 'error',
-        error: expect.stringContaining(reason),
+        error: { message: expect.stringContaining(reason) },
         items,
         fetchedAt: '2026-12-01T00:00:00.000Z',
       });
@@ -275,12 +272,19 @@ describe('runs with data source', () => {
     [
       'No loaded plugin provides data source',
       { use: 'test/nope' },
-      () => ko.reason.pluginSourceMissing('test/nope'),
+      () => problems.pluginSourceMissing('test/nope'),
     ],
     [
       'invalid source params',
       { use: 'test/issues', params: { project: 3 } },
-      () => ko.reason.pluginParams('test/issues', ['/project must be string']),
+      () =>
+        problems.pluginParams('test/issues', [
+          {
+            code: 'value-type',
+            message: '/project must be string',
+            params: { path: ['project'], types: ['string'] },
+          },
+        ]),
     ],
   ])('keeps error for %s without calling', async (_name, from, reason) => {
     const fn = vi.fn<Items>(() => []);
@@ -302,8 +306,8 @@ describe('runs with data source', () => {
     );
     await refresh();
     expect(fn).not.toHaveBeenCalled();
-    expect((await t.engine.getList('w', 'prs')).error).toBe(
-      ko.reason.profileNotChosen('test/issues'),
+    expect((await t.engine.getList('w', 'prs')).error).toEqual(
+      problems.profileNotChosen('test/issues'),
     );
   });
 
@@ -673,7 +677,7 @@ describe('fetches via cron', () => {
     await tick();
     expect(await t.engine.getList('w', 'daily')).toMatchObject({
       status: 'error',
-      error: 'Server error',
+      error: { code: 'PLUGIN_ERROR', message: 'Server error' },
       items: [item('a')],
     });
     expect((await t.deps.lists.get('w', 'daily'))?.seen).toEqual(['a']);
@@ -811,7 +815,7 @@ describe('determines task creation method for start block', () => {
         t.cron.fire('w/b');
         await t.engine.idle();
         const run = t.adapter.runs.find(
-          (r) => !r.closed && r.options.systemPrompt === ko.listSystem(),
+          (r) => !r.closed && r.options.systemPrompt === prompts.listSystem,
         )!;
         expect(
           await t.engine.declareDone(run.runId, JSON.stringify(a)),
@@ -877,7 +881,7 @@ describe('determines task creation method for start block', () => {
     expect(t.tasks.list()).toHaveLength(0);
     expect(await t.engine.getList('w', 'prs')).toMatchObject({
       status: 'error',
-      error: expect.stringContaining('PR-2'),
+      error: { message: expect.stringContaining('PR-2') },
     });
     result = items;
     await tick();
@@ -945,6 +949,37 @@ describe('fetches via agent', () => {
     ).rejects.toMatchObject({ code: 'NOT_FOUND' });
   });
 
+  it.each(['missing', 'replaced', 'unreadable'])(
+    'rejects completion when the live list source is %s and accepts a retry after repair',
+    async (problem) => {
+      await open(source);
+      const run = await refresh();
+      if (problem === 'unreadable') t.workflows.breakFile('w', 'Broken file');
+      else
+        t.workflows.edit('w', (definition) => {
+          if (problem === 'missing') definition.triggers.pop();
+          else definition.triggers[1]!.from = { values: ['changed'] };
+        });
+      await expect(t.engine.declareDone(run.runId, '[]')).rejects.toMatchObject(
+        {
+          code: 'INVALID',
+          diagnostic:
+            problem === 'unreadable'
+              ? problems.workflowUnreadable('w', 'Broken file')
+              : problems.listChanged('w', 'prs'),
+        },
+      );
+      expect(run.tryStop()).toBe(prompts.listReminder);
+      t.workflows.put('w', withList(source));
+      await expect(
+        t.engine.declareDone(run.runId, JSON.stringify(items)),
+      ).resolves.toEqual({ ok: true });
+      expect(run.tryStop()).toBeNull();
+      await t.engine.idle();
+      expect((await t.engine.getList('w', 'prs')).items).toEqual(items);
+    },
+  );
+
   it('closes previous list agent and rejects completion declaration on new source request', async () => {
     await open(source);
     const run = await refresh();
@@ -978,15 +1013,19 @@ describe('fetches via agent', () => {
     );
     expect(run.options).toMatchObject({
       cwd,
-      systemPrompt: ko.listSystem(),
-      denyMessage: ko.listToolDenied(),
+      systemPrompt: prompts.listSystem,
+      denyMessage: prompts.listToolDenied,
       model: 'fast',
       permissionMode: 'plan',
     });
     expect((await stat(cwd)).isDirectory()).toBe(true);
     expect(run.options.env[RUN_ID_ENV]).toMatch(/^run_/);
+    expect(run.options.env.YES_CHEF_RUN_KIND).toBe('list');
+    await expect(
+      t.engine.getRunContext(run.runId, 'summary'),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
     expect(run.sent).toEqual([
-      ko.listStart({
+      prompts.listStart({
         workflow: 'PR review',
         inputSchema,
         prompt: 'Find PRs waiting for review',
@@ -1040,20 +1079,29 @@ describe('fetches via agent', () => {
     );
     const run = await refresh();
     expect(run.sent).toEqual([
-      ko.listStart({
+      prompts.listStart({
         workflow: 'PR review',
         inputSchema,
         links: { inputs: { pr: 'item.url' } },
         prompt: 'Find PRs waiting for review',
       }),
     ]);
-    const missing = await t.engine.declareDone(
+    const missing = t.engine.declareDone(
       run.runId,
       JSON.stringify([{ id: 'PR-1', data: { pr: 'https://pr/1' } }]),
     );
-    expect(missing).toEqual({
-      ok: false,
-      errors: [expect.stringContaining('"url"')],
+    await expect(missing).rejects.toMatchObject({
+      code: 'INVALID',
+      diagnostic: {
+        code: 'INPUT_BINDING',
+        params: {
+          field: 'pr',
+          cause: {
+            code: 'ITEM_PROPERTY_MISSING',
+            params: { id: 'PR-1', ref: 'item.url', property: 'url' },
+          },
+        },
+      },
     });
     await expect(
       t.engine.declareDone(
@@ -1066,38 +1114,52 @@ describe('fetches via agent', () => {
   it('rejects invalid declaration with reason and prompts agent to fix', async () => {
     await open(source, { input: inputSchema });
     const run = await refresh();
-    const notJson = await t.engine.declareDone(run.runId, 'List');
-    expect(notJson.ok).toBe(false);
-    expect(await t.engine.declareDone(run.runId, '{}')).toEqual({
-      ok: false,
-      errors: ['The list must be an array of items.'],
-    });
-    const badInput = await t.engine.declareDone(
-      run.runId,
-      JSON.stringify([{ id: 'PR-1', data: { pr: 1 } }]),
+    await expect(t.engine.declareDone(run.runId, 'List')).rejects.toMatchObject(
+      {
+        code: 'INVALID',
+        diagnostic: { code: 'OUTPUT_NOT_JSON' },
+      },
     );
-    expect(badInput).toEqual({
-      ok: false,
-      errors: [ko.rejection.itemInput('PR-1', ['/pr must be string'])],
+    await expect(t.engine.declareDone(run.runId, '{}')).rejects.toMatchObject({
+      code: 'INVALID',
+      diagnostic: {
+        code: 'INVALID_LIST',
+        message: 'The list must be an array of items.',
+      },
     });
-    expect(await t.engine.declareAsk(run.runId)).toEqual({
-      ok: false,
-      errors: [ko.rejection.listAsk()],
+    await expect(
+      t.engine.declareDone(
+        run.runId,
+        JSON.stringify([{ id: 'PR-1', data: { pr: 1 } }]),
+      ),
+    ).rejects.toMatchObject({
+      code: 'INVALID',
+      diagnostic: problems.itemInput('PR-1', [
+        {
+          code: 'value-type',
+          message: '/pr must be string',
+          params: { path: ['pr'], types: ['string'] },
+        },
+      ]),
+    });
+    await expect(t.engine.declareAsk(run.runId)).rejects.toMatchObject({
+      code: 'INVALID',
+      diagnostic: { code: 'LIST_ASK', message: prompts.listAsk },
     });
     // No incoming declaration is received. thus, prevent midstream processing.
-    expect(run.handlers.onStop()).toBe(ko.stopReminder());
+    expect(run.handlers.onStop()).toBe(prompts.listReminder);
   });
 
   it('rejects if no declaration after two requests', async () => {
     await open(source);
     const run = await refresh();
-    expect(run.tryStop()).toBe(ko.stopReminder());
-    expect(run.tryStop()).toBe(ko.stopReminder());
+    expect(run.tryStop()).toBe(prompts.listReminder);
+    expect(run.tryStop()).toBe(prompts.listReminder);
     expect(run.tryStop()).toBeNull();
     await t.engine.idle();
     expect(await t.engine.getList('w', 'prs')).toMatchObject({
       status: 'error',
-      error: ko.reason.noDeclaration(),
+      error: problems.noDeclaration(),
     });
   });
 
@@ -1111,7 +1173,7 @@ describe('fetches via agent', () => {
     );
     const run = await refresh();
     run.turnEnd();
-    expect(run.sent.at(-1)).toBe(ko.stopReminder());
+    expect(run.sent.at(-1)).toBe(prompts.listReminder);
     await t.engine.declareDone(run.runId, '[]');
     run.turnEnd();
     await t.engine.idle();
@@ -1126,14 +1188,14 @@ describe('fetches via agent', () => {
     const first = await refresh();
     first.turnFailed('Limit');
     await t.engine.idle();
-    expect((await t.engine.getList('w', 'prs')).error).toBe(
-      ko.reason.turnFailed('Limit'),
+    expect((await t.engine.getList('w', 'prs')).error).toEqual(
+      problems.turnFailed('Limit'),
     );
     const second = await refresh();
     second.emit({ type: 'closed', message: 'killed' });
     await t.engine.idle();
-    expect((await t.engine.getList('w', 'prs')).error).toBe(
-      ko.reason.processClosed('killed'),
+    expect((await t.engine.getList('w', 'prs')).error).toEqual(
+      problems.processClosed('killed'),
     );
   });
 
@@ -1179,7 +1241,7 @@ describe('fetches via agent', () => {
     await t.engine.idle();
     expect(await t.engine.getList('w', 'prs')).toMatchObject({
       status: 'error',
-      error: ko.reason.unknownAgent('nope'),
+      error: problems.unknownAgent('nope'),
     });
   });
 });
@@ -1193,7 +1255,7 @@ it('closes agent list and cleans declaration path on adapter send exception', as
   expect(run.closes).toBe(1);
   expect(await t.engine.getList('w', 'prs')).toMatchObject({
     status: 'error',
-    error: ko.reason.turnFailed('Send failed'),
+    error: problems.turnFailed('Send failed'),
   });
   await expect(t.engine.declareAsk(run.runId)).rejects.toMatchObject({
     code: 'NOT_FOUND',

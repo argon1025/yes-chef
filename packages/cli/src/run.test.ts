@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { buildConfig } from './build-config.generated.js';
+import { buildConfig, nodeCli } from './build-config.generated.js';
 import { run, type Io } from './run.js';
 
 const api = `http://127.0.0.1:${buildConfig.apiPort}`;
@@ -314,7 +314,13 @@ describe('done', () => {
 
     expect(calls).toEqual([]);
     expect(output.stdout).toBe('');
-    expect(output.stderr).toContain('YES_CHEF_RUN_ID');
+    expect(JSON.parse(output.stderr)).toMatchObject({
+      error: {
+        code: 'INVALID',
+        reason: 'NODE_REQUIRED',
+        message: expect.stringContaining('YES_CHEF_RUN_ID'),
+      },
+    });
   });
 });
 
@@ -346,14 +352,25 @@ describe('ask', () => {
 
     expect(calls).toEqual([]);
     expect(output.stdout).toBe('');
-    expect(output.stderr).toContain('YES_CHEF_RUN_ID');
+    expect(JSON.parse(output.stderr)).toMatchObject({
+      error: {
+        code: 'INVALID',
+        reason: 'NODE_REQUIRED',
+        message: expect.stringContaining('YES_CHEF_RUN_ID'),
+      },
+    });
   });
 });
 
 describe('returns an error', () => {
   it('returns API error response as JSON to standard error and exits with 1', async () => {
     const error = {
-      error: { code: 'NOT_FOUND', message: 'Task not found: t9' },
+      error: {
+        code: 'NOT_FOUND',
+        reason: 'TASK_NOT_FOUND',
+        message: 'Task not found: t9',
+        params: { task: 't9' },
+      },
     };
     const { io, output } = setup({ respond: () => json(error, 404) });
 
@@ -363,42 +380,43 @@ describe('returns an error', () => {
     expect(output.stderr).toBe(`${JSON.stringify(error, null, 2)}\n`);
   });
 
-  it('prints one line per error when completion result does not match schema', async () => {
+  it('writes the structured declaration error to stderr and exits with failure', async () => {
+    const error = {
+      error: {
+        code: 'INVALID',
+        reason: 'OUTPUT_SCHEMA',
+        message: '/canShip must be boolean',
+        params: {
+          node: 'review',
+          nodeName: 'Release check',
+          detail: [
+            {
+              code: 'value-type',
+              message: '/canShip must be boolean',
+              params: { path: ['canShip'], types: ['boolean'] },
+            },
+          ],
+        },
+      },
+    };
     const { io, output } = setup({
       env: { YES_CHEF_RUN_ID: 'run-1' },
-      stdin: '{}',
-      respond: () =>
-        json(
-          {
-            ok: false,
-            errors: ['summary: required', 'score: must be a number'],
-          },
-          422,
-        ),
+      stdin: '{"canShip":"yes"}',
+      respond: () => json(error, 422),
     });
-
     expect(await run(['done'], io)).toBe(1);
-
     expect(output.stdout).toBe('');
-    expect(output.stderr).toBe('summary: required\nscore: must be a number\n');
-  });
-
-  it('rejects a declaration with HTTP success status but exits with failure', async () => {
-    const { io, output } = setup({
-      env: { YES_CHEF_RUN_ID: 'run-1' },
-      stdin: '{}',
-      respond: () => json({ ok: false, errors: ['summary: required'] }),
-    });
-
-    expect(await run(['done'], io)).toBe(1);
-
-    expect(output.stdout).toBe('');
-    expect(output.stderr).toBe('summary: required\n');
+    expect(JSON.parse(output.stderr)).toEqual(error);
   });
 
   it('returns other error responses as JSON', async () => {
     const error = {
-      error: { code: 'CONFLICT', message: 'Run has ended: run-1' },
+      error: {
+        code: 'CONFLICT',
+        reason: 'RUN_NOT_ACTIVE',
+        message: 'Run has ended: run-1',
+        params: { run: 'run-1' },
+      },
     };
     const { io, output } = setup({
       env: { YES_CHEF_RUN_ID: 'run-1' },
@@ -425,6 +443,7 @@ describe('returns an error', () => {
     expect(JSON.parse(output.stderr)).toEqual({
       error: {
         code: 'UNAVAILABLE',
+        reason: 'ENGINE_OFFLINE',
         message: expect.stringMatching(
           /not running.*http:\/\/127\.0\.0\.1:5000/,
         ),
@@ -443,9 +462,21 @@ describe('returns an error', () => {
     expect(JSON.parse(output.stderr)).toEqual({
       error: {
         code: 'BAD_RESPONSE',
+        reason: 'INVALID_RESPONSE',
         message: expect.stringContaining(`${api} (HTTP 200)`),
       },
     });
+  });
+
+  it('does not forward an unrelated JSON error from a different server', async () => {
+    const { io, output } = setup({
+      respond: () => json({ error: 'Unexpected server response' }, 404),
+    });
+    expect(await run(['workflows'], io)).toBe(1);
+    expect(JSON.parse(output.stderr)).toMatchObject({
+      error: { code: 'BAD_RESPONSE', reason: 'INVALID_RESPONSE' },
+    });
+    expect(output.stderr).not.toContain('Unexpected server response');
   });
 
   it('converts non-JSON error responses to JSON error format', async () => {
@@ -572,12 +603,13 @@ describe('workflow', () => {
     const error = {
       error: {
         code: 'INVALID',
+        reason: 'WORKFLOW_INVALID',
         message: 'Invalid workflow definition',
         issues: [{ code: 'no-start', message: 'Missing start node.' }],
       },
     };
     const { io, output } = setup({
-      stdin: '{}',
+      stdin: '{"canShip":"yes"}',
       respond: () => json(error, 422),
     });
 
@@ -675,8 +707,15 @@ describe('profile save', () => {
           {
             error: {
               code: 'INVALID',
+              reason: 'SECRET_NOT_ALLOWED',
               message: 'Cannot supply secrets',
-              issues: [{ code: 'profile-secret', message: '/token' }],
+              issues: [
+                {
+                  code: 'profile-secret-forbidden',
+                  message: '/token',
+                  params: { field: '/token' },
+                },
+              ],
             },
           },
           422,
@@ -685,7 +724,9 @@ describe('profile save', () => {
 
     expect(await run(['profile', 'save'], io)).toBe(1);
 
-    expect(output.stderr).toContain('profile-secret');
+    expect(JSON.parse(output.stderr).error.issues).toMatchObject([
+      { code: 'profile-secret-forbidden', params: { field: '/token' } },
+    ]);
   });
 });
 
@@ -736,35 +777,235 @@ describe('assistant conversation CLI', () => {
   });
 });
 
-describe('shows help and version', () => {
-  it.each(['--help', '-h'])('%s writes usage to stdout', async (flag) => {
-    const { io, calls, output } = setup();
+describe('workflow assistant discovery', () => {
+  const env = { YES_CHEF_CHAT_ID: 'chat_1' };
 
-    expect(await run([flag], io)).toBe(0);
-
-    for (const word of [
-      'workflows',
-      'tasks',
-      'task',
-      'trigger',
-      'done',
-      'ask',
-      'YES_CHEF_API_URL',
-      'YES_CHEF_RUN_ID',
-      'YES_CHEF_CHAT_ID',
-      'workflow schema',
-      'workflow validate',
-      'workflow save',
-      'plugins',
-      'profiles',
-      'profile save',
-      '--events',
-    ]) {
-      expect(output.stdout).toContain(word);
-    }
-    expect(output.stderr).toBe('');
+  it('shows authoring commands without node instructions or environment details', async () => {
+    const { io, calls, output } = setup({ env });
+    expect(await run(['help'], io)).toBe(0);
+    expect(output.stdout).toContain('agents');
+    expect(output.stdout).toContain('workflow validate');
+    expect(output.stdout).not.toMatch(
+      /\b(done|ask|context)\b|--result|YES_CHEF_/,
+    );
+    expect(await run(['help', 'context'], io)).toBe(64);
+    expect(output.stderr).not.toContain('context --map');
     expect(calls).toEqual([]);
   });
+
+  it.each([
+    ['workflow validate', 'without saving', 'permissions'],
+    ['workflow save', 'replaces', 'Resuming'],
+    ['profile save', 'values', 'secrets'],
+    ['agents', 'models[].id', 'permissionModes[].id'],
+    ['trigger', 'real task', 'validate'],
+  ])(
+    'supports both help forms for %s without executing anything',
+    async (topic, first, second) => {
+      const args = topic.split(' ');
+      const a = setup({ env, stdin: '{}' });
+      const b = setup({ env, stdin: '{}' });
+      expect(await run(['help', ...args], a.io)).toBe(0);
+      expect(await run([...args, '--help'], b.io)).toBe(0);
+      expect(b.output).toEqual(a.output);
+      expect(a.output.stdout).toContain(first);
+      expect(a.output.stdout).toContain(second);
+      expect(a.output.stdinReads).toBe(0);
+      expect([...a.calls, ...b.calls]).toEqual([]);
+    },
+  );
+
+  it('retrieves the current models and permission IDs from the same API as the app', async () => {
+    const agents = [
+      {
+        id: 'test',
+        status: 'available',
+        models: [{ id: 'test-only' }],
+        permissionModes: [{ id: 'read-only' }],
+      },
+    ];
+    const { io, calls, output } = setup({ env, respond: () => json(agents) });
+    expect(await run(['agents'], io)).toBe(0);
+    expect(calls).toEqual([
+      {
+        url: `${api}/api/agents`,
+        method: 'GET',
+        headers: { 'x-yes-chef-chat': 'chat_1' },
+        body: undefined,
+      },
+    ]);
+    expect(JSON.parse(output.stdout)).toEqual(agents);
+  });
+});
+
+describe('workflow node commands', () => {
+  const env = { YES_CHEF_RUN_ID: 'run/1' };
+  for (const role of ['task', 'list'] as const) {
+    it.each([...nodeCli[role]])(
+      `${role} can use the advertised $args syntax`,
+      async ({ args }) => {
+        const scope = { ...env, YES_CHEF_RUN_KIND: role };
+        const help = setup({ env: scope });
+        expect(await run(['help'], help.io)).toBe(0);
+        expect(help.output.stdout).toContain(args.join(' '));
+        const example = args.map((value) =>
+          value === '<command>' ? 'done' : value === '<node>' ? 'plan' : value,
+        );
+        const { io, calls } = setup({ env: scope, stdin: '[]' });
+        expect(await run(example, io)).toBe(0);
+        expect(calls).toHaveLength(args[0] === 'help' ? 0 : 1);
+      },
+    );
+  }
+
+  it('shows only list submission help when a trigger collects its items', async () => {
+    const { io, output, calls } = setup({
+      env: { ...env, YES_CHEF_RUN_KIND: 'list' },
+    });
+    expect(await run(['help'], io)).toBe(0);
+    expect(output.stdout).toContain('JSON array');
+    expect(output.stdout).not.toMatch(/context|ask|task|workflow save/);
+    expect(await run(['help', 'context'], io)).toBe(64);
+    expect(calls).toEqual([]);
+  });
+  it.each(['help', '-h', '--help'])(
+    'shows node commands offline with %s',
+    async (command) => {
+      const { io, calls, output } = setup({ env });
+      expect(await run([command], io)).toBe(0);
+      for (const text of [
+        'help <command>',
+        'context --map',
+        'context --output',
+        'task --result <node>',
+        'done',
+        'stdin',
+        'ask',
+        'approval',
+      ]) {
+        expect(output.stdout).toContain(text);
+      }
+      expect(output.stdout).not.toMatch(
+        /workflow save|profile save|--events|YES_CHEF_CHAT_ID/,
+      );
+      expect(output.stderr).toBe('');
+      expect(calls).toEqual([]);
+    },
+  );
+
+  it.each([
+    ['context', 'workspace', 'done'],
+    ['done', "yes-chef done <<'EOF'", '--map'],
+    ['task', 'task --result <node>', '--events'],
+    ['ask', 'question', 'stdin'],
+  ])(
+    'shows focused usage for %s without contacting the host',
+    async (topic, expected, absent) => {
+      const { io, calls, output } = setup({ env });
+      expect(await run(['help', topic], io)).toBe(0);
+      expect(output.stdout).toContain(expected);
+      expect(output.stdout).not.toContain(absent);
+      expect(calls).toEqual([]);
+    },
+  );
+
+  it('keeps administrative help available outside a node', async () => {
+    const { io, output } = setup();
+    expect(await run(['help', 'workflow'], io)).toBe(0);
+    expect(output.stdout).toContain('workflow save');
+    expect(output.stdout).not.toContain('profile save');
+  });
+
+  it.each([
+    { argv: ['context'], path: 'context' },
+    { argv: ['context', '--map'], path: 'context?view=map' },
+    { argv: ['context', '--output'], path: 'context?view=output' },
+    { argv: ['task', '--result', 'plan_1-a'], path: 'results/plan_1-a' },
+    { argv: ['task', '--result', '-plan'], path: 'results/-plan' },
+    { argv: ['task', '--result', '--plan'], path: 'results/--plan' },
+    { argv: ['task', '--result', '--help'], path: 'results/--help' },
+  ])('looks up $argv for the current run only', async ({ argv, path }) => {
+    const { io, calls, output } = setup({
+      env,
+      stdin: 'ignore',
+      respond: () => json({ node: 'current' }),
+    });
+    expect(await run(argv, io)).toBe(0);
+    expect(calls).toEqual([
+      {
+        url: `${api}/api/runs/run%2F1/${path}`,
+        method: 'GET',
+        headers: {},
+        body: undefined,
+      },
+    ]);
+    expect(JSON.parse(output.stdout)).toEqual({ node: 'current' });
+    expect(output.stdinReads).toBe(0);
+  });
+
+  it.each([
+    'help workflow',
+    'help context more',
+    'help unknown',
+    'context --map --output',
+    'context extra',
+    'context --events',
+    'task t1 --result n1',
+    'task --result n1 --events',
+    'task --result n1 --after 1',
+    'task --result ..',
+    'task --result a/b',
+    'task --result',
+  ])('rejects %s without exposing administrative usage', async (command) => {
+    const { io, calls, output } = setup({ env });
+    expect(await run(command.split(' '), io)).toBe(64);
+    expect(calls).toEqual([]);
+    expect(output.stderr).toContain('Usage: yes-chef');
+    expect(output.stderr).not.toContain('workflow save');
+  });
+
+  it.each(['context', 'task --result n1'])(
+    'requires a run for %s',
+    async (command) => {
+      const { io, calls } = setup();
+      expect(await run(command.split(' '), io)).toBe(64);
+      expect(calls).toEqual([]);
+    },
+  );
+});
+
+describe('shows help and version', () => {
+  it.each(['help', '--help', '-h'])(
+    '%s writes usage to stdout',
+    async (flag) => {
+      const { io, calls, output } = setup();
+
+      expect(await run([flag], io)).toBe(0);
+
+      for (const word of [
+        'workflows',
+        'tasks',
+        'task',
+        'trigger',
+        'done',
+        'ask',
+        'YES_CHEF_API_URL',
+        'YES_CHEF_RUN_ID',
+        'YES_CHEF_CHAT_ID',
+        'workflow schema',
+        'workflow validate',
+        'workflow save',
+        'plugins',
+        'profiles',
+        'profile save',
+        '--events',
+      ]) {
+        expect(output.stdout).toContain(word);
+      }
+      expect(output.stderr).toBe('');
+      expect(calls).toEqual([]);
+    },
+  );
 
   it('--version outputs the version from package.json', async () => {
     const { version } = JSON.parse(
@@ -860,11 +1101,18 @@ describe('returns usage error', () => {
     expect(calls).toEqual([]);
   });
 
-  it('prefixes usage error with what went wrong', async () => {
+  it('returns usage errors with the same fields as server failures', async () => {
     const { io, output } = setup();
 
     await run(['deploy'], io);
 
-    expect(output.stderr).toMatch(/^yes-chef: unknown command: deploy\n/);
+    expect(JSON.parse(output.stderr)).toEqual({
+      error: {
+        code: 'USAGE',
+        reason: 'INVALID_ARGUMENTS',
+        message: 'unknown command: deploy',
+        params: { help: expect.stringContaining('Usage: yes-chef') },
+      },
+    });
   });
 });

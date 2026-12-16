@@ -46,7 +46,9 @@ describe('ErrorState', () => {
   it('shows reason for failed request', () => {
     const error = new ApiRequestError({
       code: 'NOT_FOUND',
-      message: '없는 워크플로입니다: pr-review',
+      reason: 'WORKFLOW_NOT_FOUND',
+      message: 'Workflow not found: pr-review',
+      params: { workflow: 'pr-review' },
       status: 404,
     });
 
@@ -54,7 +56,7 @@ describe('ErrorState', () => {
 
     const alert = screen.getByRole('alert');
     expect(alert).toHaveTextContent('오류가 발생했습니다');
-    expect(alert).toHaveTextContent('없는 워크플로입니다: pr-review');
+    expect(alert).toHaveTextContent('워크플로를 찾을 수 없습니다. pr-review');
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
 

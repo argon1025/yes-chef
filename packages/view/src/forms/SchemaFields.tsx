@@ -1,8 +1,8 @@
 import { own, setProperty, sameJson } from '../json';
-import type { JsonObject, JsonSchema, JsonValue } from '@yes-chef/core/api';
+import type { Diagnostic, JsonObject, JsonSchema, JsonValue } from '@yes-chef/core/api';
 import { useId, useMemo, useState, type ReactNode } from 'react';
 import { useT } from '../i18n';
-import { Input, Select, Switch, Textarea } from '../ui';
+import { Alert, Input, Select, Switch, Textarea } from '../ui';
 import { ArrayField } from './ArrayField';
 import { ProblemContext, useProblem, useProblems } from './problems';
 import { needsDraft, canEditItems, draftOf, readDraft, schemaFields, type Control, type Draft } from './schema';
@@ -12,6 +12,8 @@ export interface SchemaFieldsProps {
   value: JsonObject;
   onChange(next: JsonObject): void;
   secrets?: readonly string[];
+  issues?: readonly Diagnostic[];
+  submitted?: JsonObject;
   disabled?: boolean;
   idPrefix?: string;
   onProblemChange?(hasProblem: boolean): void;
@@ -22,6 +24,8 @@ export function SchemaFields({
   value,
   onChange,
   secrets,
+  issues,
+  submitted,
   disabled,
   idPrefix,
   onProblemChange,
@@ -31,23 +35,45 @@ export function SchemaFields({
   const fields = useMemo(() => schemaFields(schema), [schema]);
   const { report, count } = useProblems();
   useProblem(count > 0, onProblemChange);
-  if (!fields.length) return null;
+  const errors = new Map<string, string[]>();
+  const general = [];
+  for (const issue of issues ?? []) {
+    const path = issue.params?.path;
+    const field = Array.isArray(path) && fields.find(({ name }) => name === path[0]);
+    if (!field) {
+      general.push(t(issue));
+      continue;
+    }
+    const { name, label } = field;
+    if (submitted && !sameJson(own(submitted, name), own(value, name))) continue;
+    const text = t(issue, path.length === 1 ? { path: label } : undefined);
+    errors.set(name, [...(errors.get(name) ?? []), text]);
+  }
+  if (!fields.length && !general.length) return null;
   return (
     <ProblemContext value={report}>
       <div className="flex flex-col gap-3.5">
-        {fields.map(({ name, ...field }) => (
-          <JsonControl
-            key={name}
-            {...field}
-            id={`${idPrefix ?? base}-${name}`}
-            label={field.required ? t('field.required', { label: field.label }) : field.label}
-            value={own(value, name)}
-            onChange={(next) => onChange(setProperty(value, name, next))}
-            disabled={disabled}
-            secretSaved={secrets?.includes(name)}
-            selectBoolean={field.required}
-          />
-        ))}
+        {fields.map(({ name, ...field }) => {
+          const current = own(value, name);
+          const saved = secrets?.includes(name);
+          const error = errors.get(name)?.join(' ');
+          const missing = field.required && current === undefined && !saved;
+          return (
+            <JsonControl
+              key={name}
+              {...field}
+              id={`${idPrefix ?? base}-${name}`}
+              label={field.required ? t('field.required', { label: field.label }) : field.label}
+              value={current}
+              onChange={(next) => onChange(setProperty(value, name, next))}
+              disabled={disabled}
+              error={missing && error ? <span className="sr-only">{error}</span> : error}
+              secretSaved={saved}
+              selectBoolean={field.required}
+            />
+          );
+        })}
+        {general.length ? <Alert>{general.join(' ')}</Alert> : null}
       </div>
     </ProblemContext>
   );
@@ -62,7 +88,7 @@ interface Props extends Control {
   hideLabel?: boolean;
   selectBoolean?: boolean;
   secretSaved?: boolean;
-  error?: string;
+  error?: ReactNode;
   rows?: number;
 }
 

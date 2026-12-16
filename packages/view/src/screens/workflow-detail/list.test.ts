@@ -30,11 +30,26 @@ describe('listRows', () => {
   });
 
   it('places items in order of retrieval and marks items with existing operations', () => {
-    expect(listRows('prs', listState({ items, taken: ['PR-2'] }))).toEqual([
+    expect(
+      listRows('prs', listState({ items, taken: ['PR-2'] })),
+    ).toMatchObject([
       { item: items[0], taken: false },
       { item: items[1], taken: true },
       { item: items[2], taken: false },
     ]);
+  });
+
+  it('keeps IDs available when titles alone cannot distinguish two items', () => {
+    const rows = listRows(
+      'prs',
+      listState({
+        items: [
+          { id: 'first', title: 'Same title', data: null },
+          { id: 'second', title: 'Same title', data: 2 },
+        ],
+      }),
+    );
+    expect(rows.map((row) => row.detail)).toEqual(['first', 'second']);
   });
 
   it('treats operations created after receiving the list as already having operations', () => {

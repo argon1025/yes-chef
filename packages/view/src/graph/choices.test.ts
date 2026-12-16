@@ -10,9 +10,9 @@ const names = (list: ReturnType<typeof nodeChoices>) =>
   list.map((group) => [group.label, group.items.map((item) => item.name)]);
 
 describe('nodeChoices', () => {
-  it('keeps a bundle (agent, condition) after loading each plugin', () => {
+  it('lists built-ins before plugin groups', () => {
     expect(names(groups)).toEqual([
-      ['기본', ['에이전트', '조건']],
+      ['기본', ['에이전트', '조건', '사용자 입력', '다중 분기', '종료']],
       ['셰프의 도구', ['알림 보내기']],
       ['Telegram', ['메시지 전송']],
     ]);
@@ -24,6 +24,9 @@ describe('nodeChoices', () => {
     ).toEqual([
       { type: 'agent' },
       { type: 'condition' },
+      { type: 'user-input' },
+      { type: 'switch' },
+      { type: 'end' },
       { type: 'plugin', use: 'chef-core/notify', title: '알림 보내기' },
       { type: 'plugin', use: 'telegram/send-message', title: '메시지 전송' },
     ]);
@@ -33,6 +36,9 @@ describe('nodeChoices', () => {
     expect(groups[0]?.items.map((item) => item.description)).toEqual([
       '에이전트가 프롬프트에 따라 작업을 실행합니다.',
       '값을 비교해 결과에 따라 참 또는 거짓 분기로 진행합니다.',
+      '사용자가 직접 입력하거나 선택지 하나를 고를 때까지 기다립니다.',
+      '값이 일치하는 경로 하나를 따라갑니다. 일치하는 값이 없으면 기본 경로로 진행합니다.',
+      '작업을 정상 종료하거나 실패로 마칩니다. 메모를 남길 수 있습니다.',
     ]);
     expect(groups[2]?.items[0]?.description).toBe('채팅방에 텍스트를 보냅니다');
   });
@@ -50,7 +56,9 @@ describe('nodeChoices', () => {
   });
 
   it('keeps only the default bundle if no plugin is received or if the node does not exist', () => {
-    expect(names(nodeChoices([], t))).toEqual([['기본', ['에이전트', '조건']]]);
+    expect(names(nodeChoices([], t))).toEqual([
+      ['기본', ['에이전트', '조건', '사용자 입력', '다중 분기', '종료']],
+    ]);
   });
 });
 

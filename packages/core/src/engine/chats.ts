@@ -1,13 +1,16 @@
+import { problems } from './problems.js';
+import { prompts } from '../prompts/index.js';
 import { AgentTurn, type TurnEnd } from './turn.js';
 import { defined } from '../json.js';
 import type { ChatMessageRequest } from './contracts.js';
-import type { ChatNotice } from '../prompts/index.js';
+import type { ChatNotice } from '../nodes/types.js';
+import { CoreError, diagnostic, type Diagnostic } from '../errors.js';
 import { byRecentChat } from '../order.js';
 import type { ChatEventBody, ChatRecord, ChatWorkflowRef } from '../records.js';
 import type { Execution, Runtime } from './runtime.js';
 import { chargeSession } from './cost.js';
 import { cleanTitle } from './task-title.js';
-import { EngineError, type ChatApi } from './types.js';
+import { type ChatApi } from './types.js';
 import type { EngineDeps } from './ports.js';
 
 type ChatServices = Execution & Pick<Runtime, 'workflowName' | 'track'>;
@@ -33,14 +36,22 @@ export function createChats(ctx: ChatServices, store: EngineDeps['chats']): Chat
 
   function requireChat(id: string): ChatRecord {
     const chat = store.get(id);
-    if (!chat) throw new EngineError('NOT_FOUND', `Assistant conversation not found: ${id}`);
+    if (!chat)
+      throw new CoreError(
+        'NOT_FOUND',
+        diagnostic('CHAT_NOT_FOUND', `Assistant conversation not found: ${id}`, { chat: id }),
+      );
     return chat;
   }
 
-  function conflict(chat: ChatRecord, action: string): EngineError {
-    return new EngineError(
+  function conflict(chat: ChatRecord, action: string): CoreError {
+    return new CoreError(
       'CONFLICT',
-      `Cannot ${action} assistant conversation ${chat.id} while its status is ${chat.status}.`,
+      diagnostic(
+        'CHAT_STATE',
+        `Cannot ${action} assistant conversation ${chat.id} while its status is ${chat.status}.`,
+        { chat: chat.id, state: chat.status },
+      ),
     );
   }
 
@@ -62,9 +73,8 @@ export function createChats(ctx: ChatServices, store: EngineDeps['chats']): Chat
     ctx.emit({ type: 'chat', chat: structuredClone(chat) });
   }
 
-  function notify(chat: ChatRecord, kind: ChatNotice, extra: { message?: string; tool?: string } = {}): void {
-    const content = ctx.text().chatNotification(kind, { chat: chat.title, ...extra });
-    ctx.notify({ kind, ...content, chatId: chat.id });
+  function notify(chat: ChatRecord, kind: ChatNotice, extra: { error?: Diagnostic; tool?: string } = {}): void {
+    ctx.notify({ kind, chat: chat.title, ...extra, chatId: chat.id });
   }
 
   function act(id: string, change: (chat: ChatRecord, turn?: AgentTurn) => void | Promise<void>) {
@@ -75,13 +85,16 @@ export function createChats(ctx: ChatServices, store: EngineDeps['chats']): Chat
   }
 
   async function prepareMessage({ text, workflows, agent }: ChatMessageRequest & { agent?: string }) {
-    if (!text.trim()) throw new EngineError('INVALID', 'The message is empty.');
-    if (agent !== undefined && !ctx.agents.get(agent))
-      throw new EngineError('INVALID', ctx.text().reason.unknownAgent(agent));
+    if (!text.trim()) throw new CoreError('INVALID', diagnostic('MESSAGE_EMPTY', 'The message is empty.'));
+    if (agent !== undefined && !ctx.agents.get(agent)) throw new CoreError('INVALID', problems.unknownAgent(agent));
     const targets: ChatWorkflowRef[] = [];
     for (const id of new Set(workflows)) {
       const name = await ctx.workflowName(id);
-      if (name === null) throw new EngineError('INVALID', `Target workflow not found: ${id}`);
+      if (name === null)
+        throw new CoreError(
+          'INVALID',
+          diagnostic('CHAT_WORKFLOW_NOT_FOUND', `Target workflow not found: ${id}`, { workflow: id }),
+        );
       targets.push({ id, name });
     }
     return targets;
@@ -103,28 +116,27 @@ export function createChats(ctx: ChatServices, store: EngineDeps['chats']): Chat
   function finish(id: string, session: string | undefined, event: TurnEnd) {
     const chat = store.get(id);
     if (!chat) return;
-    const reason = ctx.text().reason;
-    let message: string | undefined;
+    let error: Diagnostic | undefined;
     if (event.type === 'closed') {
-      message = reason.chatClosed(event.message);
-      record(id, { kind: 'error', message });
+      error = problems.chatClosed(event.message);
+      record(id, { kind: 'error', error });
     } else {
-      if (!event.ok) message = reason.turnFailed(event.message);
+      if (!event.ok) error = event.error;
       const costUsd = chargeSession(chat, event.sessionCostUsd);
-      record(id, defined({ kind: 'turn-end', ok: event.ok, message, costUsd }), session);
+      record(id, defined({ kind: 'turn-end', ok: event.ok, error, costUsd }), session);
     }
     // While waiting for a termination event, a new process might have been spawned.
     if (procs.has(id)) save(chat);
     else release(chat);
-    if (message === undefined) notify(chat, 'done');
-    else notify(chat, 'error', { message });
+    if (error === undefined) notify(chat, 'done');
+    else notify(chat, 'error', { error });
   }
 
   function deliver(chat: ChatRecord, text: string, targets: ChatWorkflowRef[]) {
     const { id, agent } = chat;
     const live = procs.get(id);
     record(id, targets.length ? { kind: 'user', text, workflows: targets } : { kind: 'user', text }, live?.session);
-    const message = targets.length ? `${text}\n\n${ctx.text().chatTargets(targets)}` : text;
+    const message = targets.length ? `${text}\n\n${prompts.chatTargets(targets)}` : text;
     if (live) return live.send(message);
     if (ctx.signal.aborted) return;
 
@@ -158,16 +170,16 @@ export function createChats(ctx: ChatServices, store: EngineDeps['chats']): Chat
           chat: id,
           cwd: store.workspaceDir(id),
           allowCli: true,
-          systemPrompt: ctx.text().chatSystem({ agents: ctx.agents.ids }),
+          systemPrompt: prompts.chatSystem,
           model: chat.model,
           permissionMode: chat.permission,
           resumeSessionId: chat.sessionId,
         }))
-      : ctx.text().reason.unknownAgent(agent);
+      : problems.unknownAgent(agent);
     if (reason !== undefined) {
-      record(id, { kind: 'error', message: reason });
+      record(id, { kind: 'error', error: reason });
       release(chat);
-      return notify(chat, 'error', { message: reason });
+      return notify(chat, 'error', { error: reason });
     }
     chat.status = 'running';
     delete chat.approval;
@@ -178,12 +190,12 @@ export function createChats(ctx: ChatServices, store: EngineDeps['chats']): Chat
   return {
     async start() {
       await store.load();
-      const message = ctx.text().reason.interruptedByExit();
+      const error = problems.chatInterruptedByExit();
       for (const chat of store.list()) {
         if (chat.status === 'idle') continue;
         // The process that was responding disappeared along with the app. It will be resumed in the next message
         // under the same session.
-        record(chat.id, { kind: 'error', message });
+        record(chat.id, { kind: 'error', error });
         release(chat);
       }
     },
@@ -207,7 +219,7 @@ export function createChats(ctx: ChatServices, store: EngineDeps['chats']): Chat
           request.model.trim() !== request.model ||
           request.model === 'default'
         ) {
-          throw new EngineError('INVALID', ctx.text().reason.modelRequired());
+          throw new CoreError('INVALID', problems.modelRequired());
         }
         const targets = await prepareMessage(request);
         const id = ctx.newId('chat');
@@ -244,9 +256,13 @@ export function createChats(ctx: ChatServices, store: EngineDeps['chats']): Chat
       answerChatApproval(id, approval, reply) {
         return act(id, (chat, proc) => {
           if (chat.status !== 'approval' || chat.approval?.id !== approval || !proc?.answer(approval, reply)) {
-            throw new EngineError(
+            throw new CoreError(
               'CONFLICT',
-              `Assistant conversation ${id} is not waiting for a response to approval request ${approval}.`,
+              diagnostic(
+                'CHAT_APPROVAL_EXPIRED',
+                `Assistant conversation ${id} is not waiting for a response to approval request ${approval}.`,
+                { chat: id, approval },
+              ),
             );
           }
         });

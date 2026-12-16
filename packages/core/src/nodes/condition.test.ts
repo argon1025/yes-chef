@@ -1,11 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { prompts } from '../prompts/index.js';
 import type { ConditionNode, ConditionOp } from '../workflow/types.js';
 import type { JsonValue } from '../json.js';
 import type { NodeResult, ValueLookup } from './bindings.js';
 import { evaluateCondition, judgeCondition } from './condition.js';
-
-const reasons = prompts('ko').reason;
 
 /** Returns a judgment if a match is found. otherwise, returns `undefined`. */
 function check(
@@ -13,7 +10,7 @@ function check(
   op: ConditionOp,
   right?: JsonValue,
 ): boolean | undefined {
-  const resolved = evaluateCondition(left, op, right, reasons);
+  const resolved = evaluateCondition(left, op, right);
   return resolved.ok ? resolved.value : undefined;
 }
 
@@ -22,8 +19,8 @@ function errorOf(
   op: ConditionOp,
   right?: JsonValue,
 ): string | undefined {
-  const resolved = evaluateCondition(left, op, right, reasons);
-  return resolved.ok ? undefined : resolved.error;
+  const resolved = evaluateCondition(left, op, right);
+  return resolved.ok ? undefined : resolved.error.message;
 }
 
 describe('evaluateCondition', () => {
@@ -135,16 +132,19 @@ describe('evaluateCondition', () => {
     });
 
     it('displays the name of the failed operator in English', () => {
-      const en = prompts('en').reason;
-      expect(evaluateCondition(123, 'contains', 'a', en)).toEqual({
+      expect(evaluateCondition(123, 'contains', 'a')).toEqual({
         ok: false,
-        error:
-          'The Contains operator only supports strings and arrays. Received 123.',
+        error: expect.objectContaining({
+          message:
+            'The Contains operator only supports strings and arrays. Received 123.',
+        }),
       });
-      expect(evaluateCondition(123, 'not-contains', 'a', en)).toEqual({
+      expect(evaluateCondition(123, 'not-contains', 'a')).toEqual({
         ok: false,
-        error:
-          'The Does not contain operator only supports strings and arrays. Received 123.',
+        error: expect.objectContaining({
+          message:
+            'The Does not contain operator only supports strings and arrays. Received 123.',
+        }),
       });
     });
 
@@ -152,7 +152,7 @@ describe('evaluateCondition', () => {
       for (const left of [{ a: 1 }, 123, null, true]) {
         for (const op of ['contains', 'not-contains'] as const) {
           expect(errorOf(left, op, 'a')).toBe(
-            `‘${op === 'contains' ? '포함' : '미포함'}’ 연산자는 문자열과 배열에만 사용할 수 있습니다. 비교 값은 ${JSON.stringify(left)}입니다.`,
+            `The ${op === 'contains' ? 'Contains' : 'Does not contain'} operator only supports strings and arrays. Received ${JSON.stringify(left)}.`,
           );
         }
       }
@@ -200,10 +200,10 @@ describe('evaluateCondition', () => {
 
     it('cannot match values that cannot be parsed as numbers, results in runtime error', () => {
       expect(errorOf('abc', 'gt', 1)).toBe(
-        '크기 비교에는 숫자나 숫자로 변환할 수 있는 문자열이 필요합니다. 비교할 값을 숫자로 읽을 수 없습니다: "abc"',
+        'Numeric comparisons require numbers or numeric strings. The left operand cannot be converted to a number: "abc"',
       );
       expect(errorOf(1, 'lt', 'abc')).toBe(
-        '크기 비교에는 숫자나 숫자로 변환할 수 있는 문자열이 필요합니다. 비교값을 숫자로 읽을 수 없습니다: "abc"',
+        'Numeric comparisons require numbers or numeric strings. The right operand cannot be converted to a number: "abc"',
       );
       for (const value of [
         true,
@@ -214,17 +214,17 @@ describe('evaluateCondition', () => {
         '0x10',
         '5 USD',
       ]) {
-        expect(errorOf(value, 'gte', 1)).toContain('비교할 값을 숫자로');
+        expect(errorOf(value, 'gte', 1)).toContain('The left operand');
       }
     });
 
     it('text consisting only of empty string and whitespace is not a number', () => {
       expect(errorOf('', 'gt', 0)).toContain(
-        '비교할 값을 숫자로 읽을 수 없습니다: ""',
+        'The left operand cannot be converted to a number: ""',
       );
-      expect(errorOf('  ', 'lte', 0)).toContain('비교할 값을 숫자로');
+      expect(errorOf('  ', 'lte', 0)).toContain('The left operand');
       expect(errorOf(0, 'gt', '')).toContain(
-        '비교값을 숫자로 읽을 수 없습니다: ""',
+        'The right operand cannot be converted to a number: ""',
       );
     });
 
@@ -253,8 +253,10 @@ describe('evaluateCondition', () => {
   });
 
   it('when comparison value is required for operation, missing value or comparison value results in runtime error', () => {
-    expect(errorOf(undefined, 'eq', 1)).toBe('비교할 값이 없습니다.');
-    expect(errorOf(1, 'gt')).toBe('비교값이 없습니다.');
+    expect(errorOf(undefined, 'eq', 1)).toBe(
+      'The value to compare is missing.',
+    );
+    expect(errorOf(1, 'gt')).toBe('The comparison value is missing.');
   });
 });
 
@@ -293,51 +295,47 @@ describe('judgeCondition', () => {
       input: { issue: { done: false } },
       result: () => ({ status: 'done', value: { a: { b: 12 } } }),
     };
-    expect(judgeCondition(node('n1.a.b', 'eq', 12), data, reasons)).toEqual({
+    expect(judgeCondition(node('n1.a.b', 'eq', 12), data)).toEqual({
       ok: true,
       value: { left: 12, result: true },
     });
-    expect(
-      judgeCondition(node('input.issue.done', 'eq', true), data, reasons),
-    ).toEqual({ ok: true, value: { left: false, result: false } });
-    expect(
-      judgeCondition(node('n1.a.missing', 'empty'), data, reasons),
-    ).toMatchObject({ ok: true, value: { result: true } });
-    expect(
-      judgeCondition(node('n1.a.missing', 'eq', 0), data, reasons),
-    ).toMatchObject({ ok: false });
+    expect(judgeCondition(node('input.issue.done', 'eq', true), data)).toEqual({
+      ok: true,
+      value: { left: false, result: false },
+    });
+    expect(judgeCondition(node('n1.a.missing', 'empty'), data)).toMatchObject({
+      ok: true,
+      value: { result: true },
+    });
+    expect(judgeCondition(node('n1.a.missing', 'eq', 0), data)).toMatchObject({
+      ok: false,
+    });
   });
 
   it('returns a value and a judgment', () => {
-    expect(
-      judgeCondition(node('n1.title', 'contains', 'bug'), lookup, reasons),
-    ).toEqual({ ok: true, value: { left: 'Fix a bug', result: true } });
-    expect(judgeCondition(node('n1.count', 'empty'), lookup, reasons)).toEqual({
+    expect(judgeCondition(node('n1.title', 'contains', 'bug'), lookup)).toEqual(
+      { ok: true, value: { left: 'Fix a bug', result: true } },
+    );
+    expect(judgeCondition(node('n1.count', 'empty'), lookup)).toEqual({
       ok: true,
       value: { left: 0, result: false },
     });
-    expect(judgeCondition(node('n1.tags', 'empty'), lookup, reasons)).toEqual({
+    expect(judgeCondition(node('n1.tags', 'empty'), lookup)).toEqual({
       ok: true,
       value: { left: [], result: true },
     });
   });
 
   it('treats a missing property as empty', () => {
-    expect(
-      judgeCondition(node('n1.reviewer', 'empty'), lookup, reasons),
-    ).toEqual({
+    expect(judgeCondition(node('n1.reviewer', 'empty'), lookup)).toEqual({
       ok: true,
       value: { result: true },
     });
-    expect(
-      judgeCondition(node('n1.reviewer', 'not-empty'), lookup, reasons),
-    ).toEqual({
+    expect(judgeCondition(node('n1.reviewer', 'not-empty'), lookup)).toEqual({
       ok: true,
       value: { result: false },
     });
-    expect(
-      judgeCondition(node('input.label', 'empty'), lookup, reasons),
-    ).toEqual({
+    expect(judgeCondition(node('input.label', 'empty'), lookup)).toEqual({
       ok: true,
       value: { result: true },
     });
@@ -345,50 +343,56 @@ describe('judgeCondition', () => {
 
   it('other operations throw an execution error when properties are absent', () => {
     for (const op of ['eq', 'ne', 'contains', 'starts-with', 'gt'] as const) {
-      expect(
-        judgeCondition(node('n1.reviewer', op, 'me'), lookup, reasons),
-      ).toEqual({
+      expect(judgeCondition(node('n1.reviewer', op, 'me'), lookup)).toEqual({
         ok: false,
-        error:
-          'Reference "n1 node.reviewer" points to a missing property "reviewer" in the result of node "n1 node".',
+        error: expect.objectContaining({
+          message:
+            'Reference "n1 node.reviewer" points to a missing property "reviewer" in the result of node "n1 node".',
+        }),
       });
     }
   });
 
   it('empty not-empty throw an execution error when pointing to an unexecuted node', () => {
     for (const op of ['empty', 'not-empty'] as const) {
-      expect(judgeCondition(node('n3.title', op), lookup, reasons)).toEqual({
+      expect(judgeCondition(node('n3.title', op), lookup)).toEqual({
         ok: false,
-        error:
-          'Reference "n3 node.title" has no value because node "n3 node" has not run.',
+        error: expect.objectContaining({
+          message:
+            'Reference "n3 node.title" has no value because node "n3 node" has not run.',
+        }),
       });
-      expect(judgeCondition(node('n3', op), lookup, reasons)).toMatchObject({
+      expect(judgeCondition(node('n3', op), lookup)).toMatchObject({
         ok: false,
       });
-      expect(judgeCondition(node('m1', op), lookup, reasons)).toMatchObject({
+      expect(judgeCondition(node('m1', op), lookup)).toMatchObject({
         ok: false,
-        error: expect.stringContaining('produces no result'),
+        error: expect.objectContaining({
+          message: expect.stringContaining('produces no result'),
+        }),
       });
     }
   });
 
   it('empty not-empty throw an execution error when pointing to a property of text result', () => {
     for (const op of ['empty', 'not-empty'] as const) {
-      expect(judgeCondition(node('n2.title', op), lookup, reasons)).toEqual({
+      expect(judgeCondition(node('n2.title', op), lookup)).toEqual({
         ok: false,
-        error:
-          'Cannot read property "title" in reference "n2 node.title" because the result of node "n2 node" is not an object.',
+        error: expect.objectContaining({
+          message:
+            'Cannot read property "title" in reference "n2 node.title" because the result of node "n2 node" is not an object.',
+        }),
       });
     }
   });
 
   it('fails with the reason for mismatch', () => {
-    expect(
-      judgeCondition(node('n1.title', 'gt', '3'), lookup, reasons),
-    ).toEqual({
+    expect(judgeCondition(node('n1.title', 'gt', '3'), lookup)).toEqual({
       ok: false,
-      error:
-        '크기 비교에는 숫자나 숫자로 변환할 수 있는 문자열이 필요합니다. 비교할 값을 숫자로 읽을 수 없습니다: "Fix a bug"',
+      error: expect.objectContaining({
+        message:
+          'Numeric comparisons require numbers or numeric strings. The left operand cannot be converted to a number: "Fix a bug"',
+      }),
     });
   });
 });

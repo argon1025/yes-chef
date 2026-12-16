@@ -198,8 +198,8 @@ describe('TaskBoard: shows task history', () => {
     expect(history()).toHaveAccessibleName('작업 히스토리 2');
     const rows = within(history()).getAllByRole('link');
     expect(rows.map((row) => row.textContent)).toEqual([
-      'PAY-9 task14:0221분$1.10',
-      'PAY-7 task12. 12. 09:054분',
+      'PAY-9 task정상 종료14:0221분$1.10',
+      'PAY-7 task사용자 종료12. 12. 09:054분',
     ]);
     // Statuses are distinguished by different icons and names.
     expect(within(rows[0]!).getByRole('img', { name: '완료' })).toHaveAttribute(
@@ -235,6 +235,22 @@ describe('TaskBoard: shows task history', () => {
     await waitFor(() => expect(window.location.hash).toBe('#/?task=f1'));
   });
 
+  it('shows a failed outcome and its note in task history', () => {
+    setup({
+      tasks: [
+        { ...finished(1), reason: 'failed', statusMemo: 'Review rejected' },
+      ],
+    });
+    const row = within(history()).getByRole('link');
+    expect(within(row).getByRole('img', { name: '실패' })).toHaveAttribute(
+      'data-tone',
+      'red',
+    );
+    expect(within(row).getByTitle('Review rejected')).toHaveTextContent(
+      'Review rejected',
+    );
+  });
+
   it('allows workflow name input on row', () => {
     setup({
       tasks: [finished(1)],
@@ -242,7 +258,7 @@ describe('TaskBoard: shows task history', () => {
     });
 
     expect(within(history()).getByRole('link')).toHaveTextContent(
-      /^Finished 1PR review/,
+      /^Finished 1정상 종료PR review/,
     );
   });
 

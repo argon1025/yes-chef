@@ -48,7 +48,7 @@ describe('NodePicker', () => {
     expect(search()).toHaveFocus();
     await screen.findByRole('option', { name: '메시지 전송' });
     expect(groups()).toEqual([
-      ['기본', ['에이전트', '조건']],
+      ['기본', ['에이전트', '조건', '사용자 입력', '다중 분기', '종료']],
       ['셰프의 도구', ['알림 보내기']],
       ['Telegram', ['메시지 전송']],
     ]);
@@ -81,7 +81,7 @@ describe('NodePicker', () => {
     expect(activeOption()).toHaveAccessibleName('에이전트');
     expect(activeOption()).toHaveAttribute('aria-selected', 'true');
     await userEvent.keyboard('{ArrowDown}{ArrowDown}');
-    expect(activeOption()).toHaveAccessibleName('알림 보내기');
+    expect(activeOption()).toHaveAccessibleName('사용자 입력');
     await userEvent.keyboard('{ArrowUp}');
     expect(activeOption()).toHaveAccessibleName('조건');
     // When moving up from the beginning, it moves down to the end for assistance

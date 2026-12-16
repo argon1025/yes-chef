@@ -536,6 +536,86 @@ describe('runs Codex', () => {
     run.close();
   });
 
+  function checkCommand(t: ReturnType<typeof setup>) {
+    return async (command: string, success: boolean) => {
+      const args = command.split(' ');
+      t.notify(
+        'item/tool/call',
+        { tool: 'yes_chef', arguments: { args, stdin: '' } },
+        command,
+      );
+      await vi.waitFor(
+        () =>
+          expect(t.messages.at(-1)).toMatchObject({
+            id: command,
+            result: {
+              success,
+              ...(success && {
+                contentItems: [
+                  { text: JSON.stringify([args, '', 'run1']) + '\n' },
+                ],
+              }),
+            },
+          }),
+        { timeout: 3000 },
+      );
+    };
+  }
+
+  it('limits list collection to help and submission', async () => {
+    const t = setup();
+    const run = await t.turn({
+      env: { YES_CHEF_RUN_ID: 'run1', YES_CHEF_RUN_KIND: 'list' },
+    });
+    const call = checkCommand(t);
+    for (const command of ['help', 'help done', 'done'])
+      await call(command, true);
+    for (const command of [
+      'ask',
+      'context',
+      'help context',
+      'task',
+      'task --result plan',
+    ])
+      await call(command, false);
+    expect(t.onApproval).not.toHaveBeenCalled();
+    run.close();
+  });
+
+  it('allows node discovery, requests approval for history and rejects unsupported arguments', async () => {
+    const t = setup();
+    const run = await t.turn();
+    const call = checkCommand(t);
+    for (const command of [
+      'help',
+      'help ask',
+      'context',
+      'context --map',
+      'context --output',
+    ])
+      await call(command, true);
+    for (const command of [
+      'help workflow',
+      'help context extra',
+      'context --map --output',
+      'context other',
+      'task other',
+      'task --result ../id',
+      'task --result n other',
+    ])
+      await call(command, false);
+    expect(t.onApproval).not.toHaveBeenCalled();
+    await call('task', false);
+    await call('task --result plan', false);
+    expect(t.onApproval.mock.calls.map(([a]) => [a.tool, a.input])).toEqual([
+      ['yes-chef task', {}],
+      ['yes-chef task', { args: ['task', '--result', 'plan'] }],
+    ]);
+    t.onApproval.mockResolvedValueOnce(true);
+    await call('task --result plan', true);
+    run.close();
+  });
+
   it('passes all arguments and standard input directly to CLI', async () => {
     const t = setup();
     const run = await t.turn({ allowCli: true });

@@ -156,7 +156,7 @@ describe('createTask', () => {
       await expect(
         t.engine.createTask('review', { trigger, input: 'x' }),
       ).rejects.toMatchObject({
-        name: 'EngineError',
+        name: 'CoreError',
         code: 'FORBIDDEN',
         message: `Cannot invoke trigger ${trigger} (${trigger}) from the UI.`,
       });
@@ -333,14 +333,14 @@ describe('createTask', () => {
       await expect(
         t.engine.createTask('review', { trigger: 'list' }),
       ).rejects.toMatchObject({
-        name: 'EngineError',
+        name: 'CoreError',
         code: 'INVALID',
         message: 'Select an item to create a task.',
       });
       await expect(
         t.engine.createTask('review', { trigger: 'list', items: ['PR-1'] }),
       ).rejects.toMatchObject({
-        name: 'EngineError',
+        name: 'CoreError',
         code: 'NOT_FOUND',
         message: 'Item PR-1 is missing from the last fetched list.',
       });

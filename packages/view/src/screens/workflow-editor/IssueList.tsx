@@ -1,6 +1,6 @@
 import type { WorkflowDefinition } from '@yes-chef/core/api';
 import { issuePlace, type LocatedIssue } from '../../workflow';
-import { issueText, useT } from '../../i18n';
+import { useT } from '../../i18n';
 import { Badge } from '../../ui';
 
 /**
@@ -45,7 +45,7 @@ export function IssueList({
           {located.map((item, index) => {
             const severity = t(`validation.${item.severity}`);
             const place = where(item);
-            const text = item.display ?? issueText(t, item.issue);
+            const text = t(item.issue);
             return (
               <li key={index}>
                 <button

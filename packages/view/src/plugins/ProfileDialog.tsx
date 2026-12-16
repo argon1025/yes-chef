@@ -1,7 +1,7 @@
 import type { PluginInfo, ProfileInfo } from '@yes-chef/core/api';
-import { useId, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { ApiRequestError, useSaveProfile } from '../api';
-import { errorText, useT, type Translate } from '../i18n';
+import { errorText, useT } from '../i18n';
 import { Alert, Input } from '../ui';
 import { Dialog } from '../ui/Dialog';
 import { passwordProperties } from './secrets';
@@ -18,17 +18,6 @@ export interface ProfileDialogProps {
   profile?: ProfileInfo;
   /** Returns the saved plugin profile configuration if saved, otherwise returns nothing if canceled */
   onClose(saved?: ProfileInfo): void;
-}
-
-/**
- * Reason for save failure. If the value does not conform to the schema (422), displays the original reason from
- * the workflow engine
- */
-function saveErrorText(t: Translate, error: unknown): string {
-  if (error instanceof ApiRequestError && error.code === 'INVALID') {
-    return t('profile.dialog.invalid', { message: error.message });
-  }
-  return errorText(t, error);
 }
 
 /**
@@ -57,7 +46,12 @@ export function ProfileDialog({ plugin, type, profile, onClose }: ProfileDialogP
   const [nameMissing, setNameMissing] = useState(false);
   const [fieldProblem, setFieldProblem] = useState(false);
   const saving = useSaveProfile();
+  const issues = saving.error instanceof ApiRequestError ? saving.error.issues : undefined;
+  const form = useRef<HTMLFormElement>(null);
   const formId = useId();
+  useEffect(() => {
+    if (issues?.length) form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+  }, [issues]);
 
   const pluginName = plugin.name || plugin.id;
   const typeName = profileType?.title || type;
@@ -87,7 +81,7 @@ export function ProfileDialog({ plugin, type, profile, onClose }: ProfileDialogP
       confirm={{ form: formId, label: t('action.save'), disabled: !profileType || saving.isPending }}
     >
       {profileType ? (
-        <form id={formId} noValidate className="flex flex-col gap-3.5" onSubmit={submit}>
+        <form ref={form} id={formId} noValidate className="flex flex-col gap-3.5" onSubmit={submit}>
           {profileType.description ? <p className="text-w-fg-3">{profileType.description}</p> : null}
           <Input
             label={t('field.required', { label: t('common.name') })}
@@ -103,9 +97,11 @@ export function ProfileDialog({ plugin, type, profile, onClose }: ProfileDialogP
             value={values}
             onChange={(values) => setDraft({ values, hidden })}
             secrets={profile?.secrets}
+            issues={issues}
+            submitted={saving.variables?.values}
             onProblemChange={setFieldProblem}
           />
-          {saving.isError ? <Alert>{saveErrorText(t, saving.error)}</Alert> : null}
+          {saving.isError && !issues?.length ? <Alert>{errorText(t, saving.error)}</Alert> : null}
         </form>
       ) : (
         <Alert>{t('profile.dialog.unknownType', { plugin: pluginName, type })}</Alert>

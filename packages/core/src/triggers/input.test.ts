@@ -14,7 +14,11 @@ describe('inputProblems', () => {
 
   it('Returns incorrect locations and reasons when it does not match', () => {
     expect(inputProblems(schema, { pr: 3 })).toEqual([
-      expect.stringContaining('/pr'),
+      {
+        code: 'value-type',
+        message: '/pr must be string',
+        params: { path: ['pr'], types: ['string'] },
+      },
     ]);
   });
 

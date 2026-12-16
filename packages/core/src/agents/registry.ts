@@ -1,4 +1,4 @@
-import { errorMessage } from '../errors.js';
+import { diagnostic, errorMessage } from '../errors.js';
 import { AgentUnavailableError, type AgentAdapter, type AgentInfo } from './adapter.js';
 
 // Separates instances used in runs from options exposed to external systems. The model is updated at query time.
@@ -19,7 +19,7 @@ async function describe(adapter: AgentAdapter): Promise<AgentInfo> {
     info.status = info.models.length ? 'available' : 'no-models';
   } catch (error) {
     if (error instanceof AgentUnavailableError) info.status = error.status;
-    info.error = errorMessage(error);
+    info.error = diagnostic('AGENT_DISCOVERY', errorMessage(error), { agent: id });
   }
   return info;
 }

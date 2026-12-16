@@ -1,7 +1,17 @@
-import type { DefaultLanguage, Language } from '@yes-chef/core/api';
+import type { DefaultLanguage, Language, Notification } from '@yes-chef/core/api';
 import { PRODUCT_NAME } from './app-info.js';
 
 const ko = {
+  notification: {
+    assistant: '워크플로 도우미',
+    tool: '도구',
+    question: '답변을 기다립니다.',
+    review: '결과를 확인하고 진행하세요.',
+    approval: (tool: string) => `${tool} 사용 승인을 기다립니다.`,
+    error: '오류로 멈췄습니다. 앱에서 원인을 확인하세요.',
+    undeclared: '완료나 질문을 알리지 않고 멈췄습니다.',
+    done: '답변을 마쳤습니다.',
+  },
   menu: {
     about: `${PRODUCT_NAME}에 관하여`,
     services: '서비스',
@@ -34,9 +44,9 @@ const ko = {
     front: '모두 앞으로 가져오기',
   },
   close: {
-    message: (count: number) => `진행 중인 노드 ${count}개가 중단됩니다.`,
+    message: (count: number) => `진행 중인 작업 ${count}개가 일시정지됩니다.`,
     detail:
-      '앱을 다시 열고 작업 대화에서 ‘재개’를 누르세요. 저장된 진행 정보가 없으면 노드를 처음부터 실행합니다. 지금 종료할까요?',
+      '앱을 다시 열고 작업 대화에서 ‘작업 재개’를 누르세요. 저장된 진행 정보가 없으면 노드를 처음부터 실행합니다. 지금 종료할까요?',
     quit: '종료',
     cancel: '취소',
   },
@@ -47,6 +57,16 @@ export type Texts = typeof ko;
 export type MenuTexts = Texts['menu'];
 
 const en: Texts = {
+  notification: {
+    assistant: 'Workflow assistant',
+    tool: 'a tool',
+    question: 'Waiting for your answer.',
+    review: 'Check the result and continue.',
+    approval: (tool: string) => `Waiting for approval to use ${tool}.`,
+    error: 'Stopped with an error. Open the app for details.',
+    undeclared: 'Stopped without declaring done or a question.',
+    done: 'Finished replying.',
+  },
   menu: {
     about: `About ${PRODUCT_NAME}`,
     services: 'Services',
@@ -79,9 +99,9 @@ const en: Texts = {
     front: 'Bring All to Front',
   },
   close: {
-    message: (count: number) => `${count} ${count === 1 ? 'node' : 'nodes'} in progress will be interrupted.`,
+    message: (count: number) => `${count} ${count === 1 ? 'task' : 'tasks'} in progress will be paused.`,
     detail:
-      'Reopen the app and select Resume in the task conversation. The node starts over if there is no saved progress. Quit now?',
+      'Reopen the app and select Resume task in the task conversation. The node starts over if there is no saved progress. Quit now?',
     quit: 'Quit',
     cancel: 'Cancel',
   },
@@ -91,6 +111,20 @@ const en: Texts = {
 const bundles: Record<Language, Texts> = { ko, en };
 export function textsFor(language: Language): Texts {
   return bundles[language];
+}
+
+// Keep execution diagnostics inside the app. Plugin-authored notifications are shown verbatim.
+export function notificationText(language: Language, notice: Notification) {
+  if (notice.kind === 'node') return { title: notice.title, body: notice.body };
+  const text = textsFor(language).notification;
+  const body = notice.kind === 'approval' ? text.approval(notice.tool ?? text.tool) : text[notice.kind];
+  if (notice.chatId !== undefined) return { title: notice.chat, body: `${text.assistant} · ${body}` };
+  const { task, workflowName, node } = notice;
+  const named =
+    workflowName &&
+    task.startsWith(workflowName) &&
+    (task.length === workflowName.length || /\s/.test(task[workflowName.length]!));
+  return { title: named ? task : `[${workflowName}] ${task}`, body: node ? `${node} · ${body}` : body };
 }
 
 // Even if the engine fails to start, it still displays errors in the default language.

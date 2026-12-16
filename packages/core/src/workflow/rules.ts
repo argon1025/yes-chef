@@ -4,17 +4,19 @@ import { splitUse } from '../identifiers.js';
 import { propertyKey } from './refs.js';
 import type { AgentSettings, PluginNodeShape, PluginSourceShape, RuleIssue, ValidateContext } from './types.js';
 
-export const error = (code: string, message: string, path?: string[]): RuleIssue => ({
+export const error = (code: string, message: string, path?: string[], params?: RuleIssue['params']): RuleIssue => ({
   level: 'error',
   code,
   message,
   path,
+  params,
 });
-export const warning = (code: string, message: string, path?: string[]): RuleIssue => ({
+export const warning = (code: string, message: string, path?: string[], params?: RuleIssue['params']): RuleIssue => ({
   level: 'warning',
   code,
   message,
   path,
+  params,
 });
 
 // Objects without specified properties allow arbitrary keys. Reads paths in the same order as actual reference
@@ -44,25 +46,30 @@ export function inputIssues(schema: JsonSchema | undefined, inputs: object, plug
       : plugin
         ? `${plugin} accepts no inputs`
         : 'The workflow has no input schema to map properties to';
-    issues.push(error(`${kind}-input-unknown`, `${reason}: ${name}`, ['inputs', name]));
+    issues.push(error(`${kind}-input-unknown`, `${reason}: ${name}`, ['inputs', name], { field: name }));
   }
   if (Array.isArray(schema?.required))
     for (const name of schema.required) {
       if (typeof name !== 'string' || Object.hasOwn(inputs, name)) continue;
       const reason = plugin ? `Missing required input for ${plugin}` : 'Missing required workflow input property';
-      issues.push(warning(`${kind}-input-missing`, `${reason}: ${name}`, ['inputs', name]));
+      issues.push(warning(`${kind}-input-missing`, `${reason}: ${name}`, ['inputs', name], { field: name }));
     }
   return issues;
 }
 
 export function agentIssues({ agent, model }: AgentSettings, context: ValidateContext) {
-  if (!context.agents.includes(agent)) return [warning('unknown-agent', `Unregistered agent: ${agent}`)];
+  if (!context.agents.includes(agent))
+    return [warning('unknown-agent', `Unregistered agent: ${agent}`, ['agent'], { agent })];
   const info = context.agentInfo?.get(agent);
   if (!info) return [];
   if (info.error !== undefined || !info.models.length)
-    return [warning('agent-unavailable', info.error ?? `No models are available for ${info.name}.`)];
+    return [
+      warning('agent-unavailable', info.error?.message ?? `No models are available for ${info.name}.`, ['agent']),
+    ];
   if (!info.models.some((option) => option.id === model))
-    return [warning('unknown-model', `${info.name} does not list model ${model}.`)];
+    return [
+      warning('unknown-model', `${info.name} does not list model ${model}.`, ['model'], { agent: info.name, model }),
+    ];
   return [];
 }
 
@@ -74,25 +81,25 @@ export function profileIssues(
   if (type === undefined)
     return chosen === undefined
       ? []
-      : [error('profile-unused', `${use} does not require a plugin profile. Remove the selection: ${chosen}`)];
+      : [
+          error('profile-unused', `${use} does not require a plugin profile. Remove the selection: ${chosen}`, [
+            'profile',
+          ]),
+        ];
   const plugin = splitUse(use)?.plugin;
   const wanted = `a profile of type ${type} for ${plugin}`;
-  if (chosen === undefined) return [warning('profile-missing', `Select a plugin profile. ${use} requires ${wanted}.`)];
+  if (chosen === undefined)
+    return [warning('profile-missing', `Select a plugin profile. ${use} requires ${wanted}.`, ['profile'])];
   const found = context.profiles.find((p) => p.id === chosen);
-  if (!found) return [warning('profile-missing', `Saved plugin profile not found: ${chosen}`)];
+  if (!found) return [warning('profile-missing', `Saved plugin profile not found: ${chosen}`, ['profile'])];
   if (found.plugin !== plugin || found.type !== type)
     return [
       error(
         'profile-mismatch',
         `${use} requires ${wanted}. Profile ${chosen} has type ${found.type} for ${found.plugin}.`,
+        ['profile'],
       ),
     ];
-  if (found.missingSecrets?.length)
-    return [
-      warning(
-        'profile-secret-missing',
-        `Enter the missing required secrets (${found.missingSecrets.join(', ')}) in profile ${chosen} before running.`,
-      ),
-    ];
+  if (found.problem) return [{ ...found.problem, level: 'warning' as const, path: ['profile'] }];
   return [];
 }

@@ -344,6 +344,18 @@ describe('applies stream event: other events', () => {
     );
   });
 
+  it('invalidates the store tabs, settings and catalogs together', () => {
+    const keys = [
+      queryKeys.markets,
+      queryKeys.marketSettings,
+      queryKeys.catalog('team'),
+    ];
+    for (const key of keys) client.setQueryData(key, []);
+    applyStreamEvent(client, { type: 'markets' });
+    for (const key of keys)
+      expect(client.getQueryState(key)?.isInvalidated).toBe(true);
+  });
+
   it('updates the config cache', () => {
     applyStreamEvent(client, {
       type: 'config',
@@ -487,8 +499,10 @@ describe('connectStream', () => {
       type: 'notification',
       notification: {
         kind: 'question',
-        title: 'PR 123',
-        body: '질문이 있습니다',
+        task: 'PR 123',
+        workflowName: 'PR',
+        node: 'Review',
+        workflow: 'pr-review',
         taskId: 't1',
       },
     });
@@ -496,8 +510,10 @@ describe('connectStream', () => {
     expect(useNotifications.getState().items).toMatchObject([
       {
         kind: 'question',
-        title: 'PR 123',
-        body: '질문이 있습니다',
+        task: 'PR 123',
+        workflowName: 'PR',
+        node: 'Review',
+        workflow: 'pr-review',
         taskId: 't1',
       },
     ]);
@@ -508,8 +524,7 @@ describe('connectStream', () => {
     Source.last.open();
     const notification = {
       kind: 'done' as const,
-      title: 'PR review setup',
-      body: '응답을 마쳤습니다',
+      chat: 'PR review setup',
       chatId: 'c-1',
     };
     window.location.hash = '#/chats/c-1';

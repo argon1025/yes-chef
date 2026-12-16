@@ -13,7 +13,13 @@ import { createQueryClient } from '../../api';
 import { applyStreamEvent } from '../../api/sync';
 import { json, stubFetch, type FakeRequest } from '../../test/fetch';
 import { renderWithClient } from '../../test/query';
-import { chat, config, task, workflowSummary } from '../../test/records';
+import {
+  chat,
+  config,
+  pollingRun,
+  task,
+  workflowSummary,
+} from '../../test/records';
 import { Sidebar } from './Sidebar';
 
 let client: QueryClient;
@@ -51,7 +57,16 @@ function setup({
     'GET /api/config': config({ workflowGroups: groups }),
     'PUT /api/config': ({ body }: FakeRequest) =>
       failure
-        ? json({ error: { code: 'INTERNAL', message: 'Disk error' } }, 500)
+        ? json(
+            {
+              error: {
+                code: 'INTERNAL',
+                reason: 'TEST_ERROR',
+                message: 'Disk error',
+              },
+            },
+            500,
+          )
         : config(body as { workflowGroups: WorkflowGroup[] }),
     'GET /api/workflows': workflows,
     'GET /api/tasks': tasks,
@@ -127,12 +142,17 @@ describe('Sidebar: task list', () => {
     expect(window.location.hash).toBe('#/workflows/dev');
   });
 
-  it('Displays the number of running tasks in the dashboard and sidebar (pending, running, external response waiting), omits if none', async () => {
+  it('includes polling plugins in active counts and hides zero counts', async () => {
     setup({
       tasks: [
         task({ id: 'a', workflow: 'dev', status: 'running' }),
         task({ id: 'b', workflow: 'dev', status: 'queued' }),
-        task({ id: 'w', workflow: 'dev', status: 'waiting' }),
+        task({
+          id: 'w',
+          workflow: 'dev',
+          status: 'running',
+          current: pollingRun(),
+        }),
         task({ id: 'c', workflow: 'pr-review', status: 'running' }),
         task({ id: 'd', workflow: 'dev', status: 'finished', reason: 'done' }),
         task({
@@ -215,17 +235,20 @@ describe('Sidebar: task list', () => {
           title: 'Deploy check',
           status: 'stopped',
           reason: 'interrupted',
-          message: '앱이 종료되었습니다.',
+          error: {
+            code: 'INTERRUPTED_BY_EXIT',
+            message: 'The task paused when the app closed.',
+          },
         }),
       ],
     });
     const item = await screen.findByRole('link', {
-      name: 'Deploy check, 중지 · 사용자 요청 또는 앱 종료',
+      name: 'Deploy check, 일시정지',
     });
-    expect(item).toHaveTextContent(/^Deploy check중단됨$/);
+    expect(item).toHaveTextContent(/^Deploy check일시정지$/);
     expect(item).toHaveAttribute(
       'title',
-      'Deploy check\n중지 · 사용자 요청 또는 앱 종료\n앱이 종료되었습니다.',
+      'Deploy check\n일시정지\n앱이 종료되어 작업이 일시정지됐습니다.',
     );
   });
 
@@ -317,7 +340,12 @@ describe('Sidebar: task list', () => {
         workflowSummary({
           id: 'broken',
           name: 'broken',
-          error: 'Could not read JSON',
+          error: {
+            code: 'WORKFLOW_UNREADABLE',
+            message:
+              'The workflow definition could not be read: broken (Could not read JSON)',
+            params: { workflow: 'broken', detail: 'Could not read JSON' },
+          },
           file: '/data/yes-chef/workflows/broken/workflow.json',
           triggers: [],
         }),
@@ -331,7 +359,7 @@ describe('Sidebar: task list', () => {
     expect(row).toHaveAttribute('href', '#/workflows/broken');
     expect(row).toHaveAttribute(
       'title',
-      '정의 파일을 읽지 못했습니다: Could not read JSON',
+      '“broken” 워크플로를 읽을 수 없습니다. (Could not read JSON)',
     );
     expect(row.querySelector('svg.text-w-red')).not.toBeNull();
   });
@@ -523,6 +551,7 @@ describe('Sidebar: status', () => {
               {
                 error: {
                   code: 'INTERNAL',
+                  reason: 'TEST_ERROR',
                   message: 'Could not read directory',
                 },
               },
@@ -559,7 +588,13 @@ describe('Sidebar: status', () => {
     setup({
       tasks: () =>
         json(
-          { error: { code: 'INTERNAL', message: 'Task folder error' } },
+          {
+            error: {
+              code: 'INTERNAL',
+              reason: 'TEST_ERROR',
+              message: 'Task folder error',
+            },
+          },
           500,
         ),
     });

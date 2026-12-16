@@ -33,6 +33,7 @@ export interface Variables {
 
 interface Field extends Variables {
   label: string;
+  missing?: boolean;
   hint?: ReactNode;
   note?: FieldNote;
 }
@@ -41,7 +42,6 @@ interface Choice<T> extends Field {
   onChange(value: T): void;
 }
 interface ValueFieldProps extends Field {
-  fieldId?: string;
   schema?: JsonSchema;
   action?: ReactNode;
   binding: NodeBinding | undefined;
@@ -112,7 +112,7 @@ function useChips({ definition, sources, hint, note }: Field, parts: ValuePart[]
       text: unknown.size ? t('screen.editor.value.unknown', { values: [...unknown].join(', ') }) : null,
       style: 'w-hint text-w-amber',
     },
-    { text: note?.warning, style: 'w-hint text-w-amber' },
+    { text: note?.warning, style: 'vf-warning w-hint text-w-amber' },
     { text: conflict ? t('screen.editor.value.conflict') : null, style: 'w-field-error' },
     { text: note?.error, style: 'w-field-error' },
   ].filter((m) => m.text);
@@ -141,7 +141,12 @@ function useChips({ definition, sources, hint, note }: Field, parts: ValuePart[]
   };
 }
 
-type TextProps = Field & { parts: ValuePart[]; onParts(parts: ValuePart[]): void; multiline?: boolean };
+type TextProps = Field & {
+  parts: ValuePart[];
+  onParts(parts: ValuePart[]): void;
+  multiline?: 'prompt' | 'text';
+  action?: ReactNode;
+};
 function TextEntry({ parts, onParts, multiline, ...field }: TextProps) {
   const t = useT();
   const [conflict, setConflict] = useState(false);
@@ -154,8 +159,8 @@ function TextEntry({ parts, onParts, multiline, ...field }: TextProps) {
       ref={editor}
       parts={parts}
       onMention={mention}
-      placeholder={t(multiline ? 'screen.editor.promptPlaceholder' : 'screen.editor.value.placeholder')}
-      className={multiline ? 'vf-editor-prompt' : 'min-w-0 flex-1'}
+      placeholder={t(multiline === 'prompt' ? 'screen.editor.promptPlaceholder' : 'screen.editor.value.placeholder')}
+      className={multiline ? 'vf-editor-multiline' : 'min-w-0 flex-1'}
       onChange={(next) => {
         const bad = slotConflict(next);
         setConflict(bad);
@@ -170,28 +175,39 @@ function TextEntry({ parts, onParts, multiline, ...field }: TextProps) {
       </BindingLayout>
     );
   return (
-    <div role="group" aria-labelledby={id} className="flex flex-col gap-1.5">
+    <fieldset
+      id={field.note?.id}
+      aria-labelledby={id}
+      data-missing={(field.missing && field.note?.warning && !field.note.error) || undefined}
+      className="flex min-w-0 flex-col gap-1.5"
+    >
       <div className="flex items-end gap-1.5">
         <p id={id} className="w-label min-w-0 flex-1">
           {field.label}
         </p>
         {button}
+        {field.action}
       </div>
       {input}
       {notes}
-    </div>
+    </fieldset>
   );
 }
 
-type LayoutProps = Pick<ValueFieldProps, 'fieldId' | 'label' | 'action'> & {
+type LayoutProps = Pick<ValueFieldProps, 'note' | 'label' | 'action' | 'missing'> & {
   id: string;
   tools: ReactNode;
   notes?: ReactNode;
   children: ReactNode;
 };
-function BindingLayout({ fieldId, id, label, action, tools, notes, children }: LayoutProps) {
+function BindingLayout({ note, id, label, action, tools, notes, children, missing }: LayoutProps) {
+  // The field label and border already identify empty required inputs. Retain the full accessible description.
   return (
-    <fieldset id={fieldId} className="relative flex flex-col gap-1.5">
+    <fieldset
+      id={notes ? note?.id : undefined}
+      data-missing={(missing && note?.warning && !note.error) || undefined}
+      className="relative flex flex-col gap-1.5"
+    >
       <legend id={id} className="w-label mb-1.5 pr-8">
         {label}
       </legend>
@@ -208,9 +224,17 @@ function BindingLayout({ fieldId, id, label, action, tools, notes, children }: L
 export function PromptField({
   prompt,
   onChange,
+  plain,
   ...field
-}: Field & { prompt: AgentNode['prompt']; onChange(prompt: AgentNode['prompt']): void }) {
-  return <TextEntry {...field} multiline parts={promptParts(prompt)} onParts={(next) => onChange(promptOf(next))} />;
+}: Field & { plain?: boolean; prompt: AgentNode['prompt']; onChange(prompt: AgentNode['prompt']): void }) {
+  return (
+    <TextEntry
+      {...field}
+      multiline={plain ? 'text' : 'prompt'}
+      parts={promptParts(prompt)}
+      onParts={(next) => onChange(promptOf(next))}
+    />
+  );
 }
 
 export function RefChoiceField({ value, onChange, ...field }: Choice<string>) {
@@ -218,7 +242,7 @@ export function RefChoiceField({ value, onChange, ...field }: Choice<string>) {
   const { button } = usePicker(field, onChange, true);
   const { id, notes, chip, control } = useChips(field, value ? [{ kind: 'ref', ref: value }] : []);
   return (
-    <div role="group" aria-labelledby={id} className="flex flex-col gap-1.5">
+    <div id={field.note?.id} role="group" aria-labelledby={id} className="flex flex-col gap-1.5">
       <p id={id} className="w-label">
         {field.label}
       </p>
@@ -246,7 +270,14 @@ export function ValueField(props: ValueFieldProps) {
   // either clear it or select a reference
   const [stickyJson, setStickyJson] = useState(mode === 'json');
   if (mode === 'compose' && !(stickyJson && binding !== undefined))
-    return <TextEntry {...props} parts={partsOf(binding) ?? []} onParts={(next) => onChange(bindingOf(next))} />;
+    return (
+      <TextEntry
+        {...props}
+        multiline={schema?.['x-multiline'] === true ? 'text' : undefined}
+        parts={partsOf(binding) ?? []}
+        onParts={(next) => onChange(bindingOf(next))}
+      />
+    );
   return (
     <BoundValue
       {...props}

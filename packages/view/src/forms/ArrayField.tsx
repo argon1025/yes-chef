@@ -26,7 +26,7 @@ export function ArrayField({
   hint?: ReactNode;
   disabled?: boolean;
   id?: string;
-  error?: string;
+  error?: ReactNode;
 }) {
   const t = useT();
   const base = useId();

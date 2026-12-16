@@ -6,12 +6,13 @@ import { AgentSection } from './AgentSection';
 import { CliSection } from './CliSection';
 import { IntegerSection, Section, useSetting } from './parts';
 import { PluginFolderSection } from './PluginFolderSection';
+import { MarketSection } from './MarketSection';
 import './settings.css';
 import { ThemeSection } from './ThemeSection';
 import { VersionSection } from './VersionSection';
 
 /**
- * Settings: theme, language, agent status, concurrent execution limit, A2UI, API port, CLI connection, plugin folder,
+ * Settings: theme, language, agent status, concurrent execution limit, A2UI, API port, CLI connection, plugin stores and folder,
  * version. No save button. Updates are saved immediately when an item is changed.
  */
 export function SettingsScreen({ section }: { section?: 'plugins' }) {
@@ -78,6 +79,7 @@ function Settings({ config, plugins }: { config: AppConfig; plugins: boolean }) 
       </Section>
       <IntegerSection config={config} name="port" inUse={inUse} />
       <CliSection />
+      <MarketSection />
       <PluginFolderSection focus={plugins} />
       <VersionSection />
     </div>

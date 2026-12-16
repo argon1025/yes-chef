@@ -341,8 +341,25 @@ describe('returns text input field for ValueField', () => {
     expect(field.last()).toEqual({ value: 'ac' });
   });
 
+  it('shows a resizable text editor for multiline fields and preserves lines around variables', async () => {
+    const field = setup({ schema: { type: 'string', 'x-multiline': true } });
+    expect(editor()).toHaveClass('vf-editor-multiline');
+    expect(editor()).toHaveAttribute(
+      'aria-placeholder',
+      t('screen.editor.value.placeholder'),
+    );
+    await userEvent.click(editor());
+    await userEvent.paste('Report\r\nSummary');
+    await userEvent.keyboard('{Enter}');
+    await insertValue('Code review 결과 · summary');
+    expect(field.last()).toEqual({
+      template: 'Report\nSummary\n{{agent_a.summary}}',
+    });
+  });
+
   it('Enter inserts a new line and pastes only text', async () => {
     const field = setup({ binding: 'input.pr' });
+    expect(editor()).not.toHaveClass('vf-editor-multiline');
     editor().focus();
     caretAt(editor(), 1);
     await userEvent.keyboard('{Enter}');

@@ -1,9 +1,7 @@
-import { readFile, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { problems } from './problems.js';
+import { prompts } from '../prompts/index.js';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { PluginContext } from '../plugins/types.js';
-import { prompts } from '../prompts/index.js';
-import type { TaskRecord } from '../records.js';
 import { testPlugin } from '../test-support/fakes.js';
 import {
   createTestEngine,
@@ -12,7 +10,6 @@ import {
 } from '../test-support/test-engine.js';
 import { agentNode, pluginNode, workflow } from '../test-support/workflows.js';
 
-const ko = prompts('ko');
 let t: TestEngine;
 afterEach(async () => {
   await t.cleanup();
@@ -53,7 +50,7 @@ describe('turns back on', () => {
       expect(t.task(id)).toMatchObject({
         status: 'stopped',
         reason: 'interrupted',
-        message: ko.reason.interruptedByExit(),
+        error: problems.interruptedByExit(),
       });
       expect((await t.events(id)).at(-1)).toMatchObject({
         kind: 'status',
@@ -237,7 +234,7 @@ describe('turns back on', () => {
     await t.engine.resume(id);
     expect(t.adapter.last.runId).toBe(run);
     expect(t.adapter.last.options.resumeSessionId).toBe('S1');
-    expect(t.adapter.last.sent).toEqual([ko.resume()]);
+    expect(t.adapter.last.sent).toEqual([prompts.resume]);
   });
 
   it('keeps a node in stopped state during plugin execution and restarts on resume', async () => {
@@ -276,28 +273,20 @@ describe('turns back on', () => {
     ]);
   });
 
-  it('resumes an old task without progress cost or event and continues from there', async () => {
+  it('retains progress and the last event across restarts and charges the resumed session once', async () => {
     t = await createTestEngine({ workflows: { w: flow() } });
-    const id = await create('old');
+    const id = await create('review');
     t.adapter.last.session('S1');
     t.adapter.last.text('I will take a look');
     await t.engine.idle();
-    // Store a new task.json, excluding the previously assigned value, similar to the prior version.
-    const file = join(t.taskDir(id), 'task.json');
-    const saved = JSON.parse(await readFile(file, 'utf8')) as TaskRecord;
-    const { progress, costUsd, last, ...old } = saved;
-    expect(progress).toBeDefined();
-    expect(last).toBeDefined();
-    expect(costUsd).toBeUndefined();
-    await writeFile(file, JSON.stringify(old));
 
     t = await t.restart();
     expect(t.task(id)).toMatchObject({
       status: 'stopped',
       reason: 'interrupted',
+      progress: { done: 0, total: 2 },
+      last: { kind: 'text', text: 'I will take a look' },
     });
-    expect(t.task(id)).not.toHaveProperty('progress');
-    expect(t.task(id)).not.toHaveProperty('last');
 
     await t.engine.resume(id);
     await t.engine.idle();
@@ -306,7 +295,6 @@ describe('turns back on', () => {
     await t.engine.declareDone(run.runId, 'Result');
     run.tryStop(0.5);
     await t.engine.idle();
-    // Since no record of accumulated values exists, the session cost up to that point is calculated all at once.
     expect(t.task(id)).toMatchObject({
       costUsd: 0.5,
       current: { node: 'n2' },
@@ -339,8 +327,11 @@ describe('turns back on', () => {
         }),
       ],
     });
-    const id = await create('waiting');
-    expect(t.task(id).status).toBe('waiting');
+    const id = await create('poll');
+    expect(t.task(id)).toMatchObject({
+      status: 'running',
+      current: { state: { round: 1 } },
+    });
     t = await t.restart();
     await t.engine.idle();
     expect(t.task(id)).toMatchObject({

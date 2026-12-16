@@ -7,9 +7,10 @@ import {
   stat,
   writeFile,
 } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
   ApiError,
   PluginInfo,
@@ -19,7 +20,7 @@ import type {
 } from './api-types.js';
 import type { ProfileInfo } from './profiles/types.js';
 import { createConfigStore } from './config/config-store.js';
-import { API_URL_ENV } from './config/types.js';
+import { API_URL_ENV } from './agents/node-cli.js';
 import {
   createBuiltinAdapters,
   startCore,
@@ -256,7 +257,10 @@ describe('startCore', () => {
       nodes: [
         expect.objectContaining({ use: 'chef-core/notify' }),
         expect.objectContaining({ use: 'chef-core/set-title' }),
+        expect.objectContaining({ use: 'chef-core/wait' }),
+        expect.objectContaining({ use: 'chef-core/write-file' }),
       ],
+      sources: [expect.objectContaining({ use: 'chef-core/files' })],
     });
   });
 
@@ -272,7 +276,11 @@ describe('startCore', () => {
     await open();
     const plugins = (await (await api('/api/plugins')).json()) as PluginInfo[];
     expect(plugins.find((plugin) => plugin.id === 'broken')).toMatchObject({
-      error: expect.any(String),
+      error: {
+        code: 'PLUGIN_LOAD_FAILED',
+        message: expect.any(String),
+        params: { plugin: 'broken' },
+      },
       nodes: [],
     });
   });
@@ -364,6 +372,42 @@ describe('startCore', () => {
     expect((await send('GET', `/api/tasks/${task.id}`)).status).toBe(404);
   });
 
+  it('keeps diagnostics in task, event and run history across language changes and restarts', async () => {
+    const first = await open();
+    await first.engine.updateConfig({ language: 'ko' });
+    const task = await createTask();
+    const run = adapter.last.runId;
+    adapter.last.turnFailed('Quota {detail}');
+    await first.engine.idle();
+    const error = {
+      code: 'TURN_FAILED',
+      message: 'The agent could not finish. Quota {detail}',
+      params: { detail: 'Quota {detail}' },
+    };
+    const path = '/api/tasks/' + task.id;
+    const get = async () => (await (await api(path)).json()) as TaskDetail;
+    expect((await get()).task.error).toEqual(error);
+    await first.engine.updateConfig({ language: 'en' });
+    await first.close();
+    const second = await open();
+    expect((await get()).task.error).toEqual(error);
+    await second.engine.rerun(task.id);
+    await second.engine.idle();
+    await second.close();
+    await open();
+    const detail = await get();
+    expect(detail.runs.find((record) => record.run === run)).toMatchObject({
+      status: 'failed',
+      error,
+    });
+    const events = (await (await api(path + '/events')).json()) as TaskEvent[];
+    for (const kind of ['turn-end', 'status', 'node-end']) {
+      expect(events).toContainEqual(
+        expect.objectContaining({ kind, run, error }),
+      );
+    }
+  });
+
   it('does not prompt on close and retains task when reopened in the same data folder', async () => {
     await open();
     const task = await createTask();
@@ -380,6 +424,66 @@ describe('startCore', () => {
       status: 'stopped',
       reason: 'interrupted',
     });
+  });
+
+  it('keeps saved stores while the runtime override is active and restores them on restart', async () => {
+    const id = createHash('sha256')
+      .update('https://example.org/team')
+      .digest('hex');
+    const team = {
+      name: 'Team',
+      url: 'https://example.org/team.git',
+    };
+    await writeFile(
+      join(home, 'config.json'),
+      JSON.stringify({ pluginMarkets: [team] }),
+    );
+    try {
+      vi.stubEnv('YES_CHEF_PLUGIN_MARKETS', '[]');
+      const first = await open();
+      expect(await (await api('/api/plugin-markets')).json()).toEqual([]);
+      expect(await (await api('/api/plugin-market-settings')).json()).toEqual({
+        defaults: [],
+        custom: null,
+      });
+      const change = { action: 'remove', id };
+      expect((await api('/api/plugin-markets/change', change)).status).toBe(
+        409,
+      );
+      await first.engine.updateConfig({ theme: 'light' });
+      await first.close();
+      vi.stubEnv(
+        'YES_CHEF_PLUGIN_MARKETS',
+        JSON.stringify([{ ...team, id: 'official' }]),
+      );
+      const managed = await open();
+      expect(managed.engine.listMarkets()).toEqual([{ ...team, id }]);
+      await managed.close();
+      vi.stubEnv('YES_CHEF_PLUGIN_MARKETS', undefined);
+      const second = await open();
+      expect(second.engine.marketSettings().custom).toEqual([{ ...team, id }]);
+      expect(second.engine.listMarkets()).toContainEqual({ ...team, id });
+      expect(second.engine.listMarkets()[0]?.id).toBe('official');
+      for (const invalid of [
+        { action: 'add', ...team, id: 'official' },
+        { action: 'add', ...team, reconnect: 'other' },
+        {
+          action: 'rename',
+          id,
+          name: 'New',
+          url: 'https://example.org/other.git',
+        },
+      ])
+        expect((await api('/api/plugin-markets/change', invalid)).status).toBe(
+          400,
+        );
+      expect((await api('/api/plugin-markets/change', change)).status).toBe(
+        204,
+      );
+      expect(second.engine.marketSettings().custom).toEqual([]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it('uses configured port from settings if port is not specified', async () => {
@@ -463,7 +567,15 @@ describe('returns an extension path independent of built-in implementation', () 
     });
     const { engine, url } = await open({ adapters: [first, next] });
     expect(await (await api('/api/agents')).json()).toMatchObject([
-      { id: 'local', error: 'offline', models: [] },
+      {
+        id: 'local',
+        error: {
+          code: 'AGENT_DISCOVERY',
+          message: 'offline',
+          params: { agent: 'local' },
+        },
+        models: [],
+      },
       {
         id: 'other',
         supports: { compact: false, stopHook: false },
@@ -472,16 +584,17 @@ describe('returns an extension path independent of built-in implementation', () 
       },
     ]);
 
-    async function node() {
+    async function node(query = '') {
       const plugins = (await (
-        await api('/api/plugins')
+        await api('/api/plugins' + query)
       ).json()) as PluginInfo[];
       const sample = plugins.find((p) => p.id === 'sample')!;
       expect(sample.name).toBe('Sample');
       expect(sample.nodes[0]).not.toHaveProperty('execute');
       return sample.nodes[0];
     }
-    expect(await node()).toMatchObject({
+    expect(await node()).toMatchObject({ title: 'Get data' });
+    expect(await node('?language=ko')).toMatchObject({
       title: 'Read data',
       output: {
         properties: { value: { title: 'Read data', const: '%node%' } },

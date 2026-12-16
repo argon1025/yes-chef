@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { isObject, type Fields } from '../../json.js';
 import type { Handlers, StartOptions } from '../adapter.js';
 import type { Env } from '../env.js';
+import { nodeCommandAccess } from '../command-access.js';
 
 const questionsSchema = z
   .array(
@@ -87,12 +88,10 @@ export async function handleRequest(
         typeof stdin !== 'string'
       )
         return cliResult(false, 'Invalid yes-chef arguments');
-      // Tasks and lists are automatically allowed only when declared independently. User consent is required for
-      // self-task retrieval.
       if (!options.allowCli) {
-        if (args.length !== 1 || !['done', 'ask', 'task'].includes(args[0]))
-          return cliResult(false, 'Unsupported yes-chef command');
-        if (args[0] === 'task' && !(await approve('yes-chef task', {})))
+        const access = nodeCommandAccess(args, options.env);
+        if (!access) return cliResult(false, 'Unsupported yes-chef command');
+        if (access === 'approval' && !(await approve('yes-chef ' + args[0], args.length > 1 ? { args } : {})))
           return cliResult(false, options.denyMessage ?? 'Denied');
       }
       if (signal.aborted) return cliResult(false, 'Cancelled');

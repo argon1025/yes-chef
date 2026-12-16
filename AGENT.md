@@ -26,7 +26,7 @@ React Query cache   ← /api/stream (SSE)       ← engine events
 ## Follow a task
 
 1. [Workflow validation](packages/core/src/workflow/validate.ts) checks the definition. [Trigger handling](packages/core/src/engine/create-task.ts) maps and validates inputs, groups items when requested, and persists a queued task.
-2. [The node runner](packages/core/src/engine/node-runner.ts) loads the current definition, resolves references, and runs an [agent](packages/core/src/engine/agent-run.ts), a [plugin](packages/core/src/engine/plugin-node.ts), or a [condition](packages/core/src/nodes/condition.ts).
+2. [The node runner](packages/core/src/engine/node-runner.ts) loads the current definition, resolves references, and runs an [agent](packages/core/src/engine/agent-run.ts), a [plugin](packages/core/src/engine/plugin-node.ts), or a built-in step. User input waits for an answer, [conditions](packages/core/src/nodes/condition.ts) and switches select one edge, and end nodes set the task outcome.
 3. [Declarations](packages/core/src/engine/declare.ts) and [user actions](packages/core/src/engine/human.ts) determine when to ask, wait, retry, or advance. Agent adapters translate process events. Keep transition rules in the engine.
 4. [The task store](packages/core/src/store/task-store.ts) separates current state, run results, and display events. Check [record types](packages/core/src/records.ts) before changing any of them. [Recovery](packages/core/src/engine/recovery.ts) restores interrupted work without automatically repeating external calls or running the next node.
 
@@ -40,7 +40,9 @@ React Query cache   ← /api/stream (SSE)       ← engine events
 
 - **Agent** — Implement [`AgentAdapter`](packages/core/src/agents/adapter.ts). Passing `CoreOptions.adapters` replaces the entire list. Use `[...createBuiltinAdapters(options), myAdapter]` to keep Claude and Codex.
 - **Plugin** — Start with the [contract](packages/core/src/plugins/contract.ts) and [built-in tools](packages/core/plugins/chef-core). A user plugin lives in `$YES_CHEF_HOME/plugins/<id>/package/`. It runs with the user's permissions. Keep credentials out of `store.json`.
-- **Language** — Update [language IDs](packages/core/src/languages.ts), [UI strings](packages/view/src/i18n), [schema labels](packages/view/src/screens/workflow-editor/schema-labels.ts), [agent instructions](packages/core/src/prompts), [desktop strings](packages/desktop/src/texts.ts), and plugin translations together.
+- **Language** — Update [language IDs](packages/core/src/languages.ts), [UI strings](packages/view/src/i18n), [schema labels](packages/view/src/screens/workflow-editor/schema-labels.ts), [desktop strings](packages/desktop/src/texts.ts), and plugin translations together. Desktop formats OS notifications when sending them.
+- **Diagnostics** — Create a [Diagnostic](packages/core/src/errors.ts) at the failure site. Keep its code, English message and parameters in records, events and validation issues. Report field paths relative to the owning node, trigger or workflow. Throw `CoreError` for rejected operations. [HTTP and CLI](packages/core/src/api-types.ts) use `code` for the category and `reason` for the diagnostic code. [View](packages/view/src/i18n/diagnostics.ts) translates at render time.
+- **Prompts** — Keep [agent instructions](packages/core/src/prompts/index.ts) in English and preserve user text. Put live state in [run context](packages/core/src/engine/run-context.ts) and command details in [node help](packages/core/src/agents/node-cli.ts) or [assistant help](packages/cli/src/help.ts).
 - **Theme** — Register the theme in the [catalog](packages/view/src/theme/catalog.ts), add its [palette](packages/view/src/theme/palette.css), and translate its display name.
 
 ## Local development
@@ -55,7 +57,7 @@ pnpm dev
 
 Visit `http://127.0.0.1:5173`. The development server proxies the API to Core on port `4720`. Use the same `YES_CHEF_HOME` in a second terminal to run `"$YES_CHEF_HOME/bin/yes-chef" workflows`. A temporary home isolates app data but still uses your external CLI logins. Use mocks for tests.
 
-The committed [`.env`](.env) contains public build defaults. [The generator](scripts/build-config.js) writes package-specific constants at install and build time. Restart development or rebuild after changing ports or the release repository. Keep private URLs and credentials out of this file. At runtime, `YES_CHEF_PLUGIN_MARKETS` replaces the entire market list. Use `[]` to disable markets.
+The committed [`.env`](.env) contains public build defaults. [The generator](scripts/build-config.js) writes package-specific constants at install and build time. Restart development or rebuild after changing ports or the release repository. Keep private URLs and credentials out of this file. User stores in `config.json` (`pluginMarkets`) save only the name and HTTPS URL. The built-in store keeps the ID `official`. Other store IDs are SHA-256 hashes of the normalized repository URL without trailing slashes or a final `.git`. At runtime, `YES_CHEF_PLUGIN_MARKETS` replaces the entire market list and disables editing without changing the saved stores. Use `[]` to disable markets.
 
 ## Verification
 
@@ -66,6 +68,8 @@ pnpm test
 ```
 
 [Architecture tests](test/architecture.test.js) enforce import boundaries. [Contract tests](test/contracts.test.js) compare shared behavior across Core and View. For recovery changes, cover shutdown after an agent declares a result or question and during plugin polling. For host or resource changes, run the [desktop smoke test](packages/desktop/README.md#smoke-test).
+
+For prompt or CLI changes, run `pnpm test:prompts` and replay the affected [prompt scenarios](test/prompts/README.ko.md) with `pnpm simulate:prompts`.
 
 For the optional Telegram contract tests, install the [marketplace plugin](https://github.com/argon1025/yes-chef-plugins/tree/main/plugins/telegram) in an isolated home and run `YES_CHEF_TEST_PLUGINS="$YES_CHEF_HOME/plugins" pnpm test`. The tests mock the Bot API.
 

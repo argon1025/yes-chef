@@ -1,11 +1,13 @@
 import { accessSync, constants, statSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import { AgentUnavailableError } from './adapter.js';
+import { nodeCli } from './node-cli.js';
 
 export type Env = Record<string, string | undefined>;
 
 /** Windows treats PATH as `Path` and is case-insensitive regarding the name. */
 const isPathKey = (key: string) => key.toUpperCase() === 'PATH';
+const executionKeys = new Set<string>(Object.values(nodeCli.scope));
 
 /**
  * Adds the node's environment variables on top of the process environment variables. If both `Path` and `PATH`
@@ -14,6 +16,8 @@ const isPathKey = (key: string) => key.toUpperCase() === 'PATH';
  */
 export function mergeEnv(base: Env, extra: Record<string, string>): Env {
   const env = { ...base };
+  // Do not inherit another run or chat when the app was started by an agent.
+  for (const key of Object.keys(env)) if (executionKeys.has(key.toUpperCase())) delete env[key];
   for (const [key, value] of Object.entries(extra)) {
     if (isPathKey(key)) {
       for (const existing of Object.keys(env)) {

@@ -3,7 +3,8 @@ import { createHash } from 'node:crypto';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { createConfigStore } from './config/config-store.js';
 import { createEngine } from './engine/engine.js';
 import type { Engine } from './engine/ports.js';
 import {
@@ -11,6 +12,7 @@ import {
   type TestEngine,
 } from './test-support/test-engine.js';
 import { pluginNode, workflow } from './test-support/workflows.js';
+import { configuredMarkets, repositoryId } from './plugins/market-config.js';
 import { createPluginRepo } from './plugins/repo.js';
 
 const code = `export default {
@@ -92,6 +94,7 @@ beforeEach(async () => {
   const plugins = createPluginRepo({
     builtinDir: null,
     userDir: t.paths.plugins,
+    marketStore: (await createConfigStore(t.paths.config)).markets,
     log: () => {},
     markets: ['official', 'office'].map((key) => ({
       id: key,
@@ -104,6 +107,7 @@ beforeEach(async () => {
   await engine.start();
 });
 afterEach(async () => {
+  vi.unstubAllEnvs();
   await engine.stop();
   await t.cleanup();
 });
@@ -278,4 +282,147 @@ it('recovers interrupted replacements without overwriting manually installed fol
   ).rejects.toThrow('source');
   await expect(engine.changePlugin(remove)).rejects.toThrow();
   expect(await readFile(join(local, 'package/index.js'), 'utf8')).toBe(code);
+});
+
+const team = { name: 'Team', url: 'https://example.test/team.git' };
+it('reserves the built-in ID and derives all other identities from the normalized URL', () => {
+  const defaults = [{ ...team, id: 'official' }];
+  const alias = {
+    name: 'Alias',
+    id: 'alias',
+    url: 'https://EXAMPLE.test:443/team.git/',
+  };
+  expect(configuredMarkets(defaults, JSON.stringify([alias]))[0]?.id).toBe(
+    'official',
+  );
+  expect(configuredMarkets([], JSON.stringify(defaults))[0]?.id).toBe(
+    repositoryId(team.url),
+  );
+  expect(repositoryId('https://example.test/team')).toBe(
+    repositoryId(alias.url),
+  );
+  expect(repositoryId('https://example.test/Team')).not.toBe(
+    repositoryId(alias.url),
+  );
+  expect(() =>
+    configuredMarkets(defaults, JSON.stringify([...defaults, alias])),
+  ).toThrow('YES_CHEF_PLUGIN_MARKETS');
+});
+
+function localMarket(url = team.url) {
+  vi.stubEnv('GIT_CONFIG_COUNT', '1');
+  vi.stubEnv(
+    'GIT_CONFIG_KEY_0',
+    'url.' + pathToFileURL(root).href + '.insteadOf',
+  );
+  vi.stubEnv('GIT_CONFIG_VALUE_0', url);
+}
+
+it('validates the index before saving, serializes duplicate registrations and keeps the ID on edits', async () => {
+  localMarket();
+  const add = { action: 'add', ...team } as const;
+  const events: string[] = [];
+  engine.subscribe((e) => events.push(e.type));
+  await writeFile(join(root, 'index.json'), '{}');
+  git('add', 'index.json');
+  git('commit', '-qm', 'invalid');
+  await expect(engine.changeMarket(add)).rejects.toThrow('index.json');
+  expect(engine.marketSettings().custom).toEqual([]);
+  expect(events).toEqual([]);
+  await publish('1.0.0');
+  const attempts = await Promise.allSettled([
+    engine.changeMarket(add),
+    engine.changeMarket(add),
+  ]);
+  expect(attempts.map((a) => a.status)).toEqual(['fulfilled', 'rejected']);
+  expect(events).toEqual(['markets']);
+  const source = engine.marketSettings().custom![0]!;
+  expect(source.id).toBe(
+    createHash('sha256').update('https://example.test/team').digest('hex'),
+  );
+  expect(engine.listMarkets().map((m) => m.id)).toEqual([
+    'official',
+    'office',
+    source.id,
+  ]);
+  expect((await engine.browseMarket(source.id)).plugins[0]?.id).toBe(id);
+  await engine.changeMarket({
+    action: 'rename',
+    id: source.id,
+    name: 'Renamed',
+  });
+  expect(engine.listMarkets().at(-1)).toEqual({ ...source, name: 'Renamed' });
+  expect((await createConfigStore(t.paths.config)).markets.get()).toEqual([
+    { ...team, name: 'Renamed' },
+  ]);
+  await expect(
+    engine.changeMarket({ ...add, url: 'https://EXAMPLE.test/team/' }),
+  ).rejects.toThrow('already registered');
+  await expect(
+    engine.changeMarket({ action: 'remove', id: 'official' }),
+  ).rejects.toThrow('cannot be changed');
+  await expect(
+    engine.changeMarket({ action: 'rename', id: 'official', name: 'Other' }),
+  ).rejects.toThrow('cannot be changed');
+  expect(engine.listPlugins()).toEqual([]);
+});
+
+it('keeps installed code usable and restores updates only for the same repository', async () => {
+  localMarket();
+  const revision = await publish(target.version);
+  await engine.changeMarket({ action: 'add', ...team });
+  const market = engine.listMarkets().at(-1)!.id;
+  await engine.changePlugin({ ...target, market, action: 'install', revision });
+  expect(await readFile(join(local, 'package/.yes-chef-market'), 'utf8')).toBe(
+    market,
+  );
+  await engine.createWorkflow(
+    'check',
+    workflow([pluginNode('n', 'demo/echo')]),
+  );
+  await engine.changeMarket({ action: 'remove', id: market });
+  await expect(engine.browseMarket(market)).rejects.toThrow('not configured');
+  await engine.reloadPlugins();
+  const task = await engine.createTask('check', { trigger: 'manual' });
+  await engine.idle();
+  expect(engine.getTask(task.id).runs[0]?.result).toBe('v1');
+  const version = '1.1.0';
+  const update = {
+    action: 'update',
+    id,
+    version,
+    revision: await publish(version),
+  } as const;
+  const other = 'https://example.test/Team.git';
+  localMarket(other);
+  await engine.changeMarket({ action: 'add', name: team.name, url: other });
+  const different = engine.listMarkets().at(-1)!.id;
+  expect(different).not.toBe(market);
+  await expect(
+    engine.changePlugin({ ...update, market: different }),
+  ).rejects.toThrow('source');
+  const alias = 'https://example.test/team/';
+  localMarket(alias);
+  await engine.changeMarket({ action: 'add', name: 'New name', url: alias });
+  expect(engine.listMarkets().at(-1)?.id).toBe(market);
+  await engine.changePlugin({ ...update, market });
+  expect(engine.listPlugins()).toMatchObject([{ market, id, version }]);
+}, 30000);
+
+it.each([
+  'bad',
+  'file:///tmp/repo',
+  'git@example.org:repo',
+  'http://example.org/team',
+  'https://token@example.org/team',
+  'https://example.org/team?token=secret',
+  'https://example.org/team#fragment',
+])('rejects invalid repository URL %s without echoing input', async (url) => {
+  await expect(
+    engine.changeMarket({ action: 'add', name: 'Team', url }),
+  ).rejects.toMatchObject({
+    message: expect.not.stringContaining(url),
+    diagnostic: { code: 'market-invalid', message: expect.any(String) },
+  });
+  expect(engine.marketSettings().custom).toEqual([]);
 });

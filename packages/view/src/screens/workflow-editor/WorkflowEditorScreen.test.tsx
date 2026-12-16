@@ -27,6 +27,7 @@ import {
   config,
   listTrigger,
   pluginList,
+  pollingRun,
   profileList,
   task,
   workflowDefinition,
@@ -79,7 +80,7 @@ function setup(options: Setup = {}) {
   const requests = stubFetch({
     'GET /api/config': config(),
     'GET /api/agents': options.agents ?? [agentInfo()],
-    'GET /api/plugins': options.plugins ?? pluginList(),
+    'GET /api/plugins?language=ko': options.plugins ?? pluginList(),
     'GET /api/profiles': options.profiles ?? profileList(),
     'GET /api/workflows/pr-review': options.detail ?? workflowDetail(),
     'GET /api/tasks?workflow=pr-review': options.tasks ?? [],
@@ -175,6 +176,7 @@ describe('WorkflowEditorScreen: loads', () => {
         {
           error: {
             code: 'INVALID',
+            reason: 'TEST_ERROR',
             message: 'Could not read workflow.json: Unexpected token',
           },
         },
@@ -372,6 +374,8 @@ describe('returns workflow list from task list', () => {
         errors: [
           {
             code: 'unknown-agent',
+            path: ['agent'],
+            params: { agent: 'gpt' },
             message: 'Agent unavailable: gpt',
             node: 'n1',
           },
@@ -379,6 +383,7 @@ describe('returns workflow list from task list', () => {
         warnings: [
           {
             code: 'no-trigger',
+            path: ['triggers'],
             message: 'Add a trigger before creating tasks.',
           },
         ],
@@ -396,13 +401,13 @@ describe('returns workflow list from task list', () => {
 
     await userEvent.click(
       within(results).getByRole('button', {
-        name: /Agent unavailable/,
+        name: /등록되지 않은 에이전트/,
       }),
     );
 
     expect(
       within(panel()).getByRole('radiogroup', { name: '에이전트' }),
-    ).toHaveAccessibleDescription('Agent unavailable: gpt');
+    ).toHaveAccessibleDescription('등록되지 않은 에이전트입니다. gpt');
   });
 
   it('subscribes to same task list for deletion eligibility and ongoing task notice', async () => {
@@ -440,6 +445,7 @@ describe('returns workflow list from task list', () => {
         warnings: [
           {
             code: 'no-trigger',
+            path: ['triggers'],
             message: 'Add a trigger before creating tasks.',
           },
         ],
@@ -464,10 +470,12 @@ describe('returns workflow list from task list', () => {
         {
           error: {
             code: 'INVALID',
+            reason: 'TEST_ERROR',
             message: 'Invalid workflow definition.',
             issues: [
               {
                 code: 'start-missing',
+                path: ['start'],
                 message: 'Missing start node.',
               },
             ],
@@ -501,13 +509,22 @@ describe('returns workflow list from task list', () => {
 
   it('alerts user on save failure due to other reasons', async () => {
     await editing({
-      save: json({ error: { code: 'INTERNAL', message: 'Disk full' } }, 500),
+      save: json(
+        {
+          error: {
+            code: 'INTERNAL',
+            reason: 'TEST_ERROR',
+            message: 'Disk full',
+          },
+        },
+        500,
+      ),
     });
 
     await userEvent.click(screen.getByRole('button', { name: '저장' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      '저장하지 못했습니다. Disk full',
+      '저장하지 못했습니다. (Disk full)',
     );
   });
 });
@@ -620,7 +637,7 @@ describe('handles exit and delete actions in workflow editor', () => {
       tasks: [
         task({ status: 'queued' }),
         task({ id: 't2', status: 'running' }),
-        task({ id: 't3', status: 'waiting' }),
+        task({ id: 't3', status: 'running', current: pollingRun() }),
         task({ id: 't4', status: 'action-required', reason: 'approval' }),
         task({ id: 't5', status: 'action-required', reason: 'question' }),
         task({ id: 't6', status: 'stopped', reason: 'interrupted' }),
@@ -827,13 +844,13 @@ describe('WorkflowEditorScreen: node', () => {
       check: () => ({
         errors: [
           {
-            code: 'shape',
+            code: 'select-agent',
             node: 'n1',
             path: ['agent'],
             message: 'nodes[0].agent: Select an agent.',
           },
           {
-            code: 'shape',
+            code: 'select-model',
             node: 'n1',
             path: ['model'],
             message: 'nodes[0].model: Select a model.',
@@ -1010,7 +1027,7 @@ describe('WorkflowEditorScreen: node', () => {
             ),
         ]),
     ).toEqual([
-      ['기본', ['에이전트', '조건']],
+      ['기본', ['에이전트', '조건', '사용자 입력', '다중 분기', '종료']],
       ['셰프의 도구', ['알림 보내기']],
       ['Telegram', ['메시지 전송']],
     ]);
@@ -1099,10 +1116,21 @@ describe('WorkflowEditorScreen: node', () => {
     'validates the current definition again if only %s changes',
     async (kind) => {
       const warnings: Issue[] = [
-        { code: 'profile-secret-missing', message: '시크릿 누락', node: 'n1' },
+        {
+          code: 'PROFILE_SECRET_MISSING',
+          path: ['profile'],
+          params: { name: 'QA', keys: ['token', 'webhook'] },
+          message: 'Missing secret.',
+          node: 'n1',
+        },
       ];
       const errors: Issue[] = [
-        { code: 'profile-unused', message: '프로필 사용 불가', node: 'n1' },
+        {
+          code: 'profile-unused',
+          path: ['profile'],
+          message: 'No profile required.',
+          node: 'n1',
+        },
       ];
       let fixed = false;
       const requests = await editing({
@@ -1124,10 +1152,26 @@ describe('WorkflowEditorScreen: node', () => {
           fixed ? {} : kind === 'profiles' ? { warnings } : { errors },
       });
       await pickNode('Report');
-      const message = kind === 'profiles' ? '시크릿 누락' : '프로필 사용 불가';
+      const message =
+        kind === 'profiles'
+          ? '“QA” 프로필에서 필수 항목을 입력하세요.'
+          : '프로필이 필요하지 않습니다. 선택을 해제하세요.';
       await screen.findAllByText(message);
       const save = screen.getByRole('button', { name: '저장' });
       if (kind === 'plugins') expect(save).toBeDisabled();
+      else {
+        expect(panel()).not.toHaveTextContent(/token|webhook/);
+        await userEvent.click(
+          screen.getByRole('button', { name: /경고, Report.*QA/ }),
+        );
+        await waitFor(() =>
+          expect(
+            within(panel()).getByRole('combobox', {
+              name: '플러그인 설정 프로필',
+            }),
+          ).toHaveFocus(),
+        );
+      }
       fixed = true;
       if (kind === 'profiles')
         client.setQueryData(queryKeys.profiles, profileList());
@@ -1148,6 +1192,31 @@ describe('WorkflowEditorScreen: node', () => {
       expect(checks[0]!.body).toEqual(checks.at(-1)!.body);
     },
   );
+
+  it('opens the affected agent and focuses its model from the warning list', async () => {
+    await editing({
+      agents: [agentInfo({ models: [{ id: 'opus', label: 'Opus' }] })],
+      check: () => ({
+        warnings: [
+          {
+            node: 'n1',
+            path: ['model'],
+            code: 'unknown-model',
+            params: { agent: 'Claude', model: 'sonnet' },
+            message: 'Model not found.',
+          },
+        ],
+      }),
+    });
+    await userEvent.click(
+      await screen.findByRole('button', { name: /경고, Review.*sonnet/ }),
+    );
+    await waitFor(() =>
+      expect(
+        within(panel()).getByRole('combobox', { name: '모델' }),
+      ).toHaveFocus(),
+    );
+  });
 
   it('displays plugin profile and input issues in the corresponding input field', async () => {
     await editing({
@@ -1178,6 +1247,7 @@ describe('WorkflowEditorScreen: node', () => {
         errors: [
           {
             code: 'profile-mismatch',
+            path: ['profile'],
             message:
               'telegram/send-message requires a profile of type bot for telegram. Profile p-3 has type server for jira.',
             node: 'n2',
@@ -1207,15 +1277,19 @@ describe('WorkflowEditorScreen: node', () => {
       expect(
         form.getByRole('combobox', { name: '플러그인 설정 프로필' }),
       ).toHaveAccessibleDescription(
-        expect.stringContaining('type server for jira'),
+        expect.stringContaining(
+          '선택한 프로필의 플러그인이나 유형이 맞지 않습니다.',
+        ),
       ),
     );
     expect(form.getByRole('group', { name: 'chat' })).toHaveTextContent(
-      'input schema: chat',
+      '이 플러그인 노드에는 “chat” 입력이 없습니다.',
     );
-    expect(
-      form.getByRole('group', { name: '텍스트 (필수)' }),
-    ).toHaveTextContent('‘텍스트’에 값을 입력하거나 변수를 선택하세요.');
+    const text = form.getByRole('group', { name: '텍스트 (필수)' });
+    expect(text).toHaveAttribute('data-missing', 'true');
+    expect(within(text).getByRole('textbox')).toHaveAccessibleDescription(
+      expect.stringContaining('‘텍스트’에 값을 입력하거나 변수를 선택하세요.'),
+    );
     await userEvent.click(
       screen.getByRole('button', { name: /경고, Report.*‘텍스트’에 값을/ }),
     );
@@ -1260,6 +1334,8 @@ describe('WorkflowEditorScreen: node', () => {
         warnings: [
           {
             code: 'unknown-plugin',
+            path: ['use'],
+            params: { use: 'jira/comment' },
             message: 'No loaded plugin provides node jira/comment.',
             node: 'n2',
           },
@@ -1271,7 +1347,9 @@ describe('WorkflowEditorScreen: node', () => {
 
     expect(form.getAllByText('jira/comment').length).toBeGreaterThan(0);
     expect(
-      await form.findByText('No loaded plugin provides node jira/comment.'),
+      await form.findByText(
+        '설치된 플러그인에서 노드나 데이터 소스를 찾을 수 없습니다. jira/comment',
+      ),
     ).toBeInTheDocument();
     expect(
       form.queryByRole('combobox', { name: '플러그인 설정 프로필' }),
@@ -2229,6 +2307,7 @@ describe('WorkflowEditorScreen: workflow settings and triggers', () => {
         errors: [
           {
             code: 'fixed-items',
+            path: ['from', 'values'],
             message: 'The fixed list is empty. Add at least one value.',
             trigger: 'daily',
           },
@@ -2237,6 +2316,7 @@ describe('WorkflowEditorScreen: workflow settings and triggers', () => {
           {
             path: ['inputs', 'pr'],
             code: 'trigger-input-missing',
+            params: { field: 'pr' },
             message: 'Missing required workflow input property: pr',
             trigger: 'daily',
           },
@@ -2250,13 +2330,13 @@ describe('WorkflowEditorScreen: workflow settings and triggers', () => {
       expect(
         card.getByRole('textbox', { name: '목록 항목' }),
       ).toHaveAccessibleDescription(
-        expect.stringContaining('The fixed list is empty'),
+        expect.stringContaining('항목을 하나 이상 추가하세요.'),
       ),
     );
     expect(
       card.getByRole('textbox', { name: 'pr (필수)' }),
     ).toHaveAccessibleDescription(
-      expect.stringContaining('Missing required workflow input property: pr'),
+      expect.stringContaining('워크플로의 필수 입력 “pr”에 값을 연결하세요.'),
     );
   });
 
@@ -2274,6 +2354,7 @@ describe('WorkflowEditorScreen: workflow settings and triggers', () => {
         errors: [
           {
             code: 'cron',
+            path: ['cron'],
             message:
               'Invalid cron expression (99 * * * *): minute must be 0-59',
             trigger: 'daily',
@@ -2287,7 +2368,7 @@ describe('WorkflowEditorScreen: workflow settings and triggers', () => {
     // trigger.
     await userEvent.click(
       await screen.findByRole('button', {
-        name: '오류, 트리거 Cron: Invalid cron expression (99 * * * *): minute must be 0-59',
+        name: '오류, 트리거 Cron: 올바른 Cron 표현식을 입력하세요.',
       }),
     );
 
@@ -2299,7 +2380,7 @@ describe('WorkflowEditorScreen: workflow settings and triggers', () => {
     expect(
       within(card).getByRole('textbox', { name: 'cron 표현식' }),
     ).toHaveAccessibleDescription(
-      expect.stringContaining('minute must be 0-59'),
+      expect.stringContaining('올바른 Cron 표현식을 입력하세요.'),
     );
   });
 
@@ -2373,7 +2454,15 @@ describe('WorkflowEditorScreen: workflow settings and triggers', () => {
         }),
       }),
       check: () => ({
-        errors: [{ code: 'cron-input', message, trigger: 'daily' }],
+        errors: [
+          {
+            code: 'cron-input',
+            path: ['input'],
+            params: { detail: '/pr must be string' },
+            message,
+            trigger: 'daily',
+          },
+        ],
       }),
     });
 
@@ -2430,13 +2519,15 @@ describe('WorkflowEditorScreen: workflow settings and triggers', () => {
         errors: [
           {
             path: ['input'],
-            code: 'shape',
-            message: 'input: Invalid JSON Schema (…).',
+            code: 'schema-invalid',
+            params: { detail: 'Invalid type.' },
+            message: 'input: Invalid JSON Schema (Invalid type.).',
           },
         ],
         warnings: [
           {
             code: 'no-trigger',
+            path: ['triggers'],
             message: 'Add a trigger before creating tasks.',
           },
         ],
@@ -2449,7 +2540,7 @@ describe('WorkflowEditorScreen: workflow settings and triggers', () => {
 
     await userEvent.click(
       screen.getByRole('button', {
-        name: '경고, 워크플로: Add a trigger before creating tasks.',
+        name: '경고, 워크플로: 작업을 만들려면 트리거를 추가하세요.',
       }),
     );
     const list = within(panel()).getByRole('heading', {
@@ -2462,7 +2553,7 @@ describe('WorkflowEditorScreen: workflow settings and triggers', () => {
     await pickNode('Review');
     await userEvent.click(
       screen.getByRole('button', {
-        name: '오류, 워크플로: input: Invalid JSON Schema (…).',
+        name: '오류, 워크플로: JSON 스키마가 올바르지 않습니다. (Invalid type.)',
       }),
     );
     await waitFor(() =>
@@ -2482,6 +2573,8 @@ describe('WorkflowEditorScreen: graph', () => {
         errors: [
           {
             code: 'unknown-agent',
+            path: ['agent'],
+            params: { agent: 'gpt' },
             message: 'Agent unavailable: gpt',
             node: 'n1',
           },

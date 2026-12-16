@@ -17,7 +17,8 @@ import { AddNodeButton } from './AddNodeButton';
 import { DeleteWorkflow } from './DeleteWorkflow';
 import { ProblemContext, useProblems } from '../../forms';
 import { IssueList } from './IssueList';
-import { NodePanel, inputDomId } from './NodePanel';
+import { NodePanel } from './NodePanel';
+import { fieldId } from './fields';
 import { newNode, newDefinition, duplicateNode, newTrigger, newTriggerId, editTrigger } from './ops';
 import { blockFieldDomId, TriggerPanel, triggerDomId, AddTriggerButton, StartPanel } from './TriggerPanel';
 
@@ -26,8 +27,22 @@ interface EditorProps {
   tasks?: readonly TaskRecord[];
 }
 
-function focusLater(domId: string) {
-  requestAnimationFrame(() => document.getElementById(domId)?.focus());
+function focusLater(panelId: string, field?: string) {
+  requestAnimationFrame(() => {
+    const target = field && document.getElementById(fieldId(field));
+    if (target) {
+      const details = target.closest('details');
+      if (details) details.open = true;
+      const control =
+        target.querySelector<HTMLElement>('input:checked') ??
+        target.querySelector<HTMLElement>('input, textarea, [contenteditable="true"], select') ??
+        target.querySelector<HTMLElement>('button') ??
+        target;
+      control.focus();
+      if (document.activeElement === control) return;
+    }
+    document.getElementById(panelId)?.focus();
+  });
 }
 
 export function Editor({ detail, tasks }: EditorProps) {
@@ -114,24 +129,19 @@ export function Editor({ detail, tasks }: EditorProps) {
   const pick = (item: workflow.LocatedIssue) => {
     if (item.node !== undefined) {
       select(item.node);
-      const [property, key] = item.issue.path ?? [];
-      if (property === 'inputs' && key !== undefined) {
-        const id = inputDomId(key);
-        requestAnimationFrame(() => {
-          const field = document.getElementById(id);
-          const details = field?.closest('details');
-          if (details) details.open = true;
-          field?.querySelector<HTMLElement>('input, textarea, [contenteditable="true"], select, button')?.focus();
-        });
-      }
+      focusLater('editor-node', item.field);
+      return;
+    }
+    if (item.trigger !== undefined) {
+      select(workflow.triggerNodeId(item.trigger));
+      focusLater(triggerDomId(item.trigger), item.field);
       return;
     }
     if (workflow.onBlock(item)) {
-      select(item.trigger !== undefined ? workflow.triggerNodeId(item.trigger) : workflow.START_BLOCK_ID);
+      select(workflow.START_BLOCK_ID);
       focusLater(
-        item.trigger !== undefined
-          ? triggerDomId(item.trigger)
-          : blockFieldDomId(item.field === 'input' || item.field === 'triggers' ? item.field : 'title'),
+        blockFieldDomId(item.field === 'input' || item.field === 'triggers' ? item.field : 'title'),
+        item.field,
       );
       return;
     }

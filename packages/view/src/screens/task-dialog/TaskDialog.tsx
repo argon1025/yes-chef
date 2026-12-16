@@ -3,7 +3,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { ApiRequestError, useAnswerApproval, useSendMessage, useTask, useTaskEvents, useWorkflow } from '../../api';
 import { useT } from '../../i18n';
 import { formatDuration, messageBlock, blockText } from '../../tasks/model';
-import { StatusBadge, stateTone } from '../../status';
+import { StatusBadge, stateDetail, stateTone } from '../../status';
 import { Badge, Button, QueryStatus, Icons } from '../../ui';
 import { Dialog } from '../../ui/Dialog';
 import { ApprovalCard, type PendingApproval, Composer, buildTimeline } from '../../conversation';
@@ -57,8 +57,11 @@ function TaskView({ detail }: { detail: TaskDetail }) {
   const current = task.current;
   const run = current?.run ?? null;
   const approval = current?.approval ?? null;
+  const inputRequest =
+    task.status === 'action-required' && task.reason === 'question' ? current?.inputRequest : undefined;
   // When a node changes in the conversation, do not resend the previous draft to a new agent.
   const [draft, setDraft] = useState({ run, text: '' });
+  const [answer, setAnswer] = useState<{ run: string; value: string }>();
   const previousDraft = draft.run !== run && draft.text.trim() !== '';
   const [selected, setSelected] = useState<string | null>(null);
   const timeline = useMemo(
@@ -114,6 +117,15 @@ function TaskView({ detail }: { detail: TaskDetail }) {
           task={task}
           live={live && !finished}
           onAction={onAction}
+          answer={
+            live && inputRequest && run
+              ? {
+                  request: inputRequest,
+                  value: answer?.run === run ? answer.value : (inputRequest.initial ?? ''),
+                  setValue: (value) => setAnswer({ run, value }),
+                }
+              : undefined
+          }
           locked={!live || finished || (turn !== null && answered === turn)}
           notice={events.isSuccess ? null : <QueryStatus query={events} layout="panel" />}
         />
@@ -125,7 +137,7 @@ function TaskView({ detail }: { detail: TaskDetail }) {
               <Icons.ArrowRight size={14} />
             </Button>
           </div>
-        ) : !finished ? (
+        ) : !finished && !inputRequest ? (
           <div className="td-step-dock flex shrink-0 flex-col gap-2.5 px-5 pt-2.5 pb-4">
             {task.status === 'action-required' && task.reason === 'approval' && approval ? (
               <TaskApproval key={approval.id} id={task.id} approval={approval} />
@@ -159,9 +171,17 @@ function TaskView({ detail }: { detail: TaskDetail }) {
   );
 }
 
-const TYPES = { agent: Icons.Bot, plugin: Icons.Puzzle, condition: Icons.GitFork };
+const TYPES = {
+  'user-input': Icons.MessageSquareText,
+  switch: Icons.Split,
+  end: Icons.FlagTriangleRight,
+  agent: Icons.Bot,
+  plugin: Icons.Puzzle,
+  condition: Icons.GitFork,
+};
 function StepHead({ step, task, live }: { step: Step; task: TaskRecord; live: boolean }) {
   const t = useT();
+  const detail = live && stateDetail(t, task);
   const Icon = step.type ? TYPES[step.type] : Icons.Flag;
   const meta = [
     step.agent,
@@ -190,15 +210,20 @@ function StepHead({ step, task, live }: { step: Step; task: TaskRecord; live: bo
           <span className="td-step-meta text-[12px] text-w-fg-3">· {formatDuration(duration, t)}</span>
         ) : null}
       </div>
-      {live && task.message ? (
-        <dl
-          className="mt-2 flex max-h-[12vh] gap-2 overflow-y-auto text-[13px] leading-[1.55] wrap-anywhere whitespace-pre-wrap text-w-fg-2"
-          data-tone={stateTone(task)}
-        >
-          <dt className="shrink-0 text-(--tone)">{t('task.reason')}</dt>
-          <dd>{task.message}</dd>
-        </dl>
-      ) : null}
+      {detail &&
+        (task.status === 'finished' ? (
+          <p className="w-scroll mt-2 max-h-[24vh] overflow-y-auto text-[13px] wrap-anywhere whitespace-pre-wrap text-w-fg-2">
+            {detail}
+          </p>
+        ) : (
+          <dl
+            className="mt-2 flex max-h-[12vh] gap-2 overflow-y-auto text-[13px] leading-[1.55] wrap-anywhere whitespace-pre-wrap text-w-fg-2"
+            data-tone={stateTone(task)}
+          >
+            <dt className="shrink-0 text-(--tone)">{t('task.reason')}</dt>
+            <dd>{detail}</dd>
+          </dl>
+        ))}
     </header>
   );
 }

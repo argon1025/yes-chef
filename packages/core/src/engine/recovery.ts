@@ -1,3 +1,4 @@
+import { problems } from './problems.js';
 // Restarting the app only restores task state. A declaration saved during an interrupted turn still takes effect, and
 // other interrupted work becomes stopped. External calls and next nodes wait for the user.
 import { canInterrupt, type TaskRecord } from '../records.js';
@@ -6,7 +7,7 @@ import { completeNodeRun } from './node-runner.js';
 
 export async function recover(ctx: TaskContext): Promise<void> {
   await ctx.tasks.load();
-  const message = ctx.text().reason.interruptedByExit();
+  const error = problems.interruptedByExit();
   for (const task of ctx.tasks.list()) {
     if (!canInterrupt(task)) continue;
     const declared = task.status === 'running' ? task.current?.declared : undefined;
@@ -17,7 +18,7 @@ export async function recover(ctx: TaskContext): Promise<void> {
     }
     if (declared) await settle(ctx, task, declared);
     else {
-      setStatus(ctx, task, { status: 'stopped', reason: 'interrupted' }, message);
+      setStatus(ctx, task, { status: 'stopped', reason: 'interrupted' }, error);
     }
   }
 }

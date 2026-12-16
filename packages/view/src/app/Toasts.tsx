@@ -1,6 +1,6 @@
 import type { Notification } from '@yes-chef/core/api';
 import { useEffect } from 'react';
-import { useT } from '../i18n';
+import { notificationText, useT } from '../i18n';
 import { navigate, type Route } from '../router';
 import { REASON_TONE } from '../status';
 import { IconButton, type Tone, Icons } from '../ui';
@@ -58,6 +58,7 @@ function Toast({ item }: { item: InAppNotification }) {
   const t = useT();
   const dismiss = useNotifications((state) => state.dismiss);
   const target = targetOf(item);
+  const { title, body } = notificationText(t, item);
 
   useEffect(() => {
     const timer = setTimeout(() => dismiss(item.id), NOTIFICATION_MS);
@@ -66,8 +67,8 @@ function Toast({ item }: { item: InAppNotification }) {
 
   const content = (
     <>
-      <span className="truncate font-medium">{item.title}</span>
-      {item.body ? <span className="line-clamp-2 text-w-fg-2">{item.body}</span> : null}
+      <span className="truncate font-medium">{title}</span>
+      {body ? <span className="line-clamp-2 text-w-fg-2">{body}</span> : null}
     </>
   );
 

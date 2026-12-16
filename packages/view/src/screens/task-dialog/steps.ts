@@ -60,25 +60,22 @@ export function taskSteps({ task, runs }: TaskDetail, groups: readonly RunGroup[
 }
 
 /** User messages and tools are shown in order, while state transitions are displayed condensed. */
-export type StepInputEvent = EventOf<'prompt' | 'user' | 'condition' | 'plugin-start'>;
+export type StepInputEvent = EventOf<'prompt' | 'user' | 'condition' | 'switch' | 'user-input' | 'plugin-start'>;
 
 export function stepRows(step: Step) {
   let input: StepInputEvent | undefined;
   const conversation: Row[] = [];
   const history: Row[] = [];
-  let failure = step.record?.error;
   for (const row of step.rows) {
     if (row.type === 'event') {
       const event = row.event;
-      // Failed runs may retain error reasons from a prior state change, before the completion record.
-      if (step.record?.status === 'failed' && event.kind === 'status' && event.reason === 'error' && event.message) {
-        failure = event.message;
-      }
       // Additional messages sent during completion confirmation serve as inputs for a new execution of the same
       // node.
       if (
         !input &&
         (event.kind === 'condition' ||
+          event.kind === 'switch' ||
+          event.kind === 'user-input' ||
           event.kind === 'plugin-start' ||
           (step.type === 'agent' && (event.kind === 'prompt' || (event.kind === 'user' && conversation.length === 0))))
       ) {
@@ -114,5 +111,5 @@ export function stepRows(step: Step) {
             (part) => part.type === 'text' && (part.text.length > 500 || part.text === step.record?.result),
           ),
       ));
-  return { input, conversation, history, fold, failure };
+  return { input, conversation, history, fold, failure: step.record?.error };
 }

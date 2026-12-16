@@ -1,9 +1,10 @@
+import { problems } from './problems.js';
+import { prompts } from '../prompts/index.js';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { AgentUnavailableError } from '../agents/adapter.js';
-import { API_URL_ENV, RUN_ID_ENV } from '../config/types.js';
-import { prompts } from '../prompts/index.js';
+import { API_URL_ENV, RUN_ID_ENV } from '../agents/node-cli.js';
 import { FakeAdapter, type FakeRun } from '../test-support/fake-adapter.js';
 import { A2UI_SNIPPET, testPlugin } from '../test-support/fakes.js';
 import {
@@ -17,7 +18,6 @@ import { agentNode, pluginNode, workflow } from '../test-support/workflows.js';
 import type { AgentNode, WorkflowDefinition } from '../workflow/types.js';
 import { localMinute } from './local-time.js';
 
-const ko = prompts('ko');
 let t: TestEngine;
 afterEach(async () => {
   await t.cleanup();
@@ -160,7 +160,7 @@ describe('agent and model', () => {
     expect(t.task(id)).toMatchObject({
       status: 'stopped',
       reason: 'error',
-      message: ko.reason.unknownAgent('nope'),
+      error: problems.unknownAgent('nope'),
     });
     expect(t.osNotices).toEqual([
       expect.objectContaining({ kind: 'error', taskId: id, workflow: 'w' }),
@@ -174,7 +174,7 @@ describe('agent and model', () => {
     expect(t.task(id)).toMatchObject({
       status: 'stopped',
       reason: 'error',
-      message: ko.reason.agentUnavailable('claude is missing'),
+      error: problems.agentUnavailable('claude is missing'),
     });
   });
 });
@@ -186,6 +186,7 @@ describe('starts process', () => {
     const { options } = t.adapter.last;
     expect(options.cwd).toBe(t.tasks.workspaceDir(id));
     expect(options.env[RUN_ID_ENV]).toBe('run_1');
+    expect(options.env.YES_CHEF_RUN_KIND).toBe('task');
     expect(options.env[API_URL_ENV]).toBe('http://127.0.0.1:4720');
     const pathKey = Object.keys(options.env).find(
       (key) => key.toUpperCase() === 'PATH',
@@ -197,20 +198,22 @@ describe('starts process', () => {
     await open(single());
     await trigger();
     expect(t.adapter.last.options.systemPrompt).toBe(
-      ko.system({ a2uiSnippet: A2UI_SNIPPET }),
+      prompts.system({ a2uiSnippet: A2UI_SNIPPET }),
     );
     await t.engine.updateConfig({ a2ui: false, language: 'en' });
     await trigger();
-    expect(t.adapter.last.options.systemPrompt).toBe(prompts('en').system({}));
+    expect(t.adapter.last.options.systemPrompt).toBe(prompts.system({}));
   });
 
-  it('passes refusal text in the configured language', async () => {
+  it('keeps agent feedback and instructions independent of the UI language', async () => {
     await open(single());
     await trigger();
-    expect(t.adapter.last.options.denyMessage).toBe(ko.toolDenied());
+    const before = t.adapter.last.options;
+    expect(before.denyMessage).toBe(prompts.toolDenied);
     await t.engine.updateConfig({ language: 'en' });
     await trigger();
-    expect(t.adapter.last.options.denyMessage).toBe(prompts('en').toolDenied());
+    expect(t.adapter.last.options.denyMessage).toBe(before.denyMessage);
+    expect(t.adapter.last.options.systemPrompt).toBe(before.systemPrompt);
   });
 
   it('records start message with workflow, node, input, previous result, output schema, and prompt', async () => {
@@ -232,7 +235,7 @@ describe('starts process', () => {
     const id = await trigger('Input');
     await finishTurn(t.adapter.last, 'Research result');
 
-    const expected = ko.nodeStart({
+    const expected = prompts.nodeStart({
       workflow: 'Test workflow',
       node: 'Fix',
       input: 'Input',
@@ -288,7 +291,7 @@ describe('manages session', () => {
       status: 'stopped',
       reason: 'error',
       current: { node: 'n3' },
-      message: ko.reason.sessionUnavailable('missing'),
+      error: problems.sessionUnavailable('missing'),
     });
     await expect(t.engine.sendMessage(id, 'Answer')).rejects.toMatchObject({
       code: 'CONFLICT',
@@ -310,7 +313,7 @@ describe('manages session', () => {
     expect(t.task(id)).toMatchObject({
       status: 'stopped',
       current: { node: 'n2' },
-      message: ko.reason.sessionUnavailable('model'),
+      error: problems.sessionUnavailable('model'),
     });
     expect(t.adapter.runs).toHaveLength(1);
     t.workflows.put('w', flow('sonnet'));
@@ -343,7 +346,7 @@ describe('manages session', () => {
     expect(codex.runs).toHaveLength(0);
     expect(t.task('task_1')).toMatchObject({
       status: 'stopped',
-      message: ko.reason.sessionUnavailable('agent'),
+      error: problems.sessionUnavailable('agent'),
     });
   });
 
@@ -634,17 +637,13 @@ describe('end of turn', () => {
       reason: 'question',
     });
     expect(t.adapter.last.closed).toBe(true);
-    // Since the title initially starts with the workflow name, do not prepend `[PR review]` to it.
     const title = `PR review ${localMinute(new Date('2026-12-11T00:00:00.000Z'))}`;
     expect(t.osNotices).toEqual([
       expect.objectContaining({
         kind: 'question',
-        title,
-        body: ko.notification('question', {
-          workflow: 'PR review',
-          node: 'Review',
-          task: title,
-        }).body,
+        workflowName: 'PR review',
+        node: 'Review',
+        task: title,
       }),
     ]);
     expect(t.stream).toContainEqual({
@@ -657,14 +656,14 @@ describe('end of turn', () => {
     await open(single());
     const id = await trigger();
     const run = t.adapter.last;
-    expect(run.tryStop()).toBe(ko.stopReminder());
-    expect(run.tryStop()).toBe(ko.stopReminder());
+    expect(run.tryStop()).toBe(prompts.stopReminder);
+    expect(run.tryStop()).toBe(prompts.stopReminder);
     expect(run.tryStop()).toBeNull();
     await t.engine.idle();
     expect(t.task(id)).toMatchObject({
       status: 'stopped',
       reason: 'undeclared',
-      message: ko.reason.noDeclaration(),
+      error: problems.noDeclaration(),
     });
     const events = await t.events(id);
     expect(
@@ -687,16 +686,16 @@ describe('end of turn', () => {
     const id = await trigger();
     const run = t.adapter.last;
     run.text('BROKEN:missing closing tag');
-    expect(run.handlers.onStop()).toBe(ko.a2uiFix('missing closing tag'));
+    expect(run.handlers.onStop()).toBe(prompts.a2uiFix('missing closing tag'));
     run.text('BROKEN:invalid again');
     await t.engine.declareDone(run.runId, 'Done');
     expect(run.handlers.onStop()).toBeNull();
     await t.engine.idle();
-    const prompts = (await t.events(id)).filter(
+    const promptEvents = (await t.events(id)).filter(
       (event) => event.kind === 'prompt',
     );
-    expect(prompts.at(-1)).toMatchObject({
-      text: ko.a2uiFix('missing closing tag'),
+    expect(promptEvents.at(-1)).toMatchObject({
+      text: prompts.a2uiFix('missing closing tag'),
     });
   });
 
@@ -708,7 +707,10 @@ describe('end of turn', () => {
     const run = t.adapter.last;
     run.turnEnd();
     run.turnEnd();
-    expect(run.sent.slice(1)).toEqual([ko.stopReminder(), ko.stopReminder()]);
+    expect(run.sent.slice(1)).toEqual([
+      prompts.stopReminder,
+      prompts.stopReminder,
+    ]);
     expect(run.closed).toBe(false);
     run.turnEnd();
     await t.engine.idle();
@@ -739,18 +741,18 @@ describe('end of turn', () => {
     expect(t.task(id)).toMatchObject({
       status: 'stopped',
       reason: 'error',
-      message: ko.reason.turnFailed('Usage limit'),
+      error: problems.turnFailed('Usage limit'),
     });
     expect(t.adapter.last.closed).toBe(true);
     expect((await t.events(id)).at(-2)).toMatchObject({
       kind: 'turn-end',
       ok: false,
-      message: 'Usage limit',
+      error: problems.turnFailed('Usage limit'),
     });
     expect(t.osNotices).toEqual([
       expect.objectContaining({
         kind: 'error',
-        body: expect.stringContaining('Usage limit'),
+        error: problems.turnFailed('Usage limit'),
       }),
     ]);
   });
@@ -787,7 +789,7 @@ describe('end of turn', () => {
     expect(t.task(id)).toMatchObject({
       status: 'stopped',
       reason: 'error',
-      message: ko.reason.processClosed('killed'),
+      error: problems.processClosed('killed'),
     });
     expect(t.adapter.last.closed).toBe(true);
   });
@@ -815,7 +817,7 @@ describe('approves', () => {
     expect(t.osNotices).toEqual([
       expect.objectContaining({
         kind: 'approval',
-        body: expect.stringContaining('Bash'),
+        tool: 'Bash',
       }),
     ]);
 
@@ -1002,7 +1004,7 @@ describe('estimated cost from the session total', () => {
     });
     expect((await turnEnds(id)).at(-1)).toMatchObject({
       ok: false,
-      message: 'Usage limit',
+      error: problems.turnFailed('Usage limit'),
       costUsd: 0.2,
     });
 
@@ -1187,7 +1189,7 @@ it('returns failure handling and execution slot when adapter send throws an exce
   expect(t.task(id)).toMatchObject({
     status: 'stopped',
     reason: 'error',
-    message: ko.reason.turnFailed('Send failed'),
+    error: problems.turnFailed('Send failed'),
   });
   expect(t.adapter.last.closes).toBe(1);
   const next = await trigger();

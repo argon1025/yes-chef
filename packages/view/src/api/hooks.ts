@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import type * as Api from '@yes-chef/core/api';
 import { isOlder } from './cache';
 import * as api from './client';
@@ -33,7 +33,13 @@ export function usePlugins(enabled = true) {
   // Name and description are handled by the server for translation. Only subscribe to language changes, without
   // re-sending configuration settings.
   const { data } = useQuery({ ...read.configQuery, enabled: false, select: (config) => config.language });
-  return useQuery({ queryKey: keys.pluginList(data), queryFn: api.listPlugins, enabled });
+  // An empty catalog would unmount open profile forms while their translated labels load.
+  return useQuery({
+    queryKey: keys.pluginList(data),
+    queryFn: () => api.listPlugins(data),
+    enabled,
+    placeholderData: keepPreviousData,
+  });
 }
 
 function useWrite<Result, Input = void>(
@@ -118,7 +124,15 @@ export const useAnswerApproval = () =>
     sync.applyTask,
   );
 export const useTaskAction = () =>
-  useWrite(({ id, action }: WithId<{ action: api.TaskAction }>) => api.runTaskAction(id, action), sync.applyTask);
+  useWrite(
+    ({ id, action, memo }: WithId<{ action: api.TaskAction; memo?: string }>) => api.runTaskAction(id, action, memo),
+    sync.applyTask,
+  );
+export const useSubmitInput = () =>
+  useWrite(
+    ({ id, run, value }: WithId<{ run: string; value: string }>) => api.submitInput(id, run, value),
+    sync.applyTask,
+  );
 
 export const useCreateChat = () =>
   useWrite(api.createChat, (client, chat) => {
@@ -170,15 +184,17 @@ export function useRefreshList() {
 }
 
 export const useMarkets = () => useQuery({ queryKey: keys.markets, queryFn: api.listMarkets });
+export const useMarketSettings = () => useQuery({ queryKey: keys.marketSettings, queryFn: api.marketSettings });
+export const useChangeMarket = () => useWrite(api.changeMarket, (client) => sync.invalidate(client, keys.markets));
 export const useMarketCatalog = (id: string) =>
   useQuery({ queryKey: keys.catalog(id), queryFn: () => api.browseMarket(id), staleTime: 60_000 });
 export const useChangePlugin = () => usePluginWrite(api.changePlugin);
-export const useReloadPlugins = () => usePluginWrite<void>(api.reloadPlugins);
-function usePluginWrite<T>(mutationFn: (input: T) => Promise<Api.PluginInfo[]>) {
+export const useReloadPlugins = () => usePluginWrite<void>((_, language) => api.reloadPlugins(language));
+function usePluginWrite<T>(mutationFn: (input: T, language?: Api.Language) => Promise<Api.PluginInfo[]>) {
   const client = useQueryClient();
   const language = () => client.getQueryData(read.configQuery.queryKey)?.language;
   return useMutation({
-    mutationFn,
+    mutationFn: (input: T) => mutationFn(input, language()),
     onMutate: language,
     onSuccess(plugins, _, initial) {
       if (language() === initial) sync.replaceSnapshot(client, keys.pluginList(initial), plugins);

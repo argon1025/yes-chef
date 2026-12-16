@@ -58,7 +58,11 @@ const context: ValidateContext = {
       id: 'profile_bot_empty',
       plugin: 'telegram',
       type: 'bot',
-      missingSecrets: ['token'],
+      problem: {
+        code: 'PROFILE_SECRET_MISSING',
+        message: 'Missing required secrets.',
+        params: { name: 'QA', keys: ['token'] },
+      },
     },
   ],
   checkCron: (expression) =>
@@ -146,7 +150,7 @@ it.each(['', '  ', '\t\n'])(
     const result = validateWorkflow({ ...example(), name }, context);
     expect(result).toMatchObject({
       definition: null,
-      errors: [{ code: 'workflow-name-required' }],
+      errors: [{ code: 'workflow-name-required', path: ['name'] }],
     });
   },
 );
@@ -181,7 +185,8 @@ describe('validateWorkflow', () => {
       errors: [
         {
           path: ['version'],
-          code: 'shape',
+          code: 'field-const',
+          params: { field: 'version', value: '1' },
           message: 'version: Only 1 is allowed.',
         },
       ],
@@ -202,7 +207,9 @@ describe('validateWorkflow', () => {
     const result = validateWorkflow(input, context);
 
     expect(result.errors).toEqual([]);
-    expect(result.warnings).not.toEqual([]);
+    expect(result.warnings).toMatchObject([
+      { code: 'no-trigger', path: ['triggers'] },
+    ]);
     expect(result.definition).toBe(input);
   });
 });
@@ -270,7 +277,11 @@ describe('validates workflow: start node connection', () => {
     const { errors } = validateWorkflow({ ...example(), start: 'n9' }, context);
 
     expect(errors).toEqual([
-      { code: 'start-missing', message: expect.stringContaining('n9') },
+      {
+        code: 'start-missing',
+        path: ['start'],
+        message: expect.stringContaining('n9'),
+      },
     ]);
   });
 
@@ -283,6 +294,7 @@ describe('validates workflow: start node connection', () => {
     expect(errors).toEqual([
       {
         code: 'start-missing',
+        path: ['start'],
         message: 'Select a start node.',
       },
     ]);
@@ -307,11 +319,13 @@ describe('validates workflow: start node connection', () => {
     expect(errors).toEqual([
       {
         code: 'edge-unknown-node',
+        params: { edge: 'n4 → n9' },
         message: expect.stringContaining('n4 → n9'),
         node: 'n4',
       },
       {
         code: 'edge-unknown-node',
+        params: { edge: 'n8 → n1' },
         message: expect.stringContaining('n8 → n1'),
         node: 'n1',
       },
@@ -431,6 +445,7 @@ describe('validates workflow: start node connection', () => {
     expect(result.warnings).toEqual([
       {
         code: 'condition-branch-missing',
+        params: { branch: 'false' },
         message: expect.stringContaining('false'),
         node: 'n2',
       },
@@ -482,6 +497,7 @@ describe('validates workflow: reference', () => {
       {
         path: ['left'],
         code: 'ref-syntax',
+        params: { ref: 'n1.' },
         message: expect.stringContaining('n1.'),
         node: 'n2',
       },
@@ -514,18 +530,21 @@ describe('validates workflow: reference', () => {
       {
         path: ['inputs', 'text'],
         code: 'ref-syntax',
+        params: { ref: '리뷰.summary' },
         message: expect.stringContaining('리뷰.summary'),
         node: 'n4',
       },
       {
         path: ['inputs', 'title'],
         code: 'ref-syntax',
+        params: { ref: 'n 1' },
         message: expect.stringContaining('n 1'),
         node: 'n5',
       },
       {
         path: ['inputs', 'body'],
         code: 'ref-syntax',
+        params: { ref: '' },
         message: expect.any(String),
         node: 'n5',
       },
@@ -553,6 +572,7 @@ describe('validates workflow: reference', () => {
       {
         path: ['left'],
         code: 'ref-unknown-node',
+        params: { ref: 'n9.mine' },
         message: expect.stringContaining('n9.mine'),
         node: 'n2',
       },
@@ -569,6 +589,7 @@ describe('validates workflow: reference', () => {
       {
         path: ['left'],
         code: 'ref-never-before',
+        params: { ref: 'n3' },
         message: expect.stringContaining('n3'),
         node: 'n2',
       },
@@ -585,6 +606,7 @@ describe('validates workflow: reference', () => {
       {
         path: ['inputs', 'text'],
         code: 'ref-never-before',
+        params: { ref: 'n4' },
         message: expect.any(String),
         node: 'n4',
       },
@@ -613,6 +635,7 @@ describe('validates workflow: reference', () => {
       {
         path: ['inputs', 'text'],
         code: 'ref-maybe-missing',
+        params: { ref: 'n3' },
         message: expect.stringContaining('n3'),
         node: 'n4',
       },
@@ -672,6 +695,7 @@ describe('validates workflow: reference', () => {
       {
         path: ['left'],
         code: 'ref-unknown-property',
+        params: { ref: 'n1.author' },
         message: expect.stringContaining('n1.author'),
         node: 'n2',
       },
@@ -689,6 +713,7 @@ describe('validates workflow: reference', () => {
       expect(warning).toEqual({
         path: warning.node === 'n2' ? ['left'] : ['inputs', 'text'],
         code: 'ref-unknown-property',
+        params: { ref: warning.node === 'n2' ? 'n1.mine' : 'n1.summary' },
         message: expect.stringMatching(
           /text, which has no properties: n1\.\w+$/,
         ),
@@ -717,6 +742,7 @@ describe('validates workflow: reference', () => {
       {
         path: ['inputs', 'text'],
         code: 'ref-unknown-property',
+        params: { ref: 'input.issue' },
         message: expect.stringContaining('input.issue'),
         node: 'n4',
       },
@@ -750,6 +776,7 @@ describe('returns no result for validateWorkflow: node that produces no result',
       {
         path: ['inputs', 'text'],
         code: 'ref-no-result',
+        params: { ref: 'n2' },
         message: 'inputs.text — The referenced node produces no result: n2',
         node: 'n4',
       },
@@ -770,6 +797,7 @@ describe('returns no result for validateWorkflow: node that produces no result',
       {
         path: ['left'],
         code: 'ref-no-result',
+        params: { ref: 'm1' },
         message: expect.stringMatching(/^left — .*: m1$/),
         node: 'c1',
       },
@@ -823,12 +851,14 @@ describe('runs validateWorkflow: string template', () => {
       {
         path: ['inputs', 'body'],
         code: 'ref-unknown-node',
+        params: { ref: 'n9.x' },
         message: 'inputs.body — The referenced node does not exist: n9.x',
         node: 'm1',
       },
       {
         path: ['inputs', 'body'],
         code: 'ref-syntax',
+        params: { ref: '{{ n 1 }}' },
         message: expect.stringMatching(
           /^Invalid reference "\{\{ n 1 \}\}" in inputs\.body\./,
         ),
@@ -837,6 +867,7 @@ describe('runs validateWorkflow: string template', () => {
       {
         path: ['inputs', 'body'],
         code: 'ref-syntax',
+        params: { ref: '{{}}' },
         message: expect.stringMatching(
           /^Invalid reference "\{\{\}\}" in inputs\.body\./,
         ),
@@ -845,12 +876,14 @@ describe('runs validateWorkflow: string template', () => {
       {
         path: ['inputs', 'body'],
         code: 'ref-no-result',
+        params: { ref: 'n2' },
         message: expect.stringMatching(/^inputs\.body — .*: n2$/),
         node: 'm1',
       },
       {
         path: ['inputs', 'body'],
         code: 'ref-no-result',
+        params: { ref: 'm1' },
         message: expect.stringMatching(/^inputs\.body — .*: m1$/),
         node: 'm1',
       },
@@ -859,12 +892,14 @@ describe('runs validateWorkflow: string template', () => {
       {
         path: ['inputs', 'body'],
         code: 'ref-maybe-missing',
+        params: { ref: 'n3' },
         message: expect.stringMatching(/^inputs\.body — .*: n3$/),
         node: 'm1',
       },
       {
         path: ['inputs', 'body'],
         code: 'ref-unknown-property',
+        params: { ref: 'n1.author' },
         message: expect.stringMatching(/^inputs\.body — .*: n1\.author$/),
         node: 'm1',
       },
@@ -889,12 +924,14 @@ describe('runs validateWorkflow: string template', () => {
       {
         path: ['inputs', 'count'],
         code: 'template-not-text',
+        params: { field: 'count', expected: 'number' },
         message: expect.stringMatching(/^Input count of /),
         node: 'n4',
       },
       {
         path: ['inputs', 'labels'],
         code: 'template-not-text',
+        params: { field: 'labels', expected: 'array' },
         message: expect.stringMatching(/^Input labels of /),
         node: 'n4',
       },
@@ -947,12 +984,14 @@ describe('validates workflow: agent node prompt', () => {
       {
         path: ['prompt'],
         code: 'ref-unknown-node',
+        params: { ref: 'n9.x' },
         message: 'prompt — The referenced node does not exist: n9.x',
         node: 'a1',
       },
       {
         path: ['prompt'],
         code: 'ref-syntax',
+        params: { ref: '{{ n 1 }}' },
         message: expect.stringMatching(
           /^Invalid reference "\{\{ n 1 \}\}" in prompt\./,
         ),
@@ -961,12 +1000,14 @@ describe('validates workflow: agent node prompt', () => {
       {
         path: ['prompt'],
         code: 'ref-no-result',
+        params: { ref: 'n2' },
         message: expect.stringMatching(/^prompt — .*: n2$/),
         node: 'a1',
       },
       {
         path: ['prompt'],
         code: 'ref-never-before',
+        params: { ref: 'a1' },
         message: expect.stringMatching(/^prompt — .*: a1$/),
         node: 'a1',
       },
@@ -975,12 +1016,14 @@ describe('validates workflow: agent node prompt', () => {
       {
         path: ['prompt'],
         code: 'ref-maybe-missing',
+        params: { ref: 'n3' },
         message: expect.stringMatching(/^prompt — .*: n3$/),
         node: 'a1',
       },
       {
         path: ['prompt'],
         code: 'ref-unknown-property',
+        params: { ref: 'n1.author' },
         message: expect.stringMatching(
           /^prompt — .*output schema.*: n1\.author$/,
         ),
@@ -989,6 +1032,7 @@ describe('validates workflow: agent node prompt', () => {
       {
         path: ['prompt'],
         code: 'ref-unknown-property',
+        params: { ref: 'input.repo' },
         message: expect.stringMatching(
           /^prompt — .*input schema.*: input\.repo$/,
         ),
@@ -1016,6 +1060,7 @@ describe('validates workflow: agent node prompt', () => {
       {
         path: ['prompt'],
         code: 'ref-maybe-missing',
+        params: { ref: 'Fix' },
         message: expect.stringMatching(/^prompt — .*: Fix$/),
         node: 'a1',
       },
@@ -1043,6 +1088,7 @@ describe('validates workflow: message node name', () => {
       {
         path: ['left'],
         code: 'ref-unknown-property',
+        params: { ref: 'Code review.author' },
         message:
           'left — The referenced property is missing from the output schema: Code review.author',
         node: 'n2',
@@ -1060,6 +1106,7 @@ describe('validates workflow: message node name', () => {
       {
         path: ['inputs', 'text'],
         code: 'ref-no-result',
+        params: { ref: 'Is this my PR?' },
         message:
           'inputs.text — The referenced node produces no result: Is this my PR?',
         node: 'n4',
@@ -1069,6 +1116,7 @@ describe('validates workflow: message node name', () => {
       {
         path: ['inputs', 'text'],
         code: 'ref-maybe-missing',
+        params: { ref: 'Fix' },
         message: expect.stringMatching(/: Fix$/),
         node: 'n4',
       },
@@ -1111,6 +1159,8 @@ describe('validateWorkflow: agent', () => {
     expect(warnings).toEqual([
       {
         code: 'unknown-agent',
+        path: ['agent'],
+        params: { agent: 'gemini' },
         message: expect.stringContaining('gemini'),
         node: 'n3',
       },
@@ -1126,8 +1176,8 @@ describe('validateWorkflow: agent', () => {
       errors: [
         {
           path: ['agent'],
-          code: 'shape',
-          message: 'nodes[2].agent: This field is required.',
+          code: 'select-agent',
+          message: 'nodes[2].agent: Select an agent.',
           node: 'n3',
         },
       ],
@@ -1146,8 +1196,8 @@ describe('validateWorkflow: agent', () => {
     expect(validateWorkflow(input, context).errors).toEqual([
       {
         path: ['from', 'agent', 'agent'],
-        code: 'shape',
-        message: 'triggers[0].from.agent.agent: This field is required.',
+        code: 'select-agent',
+        message: 'triggers[0].from.agent.agent: Select an agent.',
         trigger: 't1',
       },
     ]);
@@ -1164,6 +1214,7 @@ describe('validateWorkflow: session reuse', () => {
     expect(errors).toEqual([
       {
         code: 'session-from',
+        path: ['session', 'from'],
         message: expect.stringContaining('n9'),
         node: 'n3',
       },
@@ -1176,6 +1227,7 @@ describe('validateWorkflow: session reuse', () => {
     expect(errors).toEqual([
       {
         code: 'session-from',
+        path: ['session', 'from'],
         message: expect.stringContaining('n2'),
         node: 'n3',
       },
@@ -1186,7 +1238,12 @@ describe('validateWorkflow: session reuse', () => {
     const { errors } = validateWorkflow(continueFrom('n3'), context);
 
     expect(errors).toEqual([
-      { code: 'session-from', message: expect.any(String), node: 'n3' },
+      {
+        code: 'session-from',
+        path: ['session', 'from'],
+        message: expect.any(String),
+        node: 'n3',
+      },
     ]);
   });
 
@@ -1200,6 +1257,7 @@ describe('validateWorkflow: session reuse', () => {
     expect(errors).toEqual([
       {
         code: 'session-from',
+        path: ['session', 'from'],
         message: expect.stringContaining('n5'),
         node: 'n3',
       },
@@ -1215,6 +1273,7 @@ describe('validateWorkflow: session reuse', () => {
     expect(errors).toEqual([
       {
         code: 'session-from',
+        path: ['session', 'from'],
         message: expect.stringContaining('same agent'),
         node: 'n3',
       },
@@ -1231,14 +1290,18 @@ describe('validateWorkflow: session reuse', () => {
     expect(
       validateWorkflow(continueFrom('n1', { model: 'opus' }), context).errors,
     ).toMatchObject([
-      { code: 'session-from', message: expect.stringContaining('same model') },
+      {
+        code: 'session-from',
+        path: ['session', 'from'],
+        message: expect.stringContaining('same model'),
+      },
     ]);
   });
   it('keeps session for nodes in some paths cannot be specified', () => {
     const input = example();
     input.nodes[3] = agent('n4', { session: { mode: 'continue', from: 'n3' } });
     expect(validateWorkflow(input, context).errors).toMatchObject([
-      { code: 'session-from', node: 'n4' },
+      { code: 'session-from', path: ['session', 'from'], node: 'n4' },
     ]);
   });
 });
@@ -1267,16 +1330,40 @@ describe('validates workflow: trigger', () => {
       checkTrigger: (trigger) =>
         trigger.on === 'cron'
           ? [
-              { level: 'error', code: 'cron', message: 'expression error' },
-              { level: 'warning', code: 'unknown-plugin', message: 'Warning' },
+              {
+                level: 'error',
+                code: 'cron',
+                path: ['cron'],
+                message: 'expression error',
+              },
+              {
+                level: 'warning',
+                code: 'unknown-plugin',
+                path: ['use'],
+                message: 'Warning',
+              },
             ]
           : [],
     });
 
     expect(result).toEqual({
       definition: null,
-      errors: [{ code: 'cron', message: 'expression error', trigger: 't2' }],
-      warnings: [{ code: 'unknown-plugin', message: 'Warning', trigger: 't2' }],
+      errors: [
+        {
+          code: 'cron',
+          path: ['cron'],
+          message: 'expression error',
+          trigger: 't2',
+        },
+      ],
+      warnings: [
+        {
+          code: 'unknown-plugin',
+          path: ['use'],
+          message: 'Warning',
+          trigger: 't2',
+        },
+      ],
     });
   });
 });
@@ -1299,6 +1386,8 @@ describe('validates workflow: plugin node', () => {
     expect(result.warnings).toEqual([
       {
         code: 'unknown-plugin',
+        path: ['use'],
+        params: { use: 'slack/post' },
         message: expect.stringContaining('slack/post'),
         node: 'n4',
       },
@@ -1315,6 +1404,7 @@ describe('validates workflow: plugin node', () => {
       {
         path: ['inputs', 'channel'],
         code: 'plugin-input-unknown',
+        params: { field: 'channel' },
         message: expect.stringMatching(/: channel$/),
         node: 'n4',
       },
@@ -1348,6 +1438,7 @@ describe('validates workflow: plugin node', () => {
       {
         path: ['inputs', 'sound'],
         code: 'plugin-input-unknown',
+        params: { field: 'sound' },
         message: expect.stringMatching(/: sound$/),
         node: 'n4',
       },
@@ -1365,6 +1456,7 @@ describe('validates workflow: plugin node', () => {
       {
         path: ['inputs', 'text'],
         code: 'plugin-input-missing',
+        params: { field: 'text' },
         message: expect.stringMatching(/: text$/),
         node: 'n4',
       },
@@ -1401,6 +1493,7 @@ describe('validates workflow: plugin profile', () => {
     expect(result.warnings).toEqual([
       {
         code: 'profile-missing',
+        path: ['profile'],
         message: expect.stringContaining('telegram/send-message'),
         node: 'n4',
       },
@@ -1414,6 +1507,7 @@ describe('validates workflow: plugin profile', () => {
     expect(result.warnings).toEqual([
       {
         code: 'profile-missing',
+        path: ['profile'],
         message: expect.stringMatching(/: profile_gone$/),
         node: 'n4',
       },
@@ -1426,10 +1520,10 @@ describe('validates workflow: plugin profile', () => {
     expect(result.errors).toEqual([]);
     expect(result.warnings).toEqual([
       {
-        code: 'profile-secret-missing',
-        message: expect.stringMatching(
-          /token.*in profile profile_bot_empty before running/,
-        ),
+        code: 'PROFILE_SECRET_MISSING',
+        path: ['profile'],
+        params: { name: 'QA', keys: ['token'] },
+        message: 'Missing required secrets.',
         node: 'n4',
       },
     ]);
@@ -1441,6 +1535,7 @@ describe('validates workflow: plugin profile', () => {
     expect(errors).toEqual([
       {
         code: 'profile-mismatch',
+        path: ['profile'],
         message: expect.stringMatching(
           /Profile profile_user has type user for telegram/,
         ),
@@ -1455,6 +1550,7 @@ describe('validates workflow: plugin profile', () => {
     expect(errors).toEqual([
       {
         code: 'profile-mismatch',
+        path: ['profile'],
         message: expect.stringMatching(
           /Profile profile_jira has type bot for jira/,
         ),
@@ -1478,9 +1574,100 @@ describe('validates workflow: plugin profile', () => {
     expect(errors).toEqual([
       {
         code: 'profile-unused',
+        path: ['profile'],
         message: expect.stringMatching(/: profile_bot$/),
         node: 'n5',
       },
     ]);
+  });
+});
+
+describe('sequential input, switch and end nodes', () => {
+  const definition = () => ({
+    version: 1,
+    name: 'Review',
+    start: 'answer',
+    triggers: [{ id: 'manual', on: 'manual' }],
+    nodes: [
+      {
+        id: 'answer',
+        type: 'user-input',
+        name: 'Answer',
+        question: 'Proceed?',
+        options: ['yes', 'no'],
+      },
+      {
+        id: 'route',
+        type: 'switch',
+        name: 'Route',
+        left: 'answer',
+        cases: [
+          { id: 'a', value: 1 },
+          { id: 'b', value: '1' },
+        ],
+      },
+      {
+        id: 'finish',
+        type: 'end',
+        name: 'Finish',
+        outcome: 'done',
+        memo: { template: 'Answer {{answer}}' },
+      },
+    ],
+    edges: [
+      { from: 'answer', to: 'route' },
+      ...['a', 'b', 'default'].map((when) => ({
+        from: 'route',
+        to: 'finish',
+        when,
+      })),
+    ],
+  });
+  const errors = (input: unknown) =>
+    codes(validateWorkflow(input, context).errors);
+
+  it('allows distinct string and number cases to share an end node', () => {
+    expect(errors(definition())).toEqual([]);
+  });
+
+  it('requires exactly one outgoing edge for each case and the default', () => {
+    const def = definition();
+    const fallback = def.edges.pop()!;
+    expect(errors(def)).toContain('switch-connections');
+    def.edges.push(fallback, fallback);
+    expect(errors(def)).toContain('switch-connections');
+    def.edges.pop();
+    def.edges.push({ from: 'route', to: 'finish', when: 'missing' });
+    expect(errors(def)).toContain('switch-edge');
+  });
+
+  it('rejects duplicate or reserved case IDs and repeated values', () => {
+    for (const entry of [
+      { id: 'a', value: 2 },
+      { id: 'default', value: 2 },
+      { id: 'b', value: 1 },
+    ]) {
+      const def = definition();
+      def.nodes[1]!.cases![1] = entry;
+      expect(errors(def)).toContain('switch-cases');
+    }
+  });
+
+  it('rejects empty questions, invalid choices, missing references and edges leaving an end', () => {
+    const def = definition();
+    Object.assign(def.nodes[0]!, { question: ' ', options: ['a', 'a'] });
+    Object.assign(def.nodes[2]!, {
+      memo: { template: '{{route}} {{missing}}' },
+    });
+    def.edges.push({ from: 'finish', to: 'answer' });
+    expect(errors(def)).toEqual(
+      expect.arrayContaining([
+        'input-question',
+        'input-options',
+        'ref-no-result',
+        'ref-unknown-node',
+        'end-edge',
+      ]),
+    );
   });
 });

@@ -62,10 +62,18 @@ describe('validates value with password format', () => {
 
   it('keeps external rules unchanged', () => {
     expect(validateValue(schema, { token: 1 })).toEqual([
-      '/token must be string',
+      {
+        code: 'value-type',
+        message: '/token must be string',
+        params: { path: ['token'], types: ['string'] },
+      },
     ]);
     expect(validateValue(schema, {})).toEqual([
-      "(root) must have required property 'token'",
+      {
+        code: 'value-required',
+        message: "(root) must have required property 'token'",
+        params: { path: ['token'] },
+      },
     ]);
   });
 });
@@ -89,18 +97,18 @@ describe('maskSecretProblems', () => {
     expect(problems.length).toBeGreaterThan(0);
     const masked = maskSecretProblems(problems, ['token']);
     for (const problem of masked) {
-      expect(problem).not.toContain(token);
-      expect(problem.startsWith('/token ')).toBe(true);
+      expect(JSON.stringify(problem)).not.toContain(token);
+      expect(problem.message.startsWith('/token ')).toBe(true);
     }
   });
 
   it('keeps the property name and reason unchanged for secret field issues', () => {
-    expect(
-      maskSecretProblems(
-        ['/token must be string', '/port must be integer'],
-        ['token'],
-      ),
-    ).toEqual(['/token must be string', '/port must be integer']);
+    const problems = validateValue(
+      { properties: { token: { type: 'string' }, port: { type: 'integer' } } },
+      { token: 2, port: 'x' },
+    );
+    expect(problems).toHaveLength(2);
+    expect(maskSecretProblems(problems, ['token'])).toEqual(problems);
   });
 
   it('removes internal location and keeps only the property name', () => {
@@ -117,25 +125,27 @@ describe('maskSecretProblems', () => {
       },
       { token: { [token]: 1 } },
     );
-    expect(problems).toEqual([`/token/${token} must be string`]);
+    expect(problems[0]?.params?.path).toEqual(['token', token]);
     const masked = maskSecretProblems(problems, ['token']);
     expect(masked).toHaveLength(1);
-    expect(masked[0]).not.toContain(token);
-    expect(masked[0]?.startsWith('/token ')).toBe(true);
+    expect(JSON.stringify(masked)).not.toContain(token);
+    expect(masked[0]).toMatchObject({
+      code: 'profile-secret-invalid',
+      params: { path: ['token'] },
+    });
   });
 
-  it('keeps only one issue for multiple same problems in secret field', () => {
-    const masked = maskSecretProblems(
-      ['/token/a must be string', '/token/b must be string'],
-      ['token'],
+  it('masks nested issues once per secret without affecting similarly named fields', () => {
+    const nested = { type: 'object', additionalProperties: { type: 'string' } };
+    const problems = validateValue(
+      { properties: { token: nested, tokenizer: nested } },
+      { token: { a: 1, b: 1 }, tokenizer: { x: 1 } },
     );
-    expect(masked).toHaveLength(1);
-  });
-
-  it('leaves other similar properties untouched', () => {
-    expect(
-      maskSecretProblems(['/tokenizer/x must be string'], ['token']),
-    ).toEqual(['/tokenizer/x must be string']);
+    expect(problems).toHaveLength(3);
+    const masked = maskSecretProblems(problems, ['token']);
+    expect(masked).toHaveLength(2);
+    expect(masked[0]?.params).toEqual({ path: ['token'] });
+    expect(masked[1]).toEqual(problems[2]);
   });
 
   it('recognizes property names changed via JSON pointer (~, /)', () => {
@@ -154,17 +164,17 @@ describe('maskSecretProblems', () => {
       { 'a/b~c': {}, 'a/b~c-2': { [token]: 1 } },
     );
     const masked = maskSecretProblems(problems, ['a/b~c', 'a/b~c-2']);
-    expect(masked).toContain("/a~1b~0c must have required property 'x'");
-    expect(masked.join('\n')).not.toContain(token);
+    expect(masked[0]).toMatchObject({
+      code: 'profile-secret-invalid',
+      message: '/a~1b~0c Invalid secret payload',
+      params: { path: ['a/b~c'] },
+    });
+    expect(JSON.stringify(masked)).not.toContain(token);
   });
 
   it('keeps top-level issues unchanged', () => {
-    expect(
-      maskSecretProblems(
-        ["(root) must have required property 'token'"],
-        ['token'],
-      ),
-    ).toEqual(["(root) must have required property 'token'"]);
+    const problems = validateValue({ type: 'object', required: ['token'] }, {});
+    expect(maskSecretProblems(problems, ['token'])).toEqual(problems);
   });
 });
 

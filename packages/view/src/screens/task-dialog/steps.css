@@ -91,20 +91,27 @@
   @apply relative rounded-w-md border border-w-line;
   background: --alpha(var(--color-w-sunken) / 55%);
 }
-.td-io[data-kind='output'] {
+.td-io[data-kind='failed'] {
+  --td-result: var(--color-w-red);
+}
+.td-io:not([data-kind='input']) {
   border-color: color-mix(
     in srgb,
-    var(--color-w-green) 24%,
+    var(--td-result, var(--color-w-green)) 24%,
     var(--color-w-line)
   );
-  background: --alpha(var(--color-w-green) / 3.5%);
+  background: color-mix(
+    in srgb,
+    var(--td-result, var(--color-w-green)) 3.5%,
+    transparent
+  );
 }
 .td-io summary {
   @apply min-h-[39px] py-2 pl-3 text-w-fg-2;
   transition: background var(--w-motion);
 }
-.td-io[data-kind='output'] summary :is(svg:first-child, strong) {
-  color: var(--color-w-green);
+.td-io:not([data-kind='input']) summary :is(svg:first-child, strong) {
+  color: var(--td-result, var(--color-w-green));
 }
 .td-input-preview::before {
   content: '· ';

@@ -358,3 +358,37 @@ describe('omitUndefined', () => {
     expect('b' in omitUndefined({ a: 1, b: undefined })).toBe(false);
   });
 });
+
+it('keeps switch connections on value changes and removes only the deleted case connection', () => {
+  const route = {
+    id: 'route',
+    name: 'Review',
+    type: 'switch' as const,
+    left: 'input',
+    cases: [
+      { id: 'one', value: 'yes' },
+      { id: 'two', value: 'no' },
+    ],
+  };
+  const definition = definitionOf({
+    nodes: [route, agent('target')],
+    edges: ['one', 'two', 'default'].map((when) => ({
+      from: 'route',
+      to: 'target',
+      when,
+    })),
+  });
+  const renamed = replaceNode(definition, {
+    ...route,
+    cases: [
+      { id: 'one', value: 'maybe' },
+      { id: 'two', value: 'no' },
+    ],
+  });
+  expect(renamed.edges).toEqual(definition.edges);
+  const removed = replaceNode(renamed, {
+    ...route,
+    cases: route.cases.slice(1),
+  });
+  expect(removed.edges.map((edge) => edge.when)).toEqual(['two', 'default']);
+});

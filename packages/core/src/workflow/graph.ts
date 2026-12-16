@@ -28,11 +28,11 @@ export class WorkflowGraph {
     return this.forward.get(id) ?? [];
   }
 
-  next(id: string, when?: boolean) {
+  next(id: string, when?: EdgeDefinition['when']) {
     const node = this.nodes.get(id);
     if (!node) return null;
     const edges = this.outgoing(id);
-    const edge = node.type === 'condition' ? edges.find((e) => e.when === when) : edges[0];
+    const edge = node.type === 'condition' || node.type === 'switch' ? edges.find((e) => e.when === when) : edges[0];
     return edge?.to ?? null;
   }
 
@@ -83,8 +83,12 @@ export class WorkflowGraph {
     const lengths = new Map<string, number>();
     const longest = (ids: string[]) => Math.max(0, ...ids.map((key) => lengths.get(key) ?? 0));
     const after = (key: string) => {
-      const next =
-        this.nodes.get(key)?.type === 'condition' ? [this.next(key, true), this.next(key, false)] : [this.next(key)];
+      const node = this.nodes.get(key);
+      if (node?.type === 'switch')
+        return this.outgoing(key)
+          .map(({ to }) => to)
+          .filter((child) => this.nodes.has(child));
+      const next = node?.type === 'condition' ? [this.next(key, true), this.next(key, false)] : [this.next(key)];
       return next.filter((child): child is string => child !== null && this.nodes.has(child));
     };
     const roots = ended ? after(id) : [id];

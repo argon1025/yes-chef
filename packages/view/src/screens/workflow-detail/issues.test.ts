@@ -25,8 +25,8 @@ const issue = (
     trigger?: string;
   } = {},
 ) => ({
-  code: 'unknown-agent',
-  message: 'Agent not found',
+  code: 'diagnostic',
+  message: 'Reported issue.',
   ...patch,
 });
 
@@ -44,17 +44,33 @@ describe('issueMarks', () => {
     expect(
       issueMarks({
         errors: [],
-        warnings: [issue({ code: 'no-trigger', message: '트리거가 없습니다' })],
+        warnings: [
+          issue({
+            code: 'no-trigger',
+            path: ['triggers'],
+            message: 'Add a trigger before creating tasks.',
+          }),
+        ],
       }),
     ).toEqual({ [START_BLOCK_ID]: 'warning' });
     expect(
       issueMarks({
         errors: [issue({ trigger: 't1' })],
-        warnings: [issue({ code: 'no-trigger', message: '트리거가 없습니다' })],
+        warnings: [
+          issue({
+            code: 'no-trigger',
+            path: ['triggers'],
+            message: 'Add a trigger before creating tasks.',
+          }),
+        ],
       }),
     ).toEqual({ [START_BLOCK_ID]: 'warning', '@trigger:t1': 'error' });
     for (const item of [
-      issue({ code: 'start-missing', message: 'Missing start node' }),
+      issue({
+        code: 'start-missing',
+        path: ['start'],
+        message: 'Missing start node',
+      }),
       issue({
         code: 'shape',
         path: ['input'],

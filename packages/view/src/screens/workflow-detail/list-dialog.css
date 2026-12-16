@@ -1,0 +1,33 @@
+@reference '../../index.css';
+
+.wd-list-table th {
+  @apply border-b border-w-line px-3 py-2 font-medium whitespace-nowrap;
+}
+
+.wd-list-table td {
+  @apply px-3 py-2.5;
+}
+
+.wd-list-table tbody tr {
+  transition: background var(--w-motion);
+}
+
+.wd-list-table tbody tr + tr td {
+  @apply border-t border-w-line;
+}
+
+/* Stack the title below the key and badges when there is too little room for columns. */
+@media (width < 40rem) {
+  .wd-list-table :is(thead, tbody) {
+    @apply block;
+  }
+  .wd-list-table tr {
+    @apply flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2;
+  }
+  .wd-list-table tr + tr {
+    @apply border-t border-w-line;
+  }
+  .wd-list-table tr :is(th, td) {
+    @apply w-auto min-w-0 border-0 p-0;
+  }
+}

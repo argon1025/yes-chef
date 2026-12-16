@@ -112,7 +112,7 @@ Tasks that need your attention appear first. Filter by workflow or search for a 
 
 ### Workflow editor
 
-Connect agent, condition, and plugin nodes to define the execution order. Type `@` in a prompt to insert the output of an earlier step.
+Connect agents, plugins, user inputs, conditions, switches, and end nodes in execution order. Type `@` in a prompt to insert the output of an earlier step.
 
 </td>
 <td width="50%" valign="top">
@@ -141,6 +141,8 @@ Start a code review in a fresh session, then apply the feedback in the original 
 ### Triggers
 
 Enter a task, pick an item from a list, run on a schedule, or call the CLI. The start block creates one task per item or groups the items from a single trigger into one task.
+
+Search the list by title, issue key, or status. **Select all results** applies to matching items and keeps earlier selections outside the search results.
 
 </td>
 <td width="50%" valign="top">
@@ -184,7 +186,11 @@ Answer questions with buttons and forms, or step through a diagram that explains
 
 The app ships with `chef-core`. Open **Plugins** to install [Telegram](https://github.com/argon1025/yes-chef-plugins/blob/main/plugins/telegram/README.md) from the [official marketplace](https://github.com/argon1025/yes-chef-plugins). The demo shows the earlier built-in version. Installing from the marketplace preserves your profiles and node names.
 
-The marketplace requires Git. Plugins run with your user permissions. Check the source and version before installing.
+Open **Settings → Plugin stores → Add store** and enter a name and an HTTPS Git URL. The default branch must contain a [store index.json](https://github.com/argon1025/yes-chef-plugins/blob/main/index.json) at the root. Private repositories use local Git credentials.
+
+You can rename a store you added. Removing it keeps installed plugins and their settings. Add the same repository again to resume updates.
+
+Stores require Git. Plugins run with your user permissions. Check the source and version before installing.
 
 </td>
 <td width="50%" valign="top">
@@ -212,7 +218,7 @@ yes-chef supports **Claude** and **Codex**. Install only the CLI you plan to use
 
 ## Quick Start
 
-yes-chef 0.0.1 is a beta release. Download the macOS installer from [Releases](https://github.com/argon1025/yes-chef/releases/latest). If you prefer not to use the installer, build and run yes-chef from source as shown below.
+yes-chef 0.0.2 is a beta release. Download the macOS installer from [Releases](https://github.com/argon1025/yes-chef/releases/latest). If you prefer not to use the installer, build and run yes-chef from source as shown below.
 
 The app is not signed with an Apple developer certificate or notarized, so macOS blocks the first launch and says Apple could not verify that it is free of malware. To open it:
 
@@ -234,7 +240,7 @@ pnpm install --frozen-lockfile
 pnpm dev  # Builds the CLI and starts the engine and the web UI
 ```
 
-Open [http://127.0.0.1:5173](http://127.0.0.1:5173). On first launch, select **설정 → 언어 → English** to switch the interface and agent instructions to English. The demos above use Korean. See [local development](AGENT.md#local-development) to change ports or the release repository.
+Open [http://127.0.0.1:5173](http://127.0.0.1:5173). On first launch, select **설정 → 언어 → English** to switch the interface and notifications to English. The CLI and built-in agent instructions always use English. The demos above use Korean. See [local development](AGENT.md#local-development) to change ports or the release repository.
 
 1. On the dashboard, select **Create with assistant** or **Add workflow**. Include a direct trigger for this example.
    - Try “Create a workflow that reviews a PR and applies the feedback if I’m the author.”
@@ -257,9 +263,24 @@ Open a task to see its current step, inputs, conversation, and output. Select a 
 
 - **Proceed** advances a reviewed step or completes the task after the last step.
 - **Restarting the app** restores task state. You decide when to resume polling or start the next step.
-- **Resume** uses the saved session or polling state. If neither is available, the app asks before restarting the node.
+- **Pause task** lets you enter an optional note before confirming. The saved note is read-only and stays in the run history after you resume.
+- **Resume task** uses the saved session or polling state. If neither is available, the app asks before restarting the node.
 - **Rerun node** starts the node again with its current settings. It may repeat external requests.
-- **Close task** keeps the history and ends the task permanently.
+- **Close task** permanently ends the task with an optional note. Task history shows the outcome and note.
+
+### Input, branching, and completion
+
+- **User input** waits for free text or one choice. Use variables in the question and initial text. The answer is a string that later nodes can use.
+- **Switch** follows one path. It matches strings and numbers exactly and uses the required default path when no value matches. You can generate cases from choices or enum values.
+- **End** records success or failure with an optional note that can include variables. A path without an explicit end still completes successfully.
+
+### Chef's Tools
+
+- **Wait** (`chef-core/wait`) keeps the task running for a duration or until a specific time. Enter a positive whole number of seconds (default), minutes, hours, or days. For a specific time, use local time (`2027-01-25T18:00`) or include an offset (`2027-01-25T18:00+09:00`). After restarting the app, select **Resume task** to continue using the original deadline.
+- **List files in a folder** (`chef-core/files`) is a data source for manual and Cron triggers. Choose a folder, optional extensions, and whether to include subfolders. It skips names starting with a dot and symbolic links. It returns `item.path`, `item.relativePath`, `item.name`, `item.size` (bytes), and `item.modifiedAt` without reading file contents.
+- **Save file** (`chef-core/write-file`) writes multiline UTF-8 text to the task workspace. Use `@` to insert variables into the content. Enter a file name without a directory. Saving to the workflow shared folder and overwriting existing files are separate options. An existing file causes an error by default. Later nodes can reference `path`, `name`, and `size`.
+
+For new items only, Cron saves a baseline on the first successful check. Later checks start tasks for new paths. Enable **Treat modified files as new** to include modification time and size in the comparison.
 
 ### Built-in variables
 
@@ -297,7 +318,10 @@ yes-chef workflows
 yes-chef tasks --status action-required
 ```
 
-Keep the app running to list or start tasks. `yes-chef trigger` requires a CLI trigger on the workflow. Run `yes-chef --help` for command options.
+Run `yes-chef help` for the commands available in your session. Help works offline. Keep the app running to query data or start tasks. `yes-chef trigger` starts a real task and requires a CLI trigger on the workflow.
+
+- **Active workflow nodes** can use `yes-chef context` for position, progress and folders, `context --map` for the graph and completed path, and `context --output` for the output schema and references. `yes-chef task --result <node>` reads one result from the current task.
+- **The workflow assistant** can check models and permissions with `yes-chef agents`. Run `yes-chef help workflow validate` to see how to check a definition without saving or running it.
 
 ---
 

@@ -1,3 +1,5 @@
+import type { Diagnostic } from '../errors.js';
+
 /**
  * Agent adapter contract. The engine owns workflows, declarations, logs, and notifications. Adapters run agent
  * processes and translate their events.
@@ -39,7 +41,7 @@ export interface AgentInfo extends Pick<AgentAdapter, 'id' | 'name' | 'supports'
   status: 'available' | 'not-installed' | 'login-required' | 'no-models' | 'error';
   models: Option[];
   permissionModes: Option[];
-  error?: string;
+  error?: Diagnostic;
 }
 
 export interface StartOptions {

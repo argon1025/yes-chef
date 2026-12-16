@@ -5,7 +5,7 @@ import type { PluginInfo } from '@yes-chef/core/api';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createQueryClient } from '../api';
 import { queryKeys } from '../api/keys';
-import { apiError, stubFetch, type FakeRequest } from '../test/fetch';
+import { apiError, json, stubFetch, type FakeRequest } from '../test/fetch';
 import { renderWithClient } from '../test/query';
 import {
   brokenPlugin,
@@ -96,7 +96,45 @@ describe('ProfileDialog: sets new plugin profile', () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
-  it('displays reason when workflow engine rejects value and closes the dialog', async () => {
+  it('marks the empty field by its localized title, focuses it and clears its error on edit', async () => {
+    const { dialog, save, field, onClose } = setup(
+      {},
+      {
+        'POST /api/profiles': json(
+          {
+            error: {
+              code: 'INVALID',
+              reason: 'PROFILE_INVALID',
+              message: 'Invalid profile.',
+              issues: [
+                {
+                  code: 'value-required',
+                  message: "(root) must have required property 'botToken'",
+                  params: { path: ['botToken'] },
+                },
+              ],
+            },
+          },
+          422,
+        ),
+      },
+    );
+    await userEvent.type(field('이름 (필수)'), 'New bot');
+    await userEvent.click(save);
+    const token = field('봇 토큰 (필수)');
+    await waitFor(() => expect(token).toHaveFocus());
+    expect(token).toBeInvalid();
+    expect(token).toHaveAccessibleDescription(
+      expect.stringContaining('봇 토큰 항목은 필수입니다.'),
+    );
+    expect(dialog).not.toHaveTextContent('botToken');
+    expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument();
+    await userEvent.type(token, 'x');
+    expect(token).not.toBeInvalid();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('keeps a form-level error visible if the workflow engine cannot map it to a field', async () => {
     const { dialog, save, field, onClose } = setup(
       {},
       {

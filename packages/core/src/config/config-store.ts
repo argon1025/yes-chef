@@ -4,7 +4,10 @@ import { jsonFile, writeFileAtomic } from '../files.js';
 import { readFile } from 'node:fs/promises';
 import { isObject } from '../json.js';
 import { SerialQueue } from '../serial.js';
-import { ConfigError, type AppConfig, type ConfigStore } from './types.js';
+import { customMarkets } from '../plugins/market-config.js';
+import type { MarketStore, MarketSource } from '../plugins/types.js';
+import { CoreError, diagnostic, type Diagnostic } from '../errors.js';
+import type { AppConfig, ConfigStore } from './types.js';
 
 export const DEFAULT_CONFIG: AppConfig = {
   port: buildConfig.apiPort,
@@ -35,17 +38,38 @@ function validGroups(groups: unknown) {
   return true;
 }
 
-type Rule = [validate: (value: unknown) => boolean, message: string];
+type Rule = [validate: (value: unknown) => boolean, error: Diagnostic];
 const rules: Record<keyof AppConfig, Rule> = {
-  port: [(v) => integer(v) && v >= 1024 && v <= 65535, 'The port must be an integer between 1024 and 65535.'],
-  language: [(v) => LANGUAGES.some((code) => code === v), `Choose a supported language (${LANGUAGES.join(', ')}).`],
-  theme: [nonBlank, 'The theme ID must be a nonempty string.'],
+  port: [
+    (v) => integer(v) && v >= 1024 && v <= 65535,
+    diagnostic('CONFIG_PORT', 'The port must be an integer between 1024 and 65535.', { key: 'port' }),
+  ],
+  language: [
+    (v) => LANGUAGES.some((code) => code === v),
+    diagnostic('CONFIG_LANGUAGE', 'Choose a supported language (' + LANGUAGES.join(', ') + ').', {
+      key: 'language',
+      languages: LANGUAGES.join(', '),
+    }),
+  ],
+  theme: [nonBlank, diagnostic('CONFIG_THEME', 'The theme ID must be a nonempty string.', { key: 'theme' })],
   workflowGroups: [
     validGroups,
-    'Each group needs a name and a workflow list. Group names and workflow IDs must be unique.',
+    diagnostic(
+      'CONFIG_GROUPS',
+      'Each group needs a name and a workflow list. Group names and workflow IDs must be unique.',
+      { key: 'workflowGroups' },
+    ),
   ],
-  a2ui: [(v) => typeof v === 'boolean', 'The A2UI setting must be true or false.'],
-  maxConcurrentAgents: [(v) => integer(v) && v >= 1, 'The concurrent agent limit must be a positive integer.'],
+  a2ui: [
+    (v) => typeof v === 'boolean',
+    diagnostic('CONFIG_A2UI', 'The A2UI setting must be true or false.', { key: 'a2ui' }),
+  ],
+  maxConcurrentAgents: [
+    (v) => integer(v) && v >= 1,
+    diagnostic('CONFIG_CONCURRENCY', 'The concurrent agent limit must be a positive integer.', {
+      key: 'maxConcurrentAgents',
+    }),
+  ],
 };
 
 // On boot, only invalid items are recovered with default values; API requests are rejected entirely.
@@ -54,30 +78,41 @@ function pick(source: Partial<AppConfig>, strict: boolean): Partial<AppConfig> {
   for (const key of Object.keys(rules) as (keyof AppConfig)[]) {
     const value = source[key];
     if (value === undefined) continue;
-    const [valid, message] = rules[key];
+    const [valid, error] = rules[key];
     if (valid(value)) picked[key] = structuredClone(value);
-    else if (strict) throw new ConfigError(key, message);
+    else if (strict) throw new CoreError('INVALID', error);
   }
   return picked;
 }
 
-export async function createConfigStore(file: string): Promise<ConfigStore> {
+export async function createConfigStore(file: string): Promise<ConfigStore & { markets: MarketStore }> {
   const queue = new SerialQueue();
   let current = structuredClone(DEFAULT_CONFIG);
+  let markets: readonly MarketSource[] = [];
   try {
-    Object.assign(current, pick(JSON.parse(await readFile(file, 'utf8')), false));
+    const saved = JSON.parse(await readFile(file, 'utf8'));
+    Object.assign(current, pick(saved, false));
+    markets = customMarkets(saved.pluginMarkets);
   } catch {
     // Starts with default values on first run or when a file is corrupted.
   }
+  // Market changes require repository validation. The general settings API cannot write this field.
+  async function persist(next: AppConfig, custom: readonly MarketSource[]) {
+    await writeFileAtomic(file, jsonFile(custom.length ? { ...next, pluginMarkets: custom } : next));
+    current = next;
+    markets = custom;
+  }
   return {
+    markets: {
+      get: () => structuredClone(markets),
+      save: (items) => queue.run('config', () => persist(current, structuredClone(items))),
+    },
     get: () => structuredClone(current),
     async update(patch) {
       const changes = pick(patch, true);
       return queue.run('config', async () => {
-        const next = { ...current, ...changes };
-        await writeFileAtomic(file, jsonFile(next));
-        current = next;
-        return structuredClone(next);
+        await persist({ ...current, ...changes }, markets);
+        return structuredClone(current);
       });
     },
   };

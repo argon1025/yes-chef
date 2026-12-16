@@ -4,7 +4,8 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { LANGUAGES } from '../languages.js';
 import { createConfigStore, DEFAULT_CONFIG } from './config-store.js';
-import { ConfigError, type AppConfig } from './types.js';
+import { CoreError } from '../errors.js';
+import type { AppConfig } from './types.js';
 
 let dir: string;
 let file: string;
@@ -225,9 +226,9 @@ describe('updates the settings', () => {
       const error = await store
         .update({ a2ui: false, ...patch } as Partial<AppConfig>)
         .catch((reason: unknown) => reason);
-      expect(error).toBeInstanceOf(ConfigError);
+      expect(error).toBeInstanceOf(CoreError);
       expect(error).toBeInstanceOf(Error);
-      expect((error as ConfigError).message).toMatch(/^[A-Z][^가-힣]*$/);
+      expect((error as CoreError).message).toMatch(/^[A-Z][^가-힣]*$/);
       expect(store.get()).toEqual(DEFAULT_CONFIG);
       expect(await readdir(dir)).toEqual([]);
     },
@@ -243,8 +244,8 @@ describe('updates the settings', () => {
   it('identifies the incorrect item', async () => {
     const store = await createConfigStore(file);
     await expect(store.update({ port: 1 })).rejects.toMatchObject({
-      name: 'ConfigError',
-      key: 'port',
+      code: 'INVALID',
+      diagnostic: { code: 'CONFIG_PORT', params: { key: 'port' } },
     });
   });
 
@@ -261,5 +262,53 @@ describe('updates the settings', () => {
       ...DEFAULT_CONFIG,
       port: 5005,
     });
+  });
+});
+
+describe('custom marketplaces', () => {
+  const team = {
+    name: 'Team',
+    url: 'https://example.org/team.git',
+  };
+  it('keeps repository settings separate from general updates in the same file', async () => {
+    const store = await createConfigStore(file);
+    await Promise.all([
+      store.update({ theme: 'light' }),
+      store.markets.save([team]),
+      store.update({ port: 5010, pluginMarkets: [] } as Partial<AppConfig>),
+    ]);
+    expect(store.get()).not.toHaveProperty('pluginMarkets');
+    expect(await readSaved()).toMatchObject({
+      theme: 'light',
+      port: 5010,
+      pluginMarkets: [team],
+    });
+    expect((await createConfigStore(file)).markets.get()).toEqual([team]);
+  });
+  it('discards invalid and duplicate sources without losing valid entries', async () => {
+    const second = { ...team, url: 'https://example.org/extra' };
+    await writeFile(
+      file,
+      JSON.stringify({
+        pluginMarkets: [
+          team,
+          { ...team, url: 'https://token@example.org/' },
+          { ...team, url: 'bad' },
+          { ...team, url: 'https://EXAMPLE.org/team/' },
+          { ...team, id: 'official', url: 'https://another.org/' },
+          second,
+        ],
+      }),
+    );
+    expect((await createConfigStore(file)).markets.get()).toEqual([
+      team,
+      second,
+    ]);
+  });
+  it('does not publish changes on disk failure', async () => {
+    await writeFile(join(dir, 'blocked'), '');
+    const store = await createConfigStore(join(dir, 'blocked', 'config.json'));
+    await expect(store.markets.save([team])).rejects.toThrow();
+    expect(store.markets.get()).toEqual([]);
   });
 });

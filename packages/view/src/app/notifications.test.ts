@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { MAX_NOTIFICATIONS, useNotifications } from './notifications';
 
 const asking = (title: string): Notification => ({
-  kind: 'question',
+  kind: 'node',
   title,
   body: 'Waiting for an answer',
   taskId: 't1',
@@ -20,7 +20,10 @@ describe('useNotifications', () => {
     push(asking('Second'));
 
     const { items } = useNotifications.getState();
-    expect(items.map((item) => item.title)).toEqual(['First', 'Second']);
+    expect(items.map((item) => item.kind === 'node' && item.title)).toEqual([
+      'First',
+      'Second',
+    ]);
     expect(items[0]!.id).not.toBe(items[1]!.id);
     expect(items[0]).toMatchObject(asking('First'));
   });
@@ -32,9 +35,11 @@ describe('useNotifications', () => {
 
     dismiss(useNotifications.getState().items[0]!.id);
 
-    expect(useNotifications.getState().items.map((item) => item.title)).toEqual(
-      ['Second'],
-    );
+    expect(
+      useNotifications
+        .getState()
+        .items.map((item) => item.kind === 'node' && item.title),
+    ).toEqual(['Second']);
   });
 
   it('removes older notifications when count exceeds defined limit', () => {
@@ -46,14 +51,13 @@ describe('useNotifications', () => {
 
     const { items } = useNotifications.getState();
     expect(items).toHaveLength(MAX_NOTIFICATIONS);
-    expect(items[0]!.title).toBe('1');
+    expect(items[0]).toMatchObject(asking('1'));
   });
 
   describe('shows assistant conversation notification', () => {
     const done = (chatId: string): Notification => ({
       kind: 'done',
-      title: 'PR review setup',
-      body: '응답을 마쳤습니다',
+      chat: 'PR review setup',
       chatId,
     });
 

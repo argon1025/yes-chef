@@ -1,3 +1,4 @@
+import { I18nProvider } from '../i18n';
 import type { QueryClient } from '@tanstack/react-query';
 import { screen, within } from '@testing-library/react';
 import type { TaskRecord } from '@yes-chef/core/api';
@@ -6,7 +7,7 @@ import { createQueryClient } from '../api';
 import type { Route } from '../router';
 import { stubFetch } from '../test/fetch';
 import { renderWithClient } from '../test/query';
-import { agentInfo, agentRun, task } from '../test/records';
+import { agentInfo, agentRun, pollingRun, task } from '../test/records';
 import { TaskBoard } from './TaskBoard';
 
 /** The card's visual displays this time as it currently appears */
@@ -116,22 +117,55 @@ describe('returns task card content when value exists', () => {
     ).toHaveAttribute('href', '#/?task=t1');
   });
 
+  it('renders the same saved failure in the current UI language without fetching it again', () => {
+    const saved = task({
+      ...FULL,
+      status: 'stopped',
+      reason: 'error',
+      error: {
+        code: 'CONDITION_RIGHT_MISSING',
+        message: 'The comparison value is missing.',
+      },
+    });
+    const board = (
+      <TaskBoard
+        tasks={[saved]}
+        linkTo={() => ({ name: 'home', task: 't1' })}
+      />
+    );
+    const { rerender } = renderWithClient(
+      <I18nProvider language="ko">{board}</I18nProvider>,
+      client,
+    );
+    expect(screen.getByRole('link')).toHaveAccessibleDescription(
+      /비교값이 없습니다/,
+    );
+    rerender(<I18nProvider language="en">{board}</I18nProvider>);
+    expect(screen.getByRole('link')).toHaveAccessibleDescription(
+      /The comparison value is missing/,
+    );
+    expect(screen.queryByText('비교값이 없습니다.')).not.toBeInTheDocument();
+  });
+
   it('highlights required confirmation with status and reason, and text in reason color', () => {
     const card = renderCard({
       ...FULL,
       status: 'stopped',
       reason: 'error',
-      message: 'Missing comparison value',
+      error: {
+        code: 'CONDITION_RIGHT_MISSING',
+        message: 'The comparison value is missing.',
+      },
     });
 
     expect(card).toHaveAttribute('data-attention');
     expect(card).toHaveAttribute('data-tone', 'red');
-    expect(
-      within(card).getByTitle('Missing comparison value'),
-    ).toHaveTextContent('Missing comparison value');
+    expect(within(card).getByTitle('비교값이 없습니다.')).toHaveTextContent(
+      '비교값이 없습니다.',
+    );
     expect(card).toHaveTextContent('실행 오류');
-    expect(card).toHaveAccessibleName(/^PAY-12 task, 중지 · 실행 오류, /);
-    expect(card).toHaveAccessibleDescription(/Missing comparison value/);
+    expect(card).toHaveAccessibleName(/^PAY-12 task, 중단 · 실행 오류, /);
+    expect(card).toHaveAccessibleDescription(/비교값이 없습니다./);
   });
 
   it('keeps brief action instructions for pending responses and does not repeat the last message', () => {
@@ -140,7 +174,6 @@ describe('returns task card content when value exists', () => {
       ...FULL,
       status: 'action-required',
       reason: 'question',
-      message,
       last: { kind: 'text', text: message, at: ago(MINUTE) },
     });
     expect(within(card).getByText('답변 필요')).toHaveAttribute(
@@ -155,13 +188,13 @@ describe('returns task card content when value exists', () => {
     expect(renderCard(FULL)).not.toHaveAttribute('data-attention');
   });
 
-  it('shows the node and elapsed time without highlighting or a reason while waiting for an external response', () => {
-    const card = renderCard({ ...FULL, status: 'waiting' });
+  it('shows a polling node as running with its elapsed time and no attention marker', () => {
+    const card = renderCard({ status: 'running', current: pollingRun() });
 
     expect(card).not.toHaveAttribute('data-attention');
-    expect(card).toHaveAttribute('data-tone', 'sky');
-    expect(card).toHaveTextContent('외부 응답 대기');
-    expect(card).toHaveTextContent('Implementation');
+    expect(card).toHaveAttribute('data-tone', 'blue');
+    expect(card).toHaveTextContent('실행 중');
+    expect(card).toHaveTextContent('Wait');
     expect(within(card).getByTitle('경과 시간')).toBeInTheDocument();
     expect(card.querySelector('.tk-card-reason')).toBeNull();
   });

@@ -3,9 +3,7 @@ import { create } from 'zustand';
 import { parseRoute } from '../router';
 
 /** An in-app notification: the engine's notification with a local ID. */
-export interface InAppNotification extends Notification {
-  id: number;
-}
+export type InAppNotification = Notification & { id: number };
 
 /**
  * Total number of notifications currently being held. Since OS notifications are also included, older ones are

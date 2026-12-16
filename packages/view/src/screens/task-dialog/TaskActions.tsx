@@ -2,8 +2,8 @@ import type { TaskRecord, WorkflowDefinition } from '@yes-chef/core/api';
 import { useId, useState } from 'react';
 import { useTaskAction, type TaskAction } from '../../api';
 import { errorText, useT, type Translate } from '../../i18n';
+import { Icons, Textarea } from '../../ui';
 import { Dialog } from '../../ui/Dialog';
-import { Icons } from '../../ui';
 import { resumeMode, taskActions } from '../../tasks/model';
 
 const ICONS = {
@@ -39,13 +39,8 @@ function hint(t: Translate, action: TaskAction, { task, definition }: TaskAction
       return t(`task.effect.${resumeMode(current)}`);
     case 'interrupt':
       if (current?.approval?.questions) return t('task.effect.stopQuestion');
-      return t(
-        task.reason === 'approval'
-          ? 'task.effect.stopApproval'
-          : task.status === 'waiting'
-            ? 'task.effect.stopPolling'
-            : 'task.effect.interrupt',
-      );
+      if (task.reason === 'approval') return t('task.effect.stopApproval');
+      return t(resumeMode(current) === 'poll' ? 'task.effect.stopPolling' : 'task.effect.interrupt');
     case 'rerun':
       return t(current ? 'task.effect.rerun' : 'task.effect.first');
     case 'close':
@@ -53,7 +48,7 @@ function hint(t: Translate, action: TaskAction, { task, definition }: TaskAction
   }
 }
 
-/** Confirm the scope of impact before restarting or ending a task. */
+/** Confirm before pausing, restarting or ending a task. */
 export function TaskActions(props: TaskActionsProps) {
   const { task, disabled } = props;
   const t = useT();
@@ -65,16 +60,14 @@ export function TaskActions(props: TaskActionsProps) {
   const actions = taskActions(task).filter(
     (action) => !(action === 'rerun' && task.reason === 'interrupted' && restart),
   );
-  const run = (action: TaskAction) => mutation.mutate({ id: task.id, action });
+  const [memo, setMemo] = useState('');
+  const withMemo = confirming === 'interrupt' || confirming === 'close';
+  const run = (action: TaskAction, note?: string) =>
+    mutation.mutate({ id: task.id, action, ...(note && { memo: note }) });
   const choose = (action: TaskAction) => {
-    if (
-      action === 'close' ||
-      action === 'rerun' ||
-      (action === 'resume' && restart) ||
-      (action === 'interrupt' && (task.reason === 'approval' || task.current?.type === 'plugin'))
-    ) {
-      setConfirming(action);
-    } else run(action);
+    if (action === 'proceed' || (action === 'resume' && !restart)) return run(action);
+    setMemo('');
+    setConfirming(action);
   };
   const node = props.definition?.nodes.find((item) => item.id === (task.current?.node ?? props.definition?.start));
   const name = node?.name || task.current?.nodeName || t('task.firstNode');
@@ -131,16 +124,22 @@ export function TaskActions(props: TaskActionsProps) {
             disabled: blocked,
             onClick: () => {
               setConfirming(null);
-              run(confirming);
+              run(confirming, withMemo ? memo.trim() : undefined);
             },
           }}
         >
           <div className="grid gap-2.5 leading-[1.6] wrap-anywhere break-keep text-w-fg-2">
             <strong className="font-semibold text-w-fg">{task.title}</strong>
-            {confirming === 'close' ? (
-              <p>{t('task.closeConfirm.body')}</p>
-            ) : confirming === 'interrupt' ? (
-              <p>{hint(t, 'interrupt', props)}</p>
+            {withMemo ? (
+              <>
+                <p>{confirming === 'close' ? t('task.closeConfirm.body') : hint(t, 'interrupt', props)}</p>
+                <Textarea
+                  label={t(confirming === 'close' ? 'end.memo' : 'task.interruptMemo')}
+                  rows={2}
+                  value={memo}
+                  onChange={(e) => setMemo(e.target.value)}
+                />
+              </>
             ) : (
               <>
                 {confirming === 'resume' ? <p>{t('task.resumeConfirm.body')}</p> : null}
@@ -152,9 +151,7 @@ export function TaskActions(props: TaskActionsProps) {
             )}
             <p className="flex items-start gap-2 rounded-w bg-w-amber/8 p-2.5 text-w-amber">
               <Icons.TriangleAlert size={15} className="mt-0.5 shrink-0" />
-              {t(
-                confirming === 'close' || confirming === 'interrupt' ? 'task.effect.noRollback' : 'task.effect.repeat',
-              )}
+              {t(withMemo ? 'task.effect.noRollback' : 'task.effect.repeat')}
             </p>
           </div>
         </Dialog>

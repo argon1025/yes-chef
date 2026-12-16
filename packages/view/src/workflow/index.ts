@@ -32,6 +32,7 @@ export {
   bindingText,
   isTemplateBinding,
   promptParts,
+  promptText,
   partsText,
   refText,
   triggerLabel,

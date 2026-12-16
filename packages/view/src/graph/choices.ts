@@ -1,6 +1,5 @@
 /**
- * Node types displayed in the node addition popup. After the built-in nodes in the workflow engine (agent,
- * condition), each plugin adds its own nodes grouped by plugin.
+ * Node types displayed in the node addition popup. After the built-in nodes in the workflow engine (including flow control), each plugin adds its own nodes grouped by plugin.
  */
 import type { PluginInfo, WorkflowDefinition } from '@yes-chef/core/api';
 import type { Translate } from '../i18n';
@@ -41,7 +40,7 @@ export function nodeChoices(plugins: readonly PluginInfo[], t: Translate): Choic
   const basic: ChoiceGroup = {
     key: 'basic',
     label: t('graph.picker.basic'),
-    items: (['agent', 'condition'] as const).map((type) => ({
+    items: (['agent', 'condition', 'user-input', 'switch', 'end'] as const).map((type) => ({
       key: type,
       choice: { type },
       name: t(`nodeType.${type}`),

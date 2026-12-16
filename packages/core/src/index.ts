@@ -6,11 +6,7 @@ export { startCore, createBuiltinAdapters, type CoreOptions, type RunningCore } 
 export type { Notification, OsNotify } from './nodes/types.js';
 export { plainSecretBox } from './profiles/secret-box.js';
 export type { SecretBox } from './profiles/types.js';
-/**
- * Whether a task is queued, running, or waiting for tool approval. Desktop asks for confirmation before quitting if
- * any task is.
- */
-export { isLive } from './records.js';
+export { needsQuitConfirmation } from './records.js';
 
 export type * from './agents/adapter.js';
 export { AgentUnavailableError } from './agents/adapter.js';

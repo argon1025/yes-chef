@@ -4,7 +4,7 @@ import type {
   ListItem,
   TriggerDefinition,
 } from '../workflow/types.js';
-import { TriggerError } from './error.js';
+import { CoreError } from '../errors.js';
 import {
   fixedItems,
   itemInput,
@@ -102,9 +102,9 @@ describe('itemInput', () => {
       try {
         itemInput(trigger(more), target);
       } catch (error) {
-        expect(error).toBeInstanceOf(TriggerError);
+        expect(error).toBeInstanceOf(CoreError);
         return {
-          code: (error as TriggerError).code,
+          code: (error as CoreError).code,
           message: (error as Error).message,
         };
       }
@@ -219,7 +219,7 @@ describe('parseItems', () => {
   describe('throws error', () => {
     const errorOf = (value: unknown) => {
       const result = parseItems(value);
-      return result.ok ? null : result.error;
+      return result.ok ? null : result.error.message;
     };
 
     it('throws error if not an array', () => {

@@ -1,7 +1,7 @@
 import { own } from '../json';
 import { layers, type Box as Rect, type Point, type Size } from '../diagram';
 export type { Point, Size } from '../diagram';
-import type { WorkflowDefinition } from '@yes-chef/core/api';
+import type { WorkflowDefinition, SwitchNode, EdgeDefinition } from '@yes-chef/core/api';
 import { triggerNodes, nodeById, START_BLOCK_ID } from '../workflow';
 
 export function roundPoint({ x, y }: Point): Point {
@@ -17,7 +17,10 @@ export const ROW_GAP = 32;
 
 const DEFAULT_SIZE: Size = { width: NODE_WIDTH, height: NODE_HEIGHT };
 
-const BRANCH_RANK = (when: boolean | undefined) => (when === true ? 0 : when === undefined ? 1 : 2);
+export const switchHandleY = (index: number) => 107 + 28 * index;
+export function caseIndex(node: SwitchNode, id: string) {
+  return id === 'default' ? node.cases.length : node.cases.findIndex((entry) => entry.id === id);
+}
 
 /**
  * Automatic node positioning based on the longest path traversal starting from the first node. Cycle connections
@@ -29,9 +32,14 @@ export function layoutGraph(definition: WorkflowDefinition, sizes: Record<string
   const known = new Set(definition.nodes.map((n) => n.id));
   const sizeOf = (id: string) => own(sizes, id) ?? DEFAULT_SIZE;
 
+  const switches = new Map(definition.nodes.filter((n) => n.type === 'switch').map((n) => [n.id, n]));
+  function rank({ from, when }: EdgeDefinition) {
+    const node = switches.get(from);
+    return node && typeof when === 'string' ? caseIndex(node, when) : when === true ? 0 : when === undefined ? 1 : 2;
+  }
   const sorted = definition.edges
     .filter((edge) => known.has(edge.from) && known.has(edge.to))
-    .sort((a, b) => BRANCH_RANK(a.when) - BRANCH_RANK(b.when));
+    .sort((a, b) => rank(a) - rank(b));
   const { order, depth, before } = layers(known.has(definition.start) ? [definition.start] : [], sorted);
   const columns: string[][] = [];
   for (const id of order) (columns[depth.get(id)!] ??= []).push(id);

@@ -24,6 +24,7 @@ export function indexPlugins(list: readonly PluginInfo[] = [], profiles: readonl
     node: (use: string) => nodes.get(use) ?? null,
     source: (use: string) => sources.get(use) ?? null,
     profileName: (id: string) => names.get(id) ?? id,
+    inputSchema: (use: string) => nodes.get(use)?.node.input,
     pluginTitle: (use: string) => nodes.get(use)?.node.title,
     icon(use: string) {
       const found = nodes.get(use);

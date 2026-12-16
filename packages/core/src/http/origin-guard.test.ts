@@ -42,7 +42,11 @@ describe('originGuard', () => {
 
     expect(response.status).toBe(403);
     expect(await response.json()).toEqual({
-      error: { code: 'FORBIDDEN_ORIGIN', message: expect.any(String) },
+      error: {
+        code: 'FORBIDDEN_ORIGIN',
+        reason: 'LOCAL_ONLY',
+        message: expect.any(String),
+      },
     });
   });
 

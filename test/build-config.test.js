@@ -4,7 +4,12 @@ import { test } from 'node:test';
 import { URL } from 'node:url';
 import { buildConfig } from '../scripts/build-config.js';
 import { buildConfig as core } from '../packages/core/src/build-config.generated.ts';
-import { buildConfig as cli } from '../packages/cli/src/build-config.generated.ts';
+import {
+  buildConfig as cli,
+  nodeCli,
+} from '../packages/cli/src/build-config.generated.ts';
+import { nodeCli as adapterCommands } from '../packages/core/src/agents/node-cli.ts';
+import { ID_PATTERN } from '../packages/core/src/identifiers.ts';
 import { buildConfig as view } from '../packages/view/src/build-config.generated.ts';
 import { buildConfig as desktop } from '../packages/desktop/src/build-config.generated.ts';
 
@@ -17,6 +22,13 @@ YES_CHEF_PLUGIN_MARKETS='[]'`;
 test('matches the repository .env settings in all four packages', () => {
   const env = readFileSync(new URL('../.env', import.meta.url), 'utf8');
   assert.deepEqual({ core, cli, view, desktop }, buildConfig(env));
+});
+
+test('ships the adapter command catalog with the standalone CLI', () => {
+  assert.deepEqual(nodeCli, {
+    ...adapterCommands,
+    idPattern: ID_PATTERN.source,
+  });
 });
 
 test('exposes API and dev server ports only to packages that use them', () => {

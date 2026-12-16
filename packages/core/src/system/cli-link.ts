@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { lstat, readlink, symlink, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { errorMessage } from '../errors.js';
+import { diagnostic, errorMessage } from '../errors.js';
 import { shellPath } from './cli-bin.js';
 import type { CliLinkStatus } from './types.js';
 
@@ -34,14 +34,18 @@ async function posixLink(
   try {
     const existing = await lstat(target).catch(() => null);
     if (existing && !existing.isSymbolicLink()) {
-      return { linked: false, target, error: `${target} already exists and is not a link` };
+      return {
+        linked: false,
+        target,
+        error: diagnostic('CLI_TARGET_EXISTS', `${target} already exists and is not a link`, { target }),
+      };
     }
     if (existing) await unlink(target);
     await symlink(source, target);
     return { linked: true, target };
   } catch (error) {
     const manual = `sudo mkdir -p ${shellPath(linkDir)} && sudo ln -sf ${shellPath(source)} ${shellPath(target)}`;
-    return { linked: false, target, manual, error: errorMessage(error) };
+    return { linked: false, target, manual, error: diagnostic('CLI_LINK_FAILED', errorMessage(error), { target }) };
   }
 }
 
@@ -80,6 +84,6 @@ async function windowsPath(
     await ps(`[Environment]::SetEnvironmentVariable('Path','${value}','User')`);
     return { linked: has(await read()), target };
   } catch (error) {
-    return { linked: false, target, error: errorMessage(error) };
+    return { linked: false, target, error: diagnostic('CLI_LINK_FAILED', errorMessage(error), { target }) };
   }
 }

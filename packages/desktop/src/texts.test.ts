@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { languageFromConfig, textsFor } from './texts.js';
+import { languageFromConfig, notificationText, textsFor } from './texts.js';
 
 describe('textsFor', () => {
   it('selects between Korean and English menu text based on language setting', () => {
@@ -15,19 +15,19 @@ describe('textsFor', () => {
     );
   });
 
-  it('includes the number of nodes to stop in the exit confirmation, using singular in English for one', () => {
-    expect(textsFor('ko').close.message(3)).toContain('3');
+  it('includes the number of tasks to pause in the exit confirmation, using singular in English for one', () => {
+    expect(textsFor('ko').close.message(3)).toContain('작업 3개가 일시정지');
     expect(textsFor('en').close.message(1)).toBe(
-      '1 node in progress will be interrupted.',
+      '1 task in progress will be paused.',
     );
     expect(textsFor('en').close.message(2)).toBe(
-      '2 nodes in progress will be interrupted.',
+      '2 tasks in progress will be paused.',
     );
   });
 
   it('explains that the session can be resumed and continued after restart', () => {
-    expect(textsFor('ko').close.detail).toContain('재개');
-    expect(textsFor('en').close.detail).toContain('Resume');
+    expect(textsFor('ko').close.detail).toContain('작업 재개');
+    expect(textsFor('en').close.detail).toContain('Resume task');
   });
 });
 
@@ -41,5 +41,55 @@ describe('languageFromConfig', () => {
     expect(languageFromConfig('{')).toBe('ko');
     expect(languageFromConfig('null')).toBe('ko');
     expect(languageFromConfig('{"language":"xx"}')).toBe('ko');
+  });
+});
+
+describe('notificationText', () => {
+  const task = {
+    task: 'PR 4',
+    workflow: 'review',
+    workflowName: 'PR',
+    taskId: 't1',
+    node: 'Check',
+  };
+  it('formats at delivery time and keeps diagnostic details in the app', () => {
+    const notice = {
+      ...task,
+      kind: 'error' as const,
+      error: { code: 'PLUGIN_ERROR', message: 'Private detail' },
+    };
+    expect(notificationText('ko', notice)).toEqual({
+      title: 'PR 4',
+      body: 'Check · 오류로 멈췄습니다. 앱에서 원인을 확인하세요.',
+    });
+    expect(notificationText('en', notice)).toEqual({
+      title: 'PR 4',
+      body: 'Check · Stopped with an error. Open the app for details.',
+    });
+  });
+  it('distinguishes similarly named workflows and assistant messages', () => {
+    expect(
+      notificationText('en', {
+        ...task,
+        task: 'PRD',
+        kind: 'approval',
+        tool: 'Read',
+      }),
+    ).toEqual({
+      title: '[PR] PRD',
+      body: 'Check · Waiting for approval to use Read.',
+    });
+    expect(
+      notificationText('ko', { kind: 'done', chatId: 'c1', chat: 'Demo' }),
+    ).toEqual({
+      title: 'Demo',
+      body: '워크플로 도우미 · 답변을 마쳤습니다.',
+    });
+  });
+  it('preserves text supplied by a notification node', () => {
+    const content = { title: 'Plugin {title}', body: 'Original {node}' };
+    expect(
+      notificationText('ko', { kind: 'node', workflow: 'demo', ...content }),
+    ).toEqual(content);
   });
 });

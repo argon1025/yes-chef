@@ -1,4 +1,6 @@
-import { errorMessage } from '../errors.js';
+import { problems } from './problems.js';
+import { prompts } from '../prompts/index.js';
+import { CoreError, diagnostic, errorMessage, type Diagnostic } from '../errors.js';
 import {
   AgentUnavailableError,
   type AgentAdapter,
@@ -10,14 +12,15 @@ import {
   type StartOptions,
 } from '../agents/adapter.js';
 import type { AgentEventBody, TextPart } from '../records.js';
-import { EngineError } from './types.js';
 import type { Execution } from './runtime.js';
 import { nodeEnv } from './node-env.js';
 
-type TurnHost = Pick<Execution, 'apiUrl' | 'cliBinDir' | 'signal' | 'text' | 'background' | 'log'>;
+type TurnHost = Pick<Execution, 'apiUrl' | 'cliBinDir' | 'signal' | 'background' | 'log'>;
 
 export type DeclareCommand = { state: 'ask' } | { state: 'done'; raw: string };
-export type TurnEnd = Extract<AgentEvent, { type: 'closed' | 'turn-end' }>;
+export type TurnEnd =
+  | Extract<AgentEvent, { type: 'closed' } | { type: 'turn-end'; ok: true }>
+  | { type: 'turn-end'; ok: false; error: Diagnostic; sessionCostUsd?: number };
 type Pending = { request: Request; resolve: (reply: UserReply) => void };
 
 function validAnswer(question: UserQuestion, values: string[]) {
@@ -37,7 +40,8 @@ interface Observer {
   parse?(text: string): TextPart[];
 }
 
-type Launch = Omit<StartOptions, 'env'> & ({ run: string; chat?: never } | { chat: string; run?: never });
+type Launch = Omit<StartOptions, 'env'> &
+  ({ run: string; runKind: 'task' | 'list'; chat?: never } | { chat: string; run?: never; runKind?: never });
 
 /**
  * Handles only one lifecycle and approval/question ordering. The next state of tasks, conversations, and lists is
@@ -65,16 +69,16 @@ export class AgentTurn {
     private observer: Observer,
   ) {}
 
-  start(adapter: AgentAdapter, launch: () => Launch): string | undefined {
+  start(adapter: AgentAdapter, launch: () => Launch): Diagnostic | undefined {
     const { ctx, observer } = this;
     const gone = () => this.closed || ctx.signal.aborted;
     const stop = () => (gone() ? null : (observer.stop?.() ?? null));
     try {
-      const { chat, run, ...options } = launch();
+      const { chat, run, runKind, ...options } = launch();
       this.session = options.resumeSessionId;
-      const env = nodeEnv({ chat, run, apiUrl: ctx.apiUrl(), cliBinDir: ctx.cliBinDir });
+      const env = nodeEnv({ chat, run, runKind, apiUrl: ctx.apiUrl(), cliBinDir: ctx.cliBinDir });
       this.handle = adapter.start(
-        { denyMessage: ctx.text().toolDenied(), ...options, env },
+        { denyMessage: prompts.toolDenied, ...options, env },
         {
           onStop: stop,
           onApproval: async ({ signal, id, tool, input }) =>
@@ -91,14 +95,19 @@ export class AgentTurn {
                 const reply = stop();
                 if (reply !== null) return this.send(reply);
               }
-              this.finish(event);
+              this.finish(
+                event.type === 'turn-end' && !event.ok
+                  ? {
+                      type: 'turn-end',
+                      ok: false,
+                      error: problems.turnFailed(event.message),
+                      sessionCostUsd: event.sessionCostUsd,
+                    }
+                  : event,
+              );
             } else if (event.type === 'session') {
               if (options.resumeSessionId && event.sessionId !== options.resumeSessionId) {
-                return this.finish({
-                  type: 'turn-end',
-                  ok: false,
-                  message: ctx.text().reason.sessionUnavailable('changed'),
-                });
+                return this.finish({ type: 'turn-end', ok: false, error: problems.sessionUnavailable('changed') });
               }
               this.session = event.sessionId;
               if (observer.session) ctx.background(this.key, () => observer.session?.(event.sessionId));
@@ -121,7 +130,7 @@ export class AgentTurn {
     } catch (error) {
       if (!(error instanceof AgentUnavailableError)) ctx.log(`Could not start agent ${adapter.id}.`, error);
       this.close();
-      return ctx.text().reason.agentUnavailable(errorMessage(error));
+      return problems.agentUnavailable(errorMessage(error));
     }
   }
 
@@ -144,7 +153,7 @@ export class AgentTurn {
       this.handle.send(text);
       for (const next of this.followUps.splice(0)) if (!this.closed) this.handle.send(next);
     } catch (error) {
-      this.finish({ type: 'turn-end', ok: false, message: errorMessage(error) });
+      this.finish({ type: 'turn-end', ok: false, error: problems.turnFailed(errorMessage(error)) });
     }
   }
 
@@ -189,12 +198,12 @@ export class AgentTurn {
     const { questions } = head.request;
     if (Array.isArray(reply)) {
       if (!questions || reply.length !== questions.length || !questions.every((q, i) => validAnswer(q, reply[i]!)))
-        throw new EngineError('INVALID', 'Enter an answer that matches the question.');
+        throw new CoreError('INVALID', diagnostic('ANSWER_INVALID', 'Enter an answer that matches the question.'));
       // Secret responses are delivered only to the requesting process and are not included in events or SSE.
       const answers = reply.map((values, i) => (questions[i]!.isSecret ? [] : values));
       this.observer.record?.({ kind: 'approval-answer', id, allow: true, answers });
     } else {
-      if (questions && reply) throw new EngineError('INVALID', 'An answer is required.');
+      if (questions && reply) throw new CoreError('INVALID', diagnostic('ANSWER_REQUIRED', 'An answer is required.'));
       this.observer.record?.({ kind: 'approval-answer', id, allow: reply });
     }
     this.pending.shift();
@@ -227,12 +236,12 @@ export class AgentTurn {
  * Reminds an agent that stops without declaring a result or a question, at most twice. The Stop hook uses this, and
  * so do adapters without hooks after a turn ends.
  */
-export function reminders(ctx: TurnHost, blocked?: (count: number) => void) {
+export function reminders(message: string, blocked?: (count: number) => void) {
   let count = 0;
   return () => {
     if (count >= 2) return null;
     count++;
     blocked?.(count);
-    return ctx.text().stopReminder();
+    return message;
   };
 }

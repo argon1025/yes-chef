@@ -1,16 +1,15 @@
 import { ID_PATTERN } from '../identifiers.js';
-import { errorMessage } from '../errors.js';
+import { CoreError, errorMessage, type Diagnostic } from '../errors.js';
 import { SerialQueue } from '../serial.js';
 import { registerAgents } from '../agents/registry.js';
 import type { StreamEvent } from './contracts.js';
 import type { Notification } from '../nodes/types.js';
-import { prompts } from '../prompts/index.js';
+import { problems } from './problems.js';
 import type { WorkflowDefinition } from '../workflow/types.js';
 import { randomId } from './ids.js';
-import { EngineError } from './types.js';
 import type { EngineDeps } from './ports.js';
 
-type DefinitionRead = { ok: true; definition: WorkflowDefinition } | { ok: false; error?: string };
+type DefinitionRead = { ok: true; definition: WorkflowDefinition } | { ok: false; error: Diagnostic };
 export type Runtime = ReturnType<typeof createRuntime>;
 export type Execution = Runtime['execution'];
 export type WorkflowExecution = Execution & Runtime['definitions'];
@@ -33,25 +32,23 @@ export function createRuntime(deps: EngineDeps, signal: AbortSignal) {
   async function requireDefinition(workflow: string): Promise<WorkflowDefinition> {
     const stored = await getWorkflow(workflow);
     if (!stored) {
-      throw new EngineError('NOT_FOUND', `Workflow not found: ${workflow}`);
+      throw new CoreError('NOT_FOUND', problems.workflowMissing(workflow));
     }
     if (!stored.definition) {
-      throw new EngineError(
-        'INVALID',
-        `Could not read the workflow definition for ${workflow}${stored.error ? ` (${stored.error})` : ''}`,
-      );
+      throw new CoreError('INVALID', problems.workflowUnreadable(workflow, stored.error));
     }
     return stored.definition;
   }
 
   async function readDefinition(workflow: string): Promise<DefinitionRead> {
     try {
-      const stored = await getWorkflow(workflow);
-      if (!stored) return { ok: false };
-      if (!stored.definition) return { ok: false, error: stored.error };
-      return { ok: true, definition: stored.definition };
+      return { ok: true, definition: await requireDefinition(workflow) };
     } catch (error) {
-      return { ok: false, error: errorMessage(error) };
+      return {
+        ok: false,
+        error:
+          error instanceof CoreError ? error.diagnostic : problems.workflowUnreadable(workflow, errorMessage(error)),
+      };
     }
   }
 
@@ -83,7 +80,6 @@ export function createRuntime(deps: EngineDeps, signal: AbortSignal) {
     now: () => now().toISOString(),
     newId: deps.newId ?? randomId,
     agents: { get, ids },
-    text: () => prompts(config().language),
     log,
     emit,
     lock,

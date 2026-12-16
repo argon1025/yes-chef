@@ -5,7 +5,8 @@ import { useT } from '../i18n';
 import { cx, Icons } from '../ui';
 import { hasDivider, type CardSection, type SectionKind } from './card';
 import { nodeName, type Output } from '../workflow';
-import type { OutputSlot, FlowNode } from './flow';
+import { switchHandleY } from './layout';
+import { branchLabel, branchOf, outputSlots, type OutputSlot, type FlowNode } from './flow';
 import { NodeIcon } from './NodeIcon';
 
 /** To be drawn beneath the node. Pass context down instead of injecting a function into node data. */
@@ -27,7 +28,7 @@ const keepInside = (event: SyntheticEvent) => event.stopPropagation();
  * Show a `+` next to an unconnected output handle. It opens the node picker beside the handle. Hide it in read-only
  * mode or when `createNode` is missing.
  */
-function AddButton({ output, slot, label }: { output: Output; slot: OutputSlot; label: string }) {
+function AddButton({ output, slot, label, top }: { top?: number; output: Output; slot: OutputSlot; label: string }) {
   const add = useContext(AddContext);
   if (!add) return null;
   return (
@@ -35,6 +36,7 @@ function AddButton({ output, slot, label }: { output: Output; slot: OutputSlot; 
       type="button"
       className="yc-add nodrag nopan"
       data-slot={slot}
+      style={{ top }}
       aria-label={label}
       title={label}
       aria-haspopup="dialog"
@@ -59,10 +61,12 @@ export function GraphNode({ id, type: flowType, data, selected, isConnectable }:
   const name = node ? nodeName(node) : data.title;
   const start = flowType === 'start';
   const type = node?.type ?? flowType;
-  const outputs: OutputSlot[] = type === 'condition' ? ['true', 'false'] : ['next'];
-  function output(slot: OutputSlot) {
+  const outputs = outputSlots(node);
+  function output(slot: OutputSlot, index: number) {
     const branch = slot === 'next' ? undefined : slot;
-    const label = branch ? t(`form.${branch}`) : undefined;
+    const when = branchOf(slot);
+    const label = branchLabel(node, when, t);
+    const top = node?.type === 'switch' ? switchHandleY(index) - 1 : undefined;
     const add = label
       ? t('graph.addAfterBranch', { name, branch: label })
       : node
@@ -75,15 +79,21 @@ export function GraphNode({ id, type: flowType, data, selected, isConnectable }:
           type="source"
           position={Position.Right}
           isConnectable={isConnectable}
-          className={branch && `yc-handle-${branch}`}
+          style={{ top }}
+          className={typeof when === 'boolean' ? `yc-handle-${branch}` : undefined}
         />
         {branch && (
-          <span className={`yc-branch yc-branch-${branch}`} aria-hidden="true">
+          <span
+            style={{ top }}
+            className={node?.type === 'switch' ? 'yc-branch yc-case truncate' : `yc-branch yc-branch-${branch}`}
+            title={label ?? undefined}
+            aria-hidden="true"
+          >
             {label}
           </span>
         )}
         {free.includes(slot) && (
-          <AddButton slot={slot} output={branch ? { from: id, when: branch === 'true' } : { from: id }} label={add} />
+          <AddButton top={top} slot={slot} output={branch ? { from: id, when } : { from: id }} label={add} />
         )}
       </Fragment>
     );
@@ -144,6 +154,7 @@ export function GraphNode({ id, type: flowType, data, selected, isConnectable }:
           </div>
         ) : null}
         {card.sections.length > 0 ? <CardSections sections={card.sections} /> : null}
+        {node?.type === 'switch' && <div style={{ height: outputs.length * 28 }} />}
         {outputs.map(output)}
       </div>
       {below ? (

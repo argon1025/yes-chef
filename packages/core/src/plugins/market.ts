@@ -1,3 +1,4 @@
+import { CoreError, diagnostic } from '../errors.js';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -5,7 +6,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { z } from 'zod';
-import { CORE_PLUGIN_ID, MarketError, PLUGIN_API_VERSION, type PluginManager, type PluginMarket } from './types.js';
+import { marketName, marketSource, repositoryId } from './market-config.js';
+import {
+  CORE_PLUGIN_ID,
+  PLUGIN_API_VERSION,
+  type MarketSource,
+  type MarketStore,
+  type PluginManager,
+  type PluginMarket,
+} from './types.js';
 
 const run = promisify(execFile);
 const label = z.object({ ko: z.string().min(1), en: z.string().min(1) });
@@ -45,15 +54,19 @@ async function git(cwd: string, ...args: string[]) {
     });
     return stdout;
   } catch {
-    throw new MarketError(
-      'Could not read the marketplace. Check your Git installation, repository access and network connection.',
+    throw new CoreError(
+      'CONFLICT',
+      diagnostic(
+        'market-access',
+        'Could not read the marketplace. Check your Git installation, repository access and network connection.',
+      ),
     );
   }
 }
 
 // Does not check out. Uses Git authentication as-is and reads indexed files as regular files.
 async function snapshot<T>(
-  market: PluginMarket,
+  market: MarketSource,
   use: (revision: string, plugins: z.infer<typeof item>[], read: (path: string) => Promise<Buffer>) => Promise<T>,
 ): Promise<T> {
   const dir = await mkdtemp(join(tmpdir(), 'yes-chef-market-'));
@@ -62,24 +75,69 @@ async function snapshot<T>(
     const revision = (await git(dir, 'rev-parse', 'HEAD')).toString().trim();
     const read = (path: string) => git(dir, 'cat-file', 'blob', revision + ':' + path);
     const result = index.safeParse(JSON.parse((await read('index.json')).toString()));
-    if (!result.success) throw new MarketError('Check the format of the marketplace index.json file.');
+    if (!result.success)
+      throw new CoreError(
+        'CONFLICT',
+        diagnostic('market-index', 'Check the format of the marketplace index.json file.'),
+      );
     return await use(revision, result.data.plugins, read);
   } catch (error) {
-    if (error instanceof SyntaxError) throw new MarketError('Could not read the marketplace JSON.');
+    if (error instanceof SyntaxError)
+      throw new CoreError('CONFLICT', diagnostic('market-index', 'Could not read the marketplace JSON.'));
     throw error;
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
 }
 
-export function createMarketReader(markets: readonly PluginMarket[]): Omit<PluginManager, 'replace'> {
+export function createMarketReader(
+  defaults: readonly PluginMarket[],
+  store?: MarketStore,
+): Omit<PluginManager, 'replace'> {
+  const reserved = new Set(defaults.map((m) => repositoryId(m.url)));
+  const custom = () =>
+    store
+      ?.get()
+      .map((source) => ({ ...source, id: repositoryId(source.url) }))
+      .filter((m) => !reserved.has(m.id)) ?? null;
+  const listMarkets = () => [...defaults, ...(custom() ?? [])];
   function market(id: string) {
-    const found = markets.find((m) => m.id === id);
-    if (!found) throw new MarketError('The plugin marketplace is not configured.');
+    const found = listMarkets().find((m) => m.id === id);
+    if (!found)
+      throw new CoreError('CONFLICT', diagnostic('MARKET_UNAVAILABLE', 'The plugin marketplace is not configured.'));
     return found;
   }
   return {
-    markets,
+    settings: () => ({ defaults, custom: custom() }),
+    listMarkets,
+    async changeMarket(request) {
+      if (!store)
+        throw new CoreError('CONFLICT', diagnostic('market-managed', 'Marketplaces are managed by the environment.'));
+      const saved = store.get();
+      if (request.action === 'add') {
+        const source = marketSource.safeParse({ name: request.name, url: request.url });
+        if (!source.success)
+          throw new CoreError(
+            'CONFLICT',
+            diagnostic('market-invalid', 'Enter a name and a valid HTTPS repository URL.'),
+          );
+        const id = repositoryId(source.data.url);
+        if (reserved.has(id) || saved.some((m) => repositoryId(m.url) === id))
+          throw new CoreError('CONFLICT', diagnostic('market-duplicate', 'This repository is already registered.'));
+        await snapshot(source.data, async () => undefined);
+        return store.save([...saved, source.data]);
+      }
+      const current = saved.find((m) => repositoryId(m.url) === request.id);
+      if (!current || reserved.has(request.id))
+        throw new CoreError(
+          'CONFLICT',
+          diagnostic('market-changed', 'This marketplace cannot be changed. Refresh the list.'),
+        );
+      if (request.action === 'remove') return store.save(saved.filter((m) => m !== current));
+      const name = marketName.safeParse(request.name);
+      if (!name.success) throw new CoreError('CONFLICT', diagnostic('market-invalid', 'Enter a store name.'));
+      return store.save(saved.map((m) => (m === current ? { ...m, name: name.data } : m)));
+    },
     browse: (id) =>
       snapshot(market(id), async (revision, entries) => ({
         revision,
@@ -97,13 +155,22 @@ export function createMarketReader(markets: readonly PluginMarket[]): Omit<Plugi
           entry.version !== request.version ||
           entry.apiVersion !== PLUGIN_API_VERSION
         ) {
-          throw new MarketError('The marketplace or installation state has changed. Refresh the list.');
+          throw new CoreError(
+            'CONFLICT',
+            diagnostic(
+              'PLUGIN_INSTALL_CHANGED',
+              'The marketplace or installation state has changed. Refresh the list.',
+            ),
+          );
         }
         const files = new Map<string, Uint8Array>();
         for (const [name, hash] of Object.entries(entry.files)) {
           const bytes = await read('plugins/' + entry.id + '/' + name);
           if (createHash('sha256').update(bytes).digest('hex') !== hash)
-            throw new MarketError('The marketplace files do not match the index.');
+            throw new CoreError(
+              'CONFLICT',
+              diagnostic('MARKET_INDEX_MISMATCH', 'The marketplace files do not match the index.'),
+            );
           files.set(name, bytes);
         }
         const manifest = JSON.parse(Buffer.from(files.get('package.json')!).toString());
@@ -114,7 +181,10 @@ export function createMarketReader(markets: readonly PluginMarket[]): Omit<Plugi
           manifest.type !== 'module' ||
           manifest.main !== 'index.js'
         ) {
-          throw new MarketError('Invalid plugin ID, version, entry point or API version.');
+          throw new CoreError(
+            'CONFLICT',
+            diagnostic('PLUGIN_PACKAGE_INVALID', 'Invalid plugin ID, version, entry point or API version.'),
+          );
         }
         return { market: request.market, files };
       }),

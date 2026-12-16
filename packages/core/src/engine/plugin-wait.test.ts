@@ -1,3 +1,4 @@
+import { problems } from './problems.js';
 /**
  * Tests plugin nodes that wait for an external response (execute + poll) and
  * plugin storage (ctx.store) through the workflow engine. Polling uses
@@ -12,7 +13,6 @@ import type {
   PluginNodeDef,
   PluginPollResult,
 } from '../plugins/types.js';
-import { prompts } from '../prompts/index.js';
 import type { TaskRecord } from '../records.js';
 import { testPlugin, type FakePlugin } from '../test-support/fakes.js';
 import {
@@ -25,7 +25,6 @@ import { agentNode, pluginNode, workflow } from '../test-support/workflows.js';
 import type { JsonValue } from '../json.js';
 import type { WorkflowDefinition } from '../workflow/types.js';
 
-const ko = prompts('ko');
 let t: TestEngine;
 
 beforeEach(() => {
@@ -107,7 +106,7 @@ async function advance(ms: number): Promise<void> {
 }
 
 describe('waits for response in plugin node', () => {
-  it('stores the polling state returned by execute along with node and plugin profile ID for external response waiting and proceeds to one step, leaving a plugin-wait', async () => {
+  it('saves polling state and emits plugin-wait without an extra task status change', async () => {
     const poll = vi.fn<Poll>(() => ({ done: false }));
     await open(waitPlugin({ poll }));
     const save = vi.spyOn(t.tasks, 'save');
@@ -115,7 +114,7 @@ describe('waits for response in plugin node', () => {
 
     const task = t.task(id);
     expect(task).toMatchObject({
-      status: 'waiting',
+      status: 'running',
       current: {
         node: 'w1',
         type: 'plugin',
@@ -126,31 +125,41 @@ describe('waits for response in plugin node', () => {
     });
     // Tasks waiting for external responses have neither a reason nor a message.
     expect(task).not.toHaveProperty('reason');
-    expect(task).not.toHaveProperty('message');
-    // Storing polling state includes external response waiting from the start. It does not store only polling
-    // state first.
+    expect(task).not.toHaveProperty('error');
     const saved = save.mock.calls.map(([record]) => structuredClone(record));
-    const withState = saved.filter((record) => record.current?.state);
+    const withState = saved.filter(
+      (record) => record.current?.state !== undefined,
+    );
     expect(withState.length).toBeGreaterThan(0);
-    expect(withState.every((record) => record.status === 'waiting')).toBe(true);
+    expect(withState.every((record) => record.status === 'running')).toBe(true);
     expect(withState[0]).toMatchObject({
-      status: 'waiting',
+      status: 'running',
       current: { use: 'test/wait', profile: 'profile_1' },
     });
     const events = await t.events(id);
-    expect(kinds(events).slice(-4)).toEqual([
+    expect(kinds(events).slice(-3)).toEqual([
       'status',
       'plugin-start',
       'plugin-wait',
-      'status',
     ]);
-    expect(events.at(-2)).toMatchObject({
+    expect(events.at(-1)).toMatchObject({
       kind: 'plugin-wait',
       state: { asked: 'Deploy now?' },
       intervalSeconds: 5,
       node: 'w1',
     });
-    expect(events.at(-1)).toMatchObject({ kind: 'status', status: 'waiting' });
+    expect(
+      events.filter(
+        (event) => event.kind === 'status' && event.status === 'running',
+      ),
+    ).toHaveLength(1);
+    expect((await t.engine.listWorkflows())[0]?.counts.active).toBe(1);
+    expect(
+      t.engine.listTasks({ status: 'running' }).map((task) => task.id),
+    ).toEqual([id]);
+    await expect(t.engine.deleteWorkflow('w')).rejects.toMatchObject({
+      code: 'CONFLICT',
+    });
     expect(JSON.stringify(events)).not.toContain('tok-1');
     expect(poll).not.toHaveBeenCalled();
     // No confirmation is needed, so no notification is sent.
@@ -174,7 +183,7 @@ describe('waits for response in plugin node', () => {
 
     await advance(5000);
     await advance(5000);
-    expect(t.task(id).status).toBe('waiting');
+    expect(t.task(id).status).toBe('running');
     expect(await t.events(id)).toHaveLength(before);
     await advance(5000);
 
@@ -198,7 +207,6 @@ describe('waits for response in plugin node', () => {
       'plugin-end',
       'node-end',
       'node-start',
-      'status',
       'prompt',
     ]);
     expect(kinds(events).filter((kind) => kind === 'plugin-wait')).toHaveLength(
@@ -239,9 +247,7 @@ describe('waits for response in plugin node', () => {
     expect(t.task(id)).toMatchObject({
       status: 'stopped',
       reason: 'error',
-      message: expect.stringContaining(
-        ko.reason.pluginOutput('test/wait', []).trim(),
-      ),
+      error: { code: 'PLUGIN_OUTPUT' },
     });
     expect((await t.events(id)).find((e) => e.kind === 'plugin-end')).toEqual(
       expect.objectContaining({ ok: false }),
@@ -249,28 +255,28 @@ describe('waits for response in plugin node', () => {
     expect(t.adapter.runs).toEqual([]);
   });
 
-  it.each<[string, Poll, () => string]>([
+  it.each<[string, Poll, () => import('../errors.js').Diagnostic]>([
     [
       'shows the thrown message',
       () => {
         throw new Error('Telegram 401');
       },
-      () => 'Telegram 401',
+      () => problems.pluginFailed('test/wait', 'Telegram 401'),
     ],
     [
       'reports a failure when the error has no message',
       () => Promise.reject(new Error('')),
-      () => ko.reason.pluginFailed('test/wait'),
+      () => problems.pluginFailed('test/wait'),
     ],
     [
       'rejects a response without done',
       () => ({ finished: true }) as unknown as PluginPollResult,
-      () => ko.reason.pluginPollReply('test/wait'),
+      () => problems.pluginPollReply('test/wait'),
     ],
     [
       'rejects an empty response',
       () => undefined as unknown as PluginPollResult,
-      () => ko.reason.pluginPollReply('test/wait'),
+      () => problems.pluginPollReply('test/wait'),
     ],
   ])(
     'if poll fails with %s error, stops further calls',
@@ -284,7 +290,7 @@ describe('waits for response in plugin node', () => {
       expect(t.task(id)).toMatchObject({
         status: 'stopped',
         reason: 'error',
-        message: reason(),
+        error: reason(),
       });
       expect(poll).toHaveBeenCalledOnce();
       expect((await t.events(id)).at(-2)).toMatchObject({
@@ -305,9 +311,7 @@ describe('waits for response in plugin node', () => {
     expect(t.task(id)).toMatchObject({
       status: 'stopped',
       reason: 'error',
-      message: expect.stringContaining(
-        ko.reason.pluginState('test/wait', []).trim(),
-      ),
+      error: { code: 'PLUGIN_STATE' },
     });
     expect(t.task(id).current).not.toHaveProperty('state');
     expect(kinds(await t.events(id))).not.toContain('plugin-wait');
@@ -320,7 +324,7 @@ describe('waits for response in plugin node', () => {
     const id = await trigger();
     await advance(5000);
 
-    expect(t.task(id)).toMatchObject({ status: 'waiting' });
+    expect(t.task(id)).toMatchObject({ status: 'running' });
     expect(t.task(id).current?.state).toBeNull();
     expect(poll.mock.calls[0]![0].state).toBeNull();
   });
@@ -385,19 +389,19 @@ describe('waits for response in plugin node', () => {
     // After that, the interval of the new definition is used.
     await advance(2000);
     expect(second).toHaveBeenCalledTimes(2);
-    expect(t.task(id).status).toBe('waiting');
+    expect(t.task(id).status).toBe('running');
   });
 
   it.each([
     [
       'missing node',
       () => testPlugin(),
-      () => ko.reason.pluginNodeMissing('test/wait'),
+      () => problems.pluginNodeMissing('test/wait'),
     ],
     [
       'missing poll',
       () => waitPlugin({ poll: undefined }),
-      () => ko.reason.pluginPollMissing('test/wait'),
+      () => problems.pluginPollMissing('test/wait'),
     ],
   ])(
     'after re-reading plugin settings, fails at next confirmation with %s',
@@ -411,7 +415,7 @@ describe('waits for response in plugin node', () => {
       expect(t.task(id)).toMatchObject({
         status: 'stopped',
         reason: 'error',
-        message: reason(),
+        error: reason(),
       });
     },
   );
@@ -427,7 +431,7 @@ describe('waits for response in plugin node', () => {
     expect(t.task(id)).toMatchObject({
       status: 'stopped',
       reason: 'error',
-      message: ko.reason.profileMissing('profile_1'),
+      error: problems.profileMissing('profile_1'),
     });
   });
 
@@ -454,7 +458,7 @@ describe('waits for response in plugin node', () => {
     expect(contexts[1]!.signal).toBe(contexts[0]!.signal);
     expect(contexts[1]!.task).toEqual(contexts[0]!.task);
     expect(t.task(id)).toMatchObject({
-      status: 'waiting',
+      status: 'running',
       title: 'Waiting for a reply',
     });
     expect(t.osNotices).toEqual([
@@ -479,12 +483,12 @@ describe('waits for response in plugin node', () => {
     });
     await t.engine.idle();
 
-    expect(t.task(waiting).status).toBe('waiting');
+    expect(t.task(waiting).status).toBe('running');
     expect(t.task(agent.id).status).toBe('running');
   });
 });
 
-describe('interrupts, resumes, re-executes, and re-enables external response waiting', () => {
+describe('plugin polling lifecycle', () => {
   /** Node that counts execute and poll calls. Execute returns a different polling state each time it is invoked. */
   function counting(poll: Poll = () => ({ done: false })) {
     let rounds = 0;
@@ -514,7 +518,7 @@ describe('interrupts, resumes, re-executes, and re-enables external response wai
     expect(task).toMatchObject({
       status: 'stopped',
       reason: 'interrupted',
-      message: ko.reason.interruptedByUser(),
+      error: problems.interruptedByUser(),
       current: { use: 'test/wait', profile: 'profile_1', state: { round: 1 } },
     });
     pending.resolve({ done: true, result: { answer: 'Late reply' } });
@@ -546,8 +550,8 @@ describe('interrupts, resumes, re-executes, and re-enables external response wai
     await t.engine.interrupt(id);
 
     const resumed = await t.engine.resume(id);
-    expect(resumed).toMatchObject({ status: 'waiting', current: { run } });
-    expect(resumed).not.toHaveProperty('message');
+    expect(resumed).toMatchObject({ status: 'running', current: { run } });
+    expect(resumed).not.toHaveProperty('error');
     await advance(0);
     expect(poll).toHaveBeenCalledOnce();
     expect(poll.mock.calls[0]![0].state).toEqual({ round: 1 });
@@ -567,7 +571,7 @@ describe('interrupts, resumes, re-executes, and re-enables external response wai
     const task = t.task(id);
     expect(task.current?.run).not.toBe(run);
     expect(task).toMatchObject({
-      status: 'waiting',
+      status: 'running',
       current: { state: { round: 2 } },
     });
     expect(t.tasks.runs(id)).toMatchObject([{ run, status: 'cancelled' }]);
@@ -626,7 +630,6 @@ describe('interrupts, resumes, re-executes, and re-enables external response wai
       'plugin-end',
       'node-end',
       'node-start',
-      'status',
       'prompt',
     ]);
     expect(t.osNotices).toEqual([]);
@@ -647,7 +650,7 @@ describe('interrupts, resumes, re-executes, and re-enables external response wai
     expect(t.task(id)).toMatchObject({
       status: 'stopped',
       reason: 'interrupted',
-      message: ko.reason.interruptedByExit(),
+      error: problems.interruptedByExit(),
     });
     expect(t.task(id).current).not.toHaveProperty('state');
     await t.engine.resume(id);
@@ -655,13 +658,13 @@ describe('interrupts, resumes, re-executes, and re-enables external response wai
 
     expect(execute).toHaveBeenCalledTimes(2);
     expect(t.task(id)).toMatchObject({
-      status: 'waiting',
+      status: 'running',
       current: { state: { round: 2 } },
     });
     expect(t.tasks.runs(id).map((run) => run.status)).toEqual(['cancelled']);
   });
 
-  it('keeps polling state disabled on external response waiting', async () => {
+  it('recovers an interrupted plugin that has no saved polling state', async () => {
     const { plugin } = counting();
     await open(plugin);
     const id = await trigger();
@@ -676,7 +679,7 @@ describe('interrupts, resumes, re-executes, and re-enables external response wai
     expect(t.task(id)).toMatchObject({
       status: 'stopped',
       reason: 'interrupted',
-      message: ko.reason.interruptedByExit(),
+      error: problems.interruptedByExit(),
     });
   });
 });

@@ -1,23 +1,13 @@
+export { LANGUAGES } from '../languages.js';
+import { CoreError, diagnostic } from '../errors.js';
 import type * as Api from './contracts.js';
 import type { SystemApi } from '../system/types.js';
 import type { ReadIcon } from '../plugins/types.js';
 
-export class EngineError extends Error {
-  constructor(
-    readonly code: Api.EngineErrorCode,
-    message: string,
-    readonly issues?: Api.Issue[],
-  ) {
-    super(message);
-    this.name = 'EngineError';
-  }
-}
+export { CoreError };
 
-export function runNotFound(run: string): EngineError {
-  return new EngineError(
-    'NOT_FOUND',
-    `Node run ${run} is no longer active. Completed runs cannot accept declarations.`,
-  );
+export function runNotFound(run: string): CoreError {
+  return new CoreError('NOT_FOUND', diagnostic('RUN_NOT_ACTIVE', `Node run ${run} is no longer active.`, { run }));
 }
 
 /**
@@ -42,16 +32,18 @@ export interface ChatApi {
 
 export interface PluginApi {
   listMarkets(): readonly Api.PluginMarket[];
+  marketSettings(): Api.MarketSettings;
+  changeMarket(request: Api.MarketChange): Promise<void>;
   browseMarket(id: string): Promise<Api.MarketCatalog>;
-  changePlugin(request: Api.PluginChange): Promise<Api.PluginInfo[]>;
-  listPlugins(): Api.PluginInfo[];
-  reloadPlugins(): Promise<Api.PluginInfo[]>;
+  changePlugin(request: Api.PluginChange, language?: Api.Language): Promise<Api.PluginInfo[]>;
+  listPlugins(language?: Api.Language): Api.PluginInfo[];
+  reloadPlugins(language?: Api.Language): Promise<Api.PluginInfo[]>;
   getPluginFolder(): Api.PluginFolder;
   getPluginIcon: ReadIcon;
   listProfiles(): Api.ProfileInfo[];
   createProfile(request: Api.CreateProfileRequest, origin?: RequestOrigin): Promise<Api.ProfileInfo>;
   updateProfile(id: string, request: Api.UpdateProfileRequest, origin?: RequestOrigin): Promise<Api.ProfileInfo>;
-  runProfileAction(id: string, action: string): Promise<Api.ProfileActionResult>;
+  runProfileAction(id: string, action: string): Promise<Api.CommandAck>;
   deleteProfile(id: string): Promise<void>;
 }
 
@@ -76,17 +68,20 @@ export interface ConversationApi extends ChatApi {
   listTasks(filter?: { workflow?: string; status?: Api.TaskStatus }): Api.TaskRecord[];
   getTask(id: string): Api.TaskDetail;
   getTaskByRunId(run: string): Api.TaskDetail;
+  getRunContext(run: string, view: Api.RunContextView): Promise<Api.RunContext>;
+  getRunResult(run: string, node: string): Api.TaskDetail['results'][string];
   getTaskEvents(id: string, after?: number, limit?: number): Promise<Api.TaskEvent[]>;
   sendMessage(task: string, text: string, display?: string): Promise<Api.TaskRecord>;
   answerApproval(task: string, approval: string, reply: Api.UserReply): Promise<Api.TaskRecord>;
   proceed(task: string): Promise<Api.TaskRecord>;
   rerun(task: string): Promise<Api.TaskRecord>;
-  close(task: string): Promise<Api.TaskRecord>;
+  close(task: string, memo?: string): Promise<Api.TaskRecord>;
+  submitInput(task: string, run: string, value: string): Promise<Api.TaskRecord>;
   resume(task: string): Promise<Api.TaskRecord>;
-  interrupt(task: string): Promise<Api.TaskRecord>;
+  interrupt(task: string, memo?: string): Promise<Api.TaskRecord>;
 
-  declareDone(run: string, raw: string): Promise<Api.DeclareResponse>;
-  declareAsk(run: string): Promise<Api.DeclareResponse>;
+  declareDone(run: string, raw: string): Promise<Api.CommandAck>;
+  declareAsk(run: string): Promise<Api.CommandAck>;
 }
 
 export interface EngineApi extends PluginApi, WorkflowApi, TriggerApi, ConversationApi {

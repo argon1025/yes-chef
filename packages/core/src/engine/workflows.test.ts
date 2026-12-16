@@ -97,7 +97,7 @@ describe('validateWorkflow', () => {
     await t.engine.listAgents();
     const saved = await t.engine.createWorkflow('w', definition);
     expect(saved.warnings).toMatchObject([
-      { code: 'unknown-model', node: 'work' },
+      { code: 'unknown-model', node: 'work', path: ['model'] },
     ]);
     expect(saved.definition).toEqual(definition);
     await t.engine.createTask('w', { trigger: 'manual', input: 'run' });
@@ -149,8 +149,16 @@ describe('validateWorkflow', () => {
     const saved = await t.engine.createWorkflow('w', definition);
     expect(saved.warnings).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ code: 'agent-unavailable', trigger: 't' }),
-        expect.objectContaining({ code: 'agent-unavailable', node: 'work' }),
+        expect.objectContaining({
+          code: 'agent-unavailable',
+          trigger: 't',
+          path: ['from', 'agent', 'agent'],
+        }),
+        expect.objectContaining({
+          code: 'agent-unavailable',
+          node: 'work',
+          path: ['agent'],
+        }),
       ]),
     );
     expect(saved.definition).toEqual(definition);
@@ -215,7 +223,21 @@ describe('validateWorkflow', () => {
     const result = await t.engine.validateWorkflow(definition);
 
     expect(result.errors).toEqual([
-      { code: 'cron-input', message: expect.any(String), trigger: 'daily' },
+      {
+        code: 'cron-input',
+        path: ['input'],
+        params: {
+          detail: [
+            {
+              code: 'value-type',
+              message: '(root) must be object',
+              params: { path: [], types: ['object'] },
+            },
+          ],
+        },
+        message: expect.any(String),
+        trigger: 'daily',
+      },
     ]);
     await expect(
       t.engine.createWorkflow('daily', definition),
@@ -409,7 +431,7 @@ describe('deletes a workflow along with the task', () => {
     await t.engine.interrupt(task.id);
     const record = t.task(task.id);
     delete record.reason;
-    delete record.message;
+    delete record.error;
     await t.tasks.save({ ...record, ...state });
     await t.engine.idle();
     return task.id;
@@ -437,7 +459,6 @@ describe('deletes a workflow along with the task', () => {
   it.each<[string, TaskState]>([
     ['Queued', { status: 'queued' }],
     ['Running', { status: 'running' }],
-    ['Waiting for a response', { status: 'waiting' }],
     ['Tool approval', { status: 'action-required', reason: 'approval' }],
   ])(
     'rejects and does not delete if a task with %s exists',
@@ -535,7 +556,10 @@ describe('getWorkflow, listWorkflows', () => {
     });
     await expect(t.engine.getWorkflow('broken')).rejects.toMatchObject({
       code: 'INVALID',
-      message: 'Broken file',
+      diagnostic: {
+        code: 'WORKFLOW_UNREADABLE',
+        params: { workflow: 'broken', detail: 'Broken file' },
+      },
     });
   });
 
@@ -572,17 +596,9 @@ describe('getWorkflow, listWorkflows', () => {
     const closed = await create();
     await t.engine.interrupt(interrupted);
     await t.engine.close(closed);
-    // Since only the visible states in the list matter, external response waiting is directly updated in the
-    // repository.
-    const waiting = await create();
-    await t.engine.interrupt(waiting);
-    const record = t.task(waiting);
-    delete record.reason;
-    delete record.message;
-    await t.tasks.save({ ...record, status: 'waiting' });
-    await t.engine.idle();
+    const queued = await create();
     expect(
-      [done, running, interrupted, closed, waiting].map((id) => {
+      [done, running, interrupted, closed, queued].map((id) => {
         const { status, reason } = t.task(id);
         return reason ? `${status}/${reason}` : status;
       }),
@@ -591,14 +607,17 @@ describe('getWorkflow, listWorkflows', () => {
       'running',
       'stopped/interrupted',
       'finished/closed',
-      'waiting',
+      'queued',
     ]);
 
     expect(await t.engine.listWorkflows()).toEqual([
       {
         id: 'broken',
         name: 'broken',
-        error: 'Broken file',
+        error: expect.objectContaining({
+          code: 'WORKFLOW_UNREADABLE',
+          params: { workflow: 'broken', detail: 'Broken file' },
+        }),
         file: '/data/workflows/broken/workflow.json',
         triggers: [],
         counts: { active: 0, attention: 0, finished: 0 },
@@ -607,7 +626,6 @@ describe('getWorkflow, listWorkflows', () => {
         id: 'w',
         name: 'Review',
         triggers: [{ id: 'manual', on: 'manual' }],
-        // A task waiting for an external response counts as active.
         counts: { active: 2, attention: 1, finished: 2 },
       },
     ]);
@@ -729,7 +747,11 @@ describe('settings, agent', () => {
         id: 'broken',
         permissionModes: [],
         models: [],
-        error: 'Configuration error',
+        error: {
+          code: 'AGENT_DISCOVERY',
+          message: 'Configuration error',
+          params: { agent: 'broken' },
+        },
       },
       {
         id: 'claude',
@@ -762,7 +784,11 @@ describe('settings, agent', () => {
         supports: { compact: true, stopHook: true },
         models: [],
         permissionModes: [{ id: 'auto', label: 'Auto', default: true }],
-        error: 'Sign in required',
+        error: {
+          code: 'AGENT_DISCOVERY',
+          message: 'Sign in required',
+          params: { agent: 'codex' },
+        },
       },
     ]);
   });

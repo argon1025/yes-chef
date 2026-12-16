@@ -7,7 +7,7 @@ import { settleWithin } from './closing.js';
 
 export const SMOKE_FLAG = '--smoke';
 
-const REQUIRED_NODES = ['chef-core/notify', 'chef-core/set-title'];
+const REQUIRED_NODES = ['chef-core/notify', 'chef-core/set-title', 'chef-core/wait', 'chef-core/write-file'];
 
 const STEP_TIMEOUT_MS = 30_000;
 
@@ -62,13 +62,14 @@ function checkPlugins(body: unknown) {
   if (!Array.isArray(body)) throw new Error(`expected a list, got ${JSON.stringify(body)}`);
   const extra = body.find((plugin) => plugin.builtin && plugin.id !== 'chef-core');
   if (extra) throw new Error('unexpected builtin plugin ' + extra.id);
+  const plugin = (body as Partial<PluginInfo>[]).find((item) => item.builtin && item.id === 'chef-core');
+  if (!plugin) throw new Error('plugin chef-core is missing');
+  if (plugin.error) throw new Error('plugin chef-core failed: ' + plugin.error);
   for (const use of REQUIRED_NODES) {
-    const [id] = use.split('/');
-    const plugin = (body as Partial<PluginInfo>[]).find((item) => item.builtin && item.id === id);
-    if (!plugin) throw new Error(`plugin ${id} is missing`);
-    if (plugin.error) throw new Error(`plugin ${id} failed: ${plugin.error}`);
-    if (!plugin.nodes?.some((node) => node.use === use)) throw new Error(`plugin ${id} has no node ${use}`);
+    if (!plugin.nodes?.some((node) => node.use === use)) throw new Error('Missing node ' + use);
   }
+  if (!plugin.sources?.some((source) => source.use === 'chef-core/files'))
+    throw new Error('Missing source chef-core/files');
 }
 
 function fail(step: string, error: unknown): SmokeResult {

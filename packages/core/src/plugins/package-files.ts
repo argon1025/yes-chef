@@ -1,7 +1,8 @@
+import { CoreError, diagnostic } from '../errors.js';
 import { lstat, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { isAbsent } from '../files.js';
-import { MarketError, type MarketPackage } from './types.js';
+import type { MarketPackage } from './types.js';
 
 const originFile = '.yes-chef-market';
 const backupName = '.yes-chef-previous';
@@ -46,7 +47,10 @@ export async function changePackage<T>(
     (await info(backup)) ||
     (owner ? !current?.isDirectory() || (await origin(code)) !== owner : current || !pack)
   ) {
-    throw new MarketError('The plugin folder has changed. Reload plugins and check again.');
+    throw new CoreError(
+      'CONFLICT',
+      diagnostic('PLUGIN_INSTALL_CHANGED', 'The plugin folder has changed. Reload plugins and check again.'),
+    );
   }
   const temp = await mkdtemp(join(root, '.yes-chef-'));
   try {

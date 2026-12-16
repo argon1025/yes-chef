@@ -1,5 +1,14 @@
+import { diagnostic, type Diagnostic } from '../errors.js';
 import { parseTemplate } from '../workflow/template.js';
-import { describeRef, isBuiltinRef, isLiteral, isTemplate, parseRef, readProperty } from '../workflow/refs.js';
+import {
+  inputBindingError,
+  describeRef,
+  isBuiltinRef,
+  isLiteral,
+  isTemplate,
+  parseRef,
+  readProperty,
+} from '../workflow/refs.js';
 import { INPUT_REF, type AgentNode, type BuiltinRef, type NodeBinding } from '../workflow/types.js';
 import { toText, type JsonValue } from '../json.js';
 
@@ -12,18 +21,20 @@ export interface ValueLookup {
   name(nodeId: string): string;
 }
 
-export type Resolved<T = JsonValue> = { ok: true; value: T } | { ok: false; error: string };
+export type Resolved<T = JsonValue> = { ok: true; value: T } | { ok: false; error: Diagnostic };
 
-type RefResolved = { ok: true; value: JsonValue } | { ok: false; error: string; missing?: true };
+type RefResolved = { ok: true; value: JsonValue } | { ok: false; error: Diagnostic; missing?: true };
 
 export function resolveRef(ref: string, lookup: ValueLookup): RefResolved {
   if (ref.startsWith('$')) {
     const value = isBuiltinRef(ref) ? lookup.builtins?.[ref] : undefined;
-    return value === undefined ? { ok: false, error: `Unknown built-in variable: ${ref}` } : { ok: true, value };
+    return value === undefined
+      ? { ok: false, error: diagnostic('UNKNOWN_BUILTIN', `Unknown built-in variable: ${ref}`, { ref }) }
+      : { ok: true, value };
   }
   const parsed = parseRef(ref);
   if (parsed === null) {
-    return { ok: false, error: `Invalid reference syntax: "${ref}".` };
+    return { ok: false, error: diagnostic('INVALID_REF', `Invalid reference syntax: "${ref}".`, { ref }) };
   }
   const { source, property } = parsed;
   const shown = describeRef(parsed, (id) => lookup.name(id));
@@ -35,10 +46,23 @@ export function resolveRef(ref: string, lookup: ValueLookup): RefResolved {
     const found = lookup.result(source);
     const name = lookup.name(source);
     if (found.status === 'not-run') {
-      return { ok: false, error: `Reference "${shown}" has no value because node "${name}" has not run.` };
+      return {
+        ok: false,
+        error: diagnostic('REF_NOT_RUN', `Reference "${shown}" has no value because node "${name}" has not run.`, {
+          ref: shown,
+          node: name,
+        }),
+      };
     }
     if (found.status === 'no-result') {
-      return { ok: false, error: `Reference "${shown}" has no value because node "${name}" produces no result.` };
+      return {
+        ok: false,
+        error: diagnostic(
+          'REF_NO_RESULT',
+          `Reference "${shown}" has no value because node "${name}" produces no result.`,
+          { ref: shown, node: name },
+        ),
+      };
     }
     whole = found.value;
   }
@@ -50,17 +74,25 @@ export function resolveRef(ref: string, lookup: ValueLookup): RefResolved {
   if (found.reason === 'not-object') {
     return {
       ok: false,
-      error: `Cannot read property "${property}" in reference "${shown}" because the ${owner} is not an object.`,
+      error: diagnostic(
+        'REF_NOT_OBJECT',
+        `Cannot read property "${property}" in reference "${shown}" because the ${owner} is not an object.`,
+        { ref: shown, property },
+      ),
     };
   }
   return {
     ok: false,
-    error: `Reference "${shown}" points to a missing property "${property}" in the ${owner}.`,
+    error: diagnostic(
+      'REF_MISSING_PROPERTY',
+      `Reference "${shown}" points to a missing property "${property}" in the ${owner}.`,
+      { ref: shown, property },
+    ),
     missing: true,
   };
 }
 
-function resolveTemplate(template: string, lookup: ValueLookup): Resolved<string> {
+export function resolveTemplate(template: string, lookup: ValueLookup): Resolved<string> {
   let text = '';
   for (const part of parseTemplate(template)) {
     if (part.kind === 'text') {
@@ -88,7 +120,7 @@ export function resolveInputs(
   for (const [key, binding] of Object.entries(inputs ?? {})) {
     const resolved = resolveBinding(binding, lookup);
     if (!resolved.ok) {
-      return { ok: false, error: `Input "${key}": ${resolved.error}` };
+      return { ok: false, error: inputBindingError(key, resolved.error) };
     }
     entries.push([key, resolved.value]);
   }
@@ -99,5 +131,10 @@ export function resolvePrompt(prompt: AgentNode['prompt'], lookup: ValueLookup):
   if (!isTemplate(prompt)) return { ok: true, value: prompt };
   const resolved = resolveTemplate(prompt.template, lookup);
   if (resolved.ok) return resolved;
-  return { ok: false, error: `Could not resolve a value in the prompt. ${resolved.error}` };
+  return {
+    ok: false,
+    error: diagnostic('PROMPT_BINDING', `Could not resolve a value in the prompt. ${resolved.error.message}`, {
+      cause: resolved.error,
+    }),
+  };
 }

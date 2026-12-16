@@ -59,7 +59,12 @@ function DialogPanel({
         >
           <Modal.Content
             aria-modal="true"
-            className={cx('w-dialog', widths[size], size === 'lg' && bodyLayout !== 'fit' && 'h-[80vh]')}
+            className={cx(
+              'w-dialog',
+              widths[size],
+              size === 'lg' && bodyLayout !== 'fit' && 'h-[80vh]',
+              xl && bodyLayout === 'fit' && 'h-auto',
+            )}
             onOpenAutoFocus={(event) => {
               event.preventDefault();
               const fields = body.current!.querySelectorAll<HTMLElement>(
@@ -93,6 +98,7 @@ function DialogPanel({
               ref={body}
               className={cx(
                 'w-scroll min-h-0',
+                xl && bodyLayout === 'fit' && 'flex flex-col',
                 bodyLayout === 'fit' ? 'flex-initial' : 'flex-1',
                 bodyLayout === 'fill' ? 'overflow-hidden' : 'overflow-y-auto p-4',
               )}

@@ -1,12 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { canInterrupt, isLive, isState, TASK_GROUP } from './records.js';
+import {
+  canInterrupt,
+  needsQuitConfirmation,
+  isState,
+  TASK_GROUP,
+} from './records.js';
 import type { TaskGroup, TaskState, TaskStatus } from './records.js';
 
 /** All pairs of state and reason. */
 const STATES: TaskState[] = [
   { status: 'queued' },
   { status: 'running' },
-  { status: 'waiting' },
   { status: 'action-required', reason: 'question' },
   { status: 'action-required', reason: 'approval' },
   { status: 'action-required', reason: 'review' },
@@ -15,6 +19,7 @@ const STATES: TaskState[] = [
   { status: 'stopped', reason: 'interrupted' },
   { status: 'finished', reason: 'done' },
   { status: 'finished', reason: 'closed' },
+  { status: 'finished', reason: 'failed' },
 ];
 
 const nameOf = (state: TaskState) =>
@@ -24,7 +29,6 @@ describe('TASK_GROUP', () => {
   it.each<[TaskStatus, TaskGroup]>([
     ['queued', 'active'],
     ['running', 'active'],
-    ['waiting', 'active'],
     ['action-required', 'attention'],
     ['stopped', 'attention'],
     ['finished', 'finished'],
@@ -43,27 +47,41 @@ describe('isState', () => {
   });
 });
 
-describe('isLive', () => {
-  it('tasks that stop when app closes are pending, running, and tool usage approval', () => {
-    expect(STATES.filter(isLive).map(nameOf)).toEqual([
-      'queued',
-      'running',
-      'action-required/approval',
-    ]);
+describe('needsQuitConfirmation', () => {
+  it('warns about queued and running work and pending tool approvals', () => {
+    expect(
+      STATES.filter((state) =>
+        needsQuitConfirmation({ ...state, current: null }),
+      ).map(nameOf),
+    ).toEqual(['queued', 'running', 'action-required/approval']);
   });
 
-  it('counts nodes that terminate on window close. External response waiting is not counted', () => {
-    expect(STATES.filter(isLive)).toHaveLength(3);
-    expect(isLive({ status: 'waiting' })).toBe(false);
+  it('allows polling to pause silently but warns while the plugin is still sending the request', () => {
+    const current = {
+      type: 'plugin' as const,
+      run: 'r1',
+      node: 'n1',
+      nodeName: 'Check',
+      use: 'demo/check',
+      startedAt: '2026-12-11T00:00:00.000Z',
+    };
+    expect(needsQuitConfirmation({ status: 'running', current })).toBe(true);
+    for (const state of [null, false, 0, { job: 1 }]) {
+      const task = {
+        status: 'running' as const,
+        current: { ...current, state },
+      };
+      expect(canInterrupt(task)).toBe(true);
+      expect(needsQuitConfirmation(task)).toBe(false);
+    }
   });
 });
 
 describe('canInterrupt', () => {
-  it('tasks that can be terminated are those that stop when app closes and external response waiting', () => {
+  it('allows interruptions for active tasks and pending tool approvals', () => {
     expect(STATES.filter(canInterrupt).map(nameOf)).toEqual([
       'queued',
       'running',
-      'waiting',
       'action-required/approval',
     ]);
   });

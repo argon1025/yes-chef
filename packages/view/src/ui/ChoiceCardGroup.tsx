@@ -12,6 +12,7 @@ interface CardOption<T> {
 }
 
 interface Props<T extends string> {
+  id?: string;
   label: string;
   options: readonly CardOption<T>[];
   value: NoInfer<T>;
@@ -22,6 +23,7 @@ interface Props<T extends string> {
 }
 
 export function ChoiceCardGroup<const T extends string>({
+  id: fieldId,
   label,
   options,
   value,
@@ -35,6 +37,7 @@ export function ChoiceCardGroup<const T extends string>({
   const errorId = error ? id + '-error' : undefined;
   return (
     <fieldset
+      id={fieldId}
       role="radiogroup"
       aria-labelledby={id}
       aria-invalid={!!error}

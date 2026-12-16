@@ -60,6 +60,7 @@ function setup(options: Setup = {}) {
     'GET /api/cli-link': options.cli ?? { linked: false, target: TARGET },
     'POST /api/cli-link': options.linked ?? { linked: true, target: TARGET },
     'GET /api/update': options.update ?? updateInfo(),
+    'GET /api/plugin-market-settings': { defaults: [], custom: [] },
     'GET /api/plugins/folder': options.folder ?? { path: FOLDER },
   });
   renderWithClient(
@@ -97,7 +98,16 @@ describe('SettingsScreen', () => {
     stubFetch({
       'GET /api/config': () =>
         fail
-          ? json({ error: { code: 'INTERNAL', message: '읽지 못함' } }, 500)
+          ? json(
+              {
+                error: {
+                  code: 'INTERNAL',
+                  reason: 'TEST_ERROR',
+                  message: '읽지 못함',
+                },
+              },
+              500,
+            )
           : config(),
       'GET /api/health': {
         ok: true,
@@ -108,6 +118,7 @@ describe('SettingsScreen', () => {
       'GET /api/agents': [],
       'GET /api/cli-link': { linked: true, target: TARGET },
       'GET /api/update': updateInfo(),
+      'GET /api/plugin-market-settings': { defaults: [], custom: [] },
       'GET /api/plugins/folder': { path: FOLDER },
     });
     renderWithClient(<SettingsScreen />, client);
@@ -133,6 +144,7 @@ describe('SettingsScreen', () => {
       'A2UI',
       'API 포트',
       'CLI 연결',
+      '플러그인 스토어',
       '플러그인 폴더',
       '버전과 업데이트',
     ]);
@@ -140,7 +152,12 @@ describe('SettingsScreen', () => {
 
   it('shows the reason next to the item when save fails and returns to the saved value', async () => {
     const message = '선택한 언어를 사용할 수 없습니다.';
-    setup({ put: json({ error: { code: 'INVALID', message } }, 422) });
+    setup({
+      put: json(
+        { error: { code: 'INVALID', reason: 'TEST_ERROR', message } },
+        422,
+      ),
+    });
     const select = await screen.findByRole('combobox', { name: '언어' });
 
     await userEvent.selectOptions(select, 'en');
@@ -187,7 +204,16 @@ describe('SettingsScreen: theme', () => {
   it('displays the previous theme and error on save failure', async () => {
     setup({
       appConfig: config({ theme: 'light' }),
-      put: json({ error: { code: 'INTERNAL', message: 'Write failed' } }, 500),
+      put: json(
+        {
+          error: {
+            code: 'INTERNAL',
+            reason: 'TEST_ERROR',
+            message: 'Write failed',
+          },
+        },
+        500,
+      ),
     });
     await userEvent.click(await screen.findByRole('radio', { name: '다크' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Write failed');
@@ -247,7 +273,13 @@ describe('displays agent settings in SettingsScreen', () => {
   it('shows error message in the area when agent list fails to load', async () => {
     setup({
       agents: json(
-        { error: { code: 'INTERNAL', message: 'Adapter error' } },
+        {
+          error: {
+            code: 'INTERNAL',
+            reason: 'TEST_ERROR',
+            message: 'Adapter error',
+          },
+        },
         500,
       ),
     });
@@ -427,7 +459,11 @@ describe('SettingsScreen: CLI connection', () => {
         linked: false,
         target: TARGET,
         manual,
-        error: 'EACCES: permission denied',
+        error: {
+          code: 'CLI_LINK_FAILED',
+          message: 'EACCES: permission denied',
+          params: { target: TARGET },
+        },
       },
     });
     const cli = await section('CLI 연결');
@@ -518,7 +554,7 @@ describe('SettingsScreen: plugin folder', () => {
     const folder = await section('플러그인 폴더');
 
     expect(await within(folder).findByRole('alert')).toHaveTextContent(
-      '플러그인 폴더 경로를 불러오지 못했습니다. No path',
+      '플러그인 폴더 경로를 불러오지 못했습니다. (No path)',
     );
   });
 

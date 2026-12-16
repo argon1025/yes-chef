@@ -140,7 +140,7 @@ function ExistingComposer({ chat, workflows }: { chat: ChatRecord; workflows: Ta
         isBusy(chat.status) ? (
           <Button variant="quiet" disabled={stop.isPending} onClick={() => stop.mutate(chat.id)}>
             <Icons.Square size={12} />
-            {t('action.interrupt')}
+            {t('screen.chat.interrupt')}
           </Button>
         ) : null
       }

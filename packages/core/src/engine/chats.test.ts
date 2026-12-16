@@ -1,9 +1,10 @@
+import { problems } from './problems.js';
+import { prompts } from '../prompts/index.js';
 import { readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { AgentUnavailableError } from '../agents/adapter.js';
-import { API_URL_ENV, CHAT_ID_ENV, RUN_ID_ENV } from '../config/types.js';
-import { prompts } from '../prompts/index.js';
+import { API_URL_ENV, CHAT_ID_ENV, RUN_ID_ENV } from '../agents/node-cli.js';
 import type { ChatEvent } from '../records.js';
 import { FakeAdapter, type FakeRun } from '../test-support/fake-adapter.js';
 import {
@@ -15,7 +16,6 @@ import {
 import { agentNode, workflow } from '../test-support/workflows.js';
 import { chatTitle } from './chats.js';
 
-const ko = prompts('ko');
 let t: TestEngine;
 afterEach(async () => {
   await t.cleanup();
@@ -77,9 +77,9 @@ describe('creates conversation', () => {
     ]);
     expect(run.options).toMatchObject({
       cwd: join(t.paths.chats, 'chat_1', 'workspace'),
-      systemPrompt: ko.chatSystem({ agents: ['claude'] }),
+      systemPrompt: prompts.chatSystem,
       model: 'sonnet',
-      denyMessage: ko.toolDenied(),
+      denyMessage: prompts.toolDenied,
       allowCli: true,
     });
     expect(run.options.resumeSessionId).toBeUndefined();
@@ -302,7 +302,7 @@ describe('target workflow', () => {
       { id: 'deploy', name: 'Deploy' },
     ];
     expect(t.adapter.last.sent).toEqual([
-      `Combine these two\n\n${ko.chatTargets(targets)}`,
+      `Combine these two\n\n${prompts.chatTargets(targets)}`,
     ]);
     expect(await eventsOf('user')).toEqual([
       expect.objectContaining({
@@ -354,7 +354,7 @@ describe('target workflow', () => {
     await t.engine.idle();
 
     expect(run.sent.at(-1)).toBe(
-      `This too\n\n${ko.chatTargets([{ id: 'deploy', name: 'Deploy' }])}`,
+      `This too\n\n${prompts.chatTargets([{ id: 'deploy', name: 'Deploy' }])}`,
     );
     expect((await eventsOf('user')).map((event) => event.text)).toEqual([
       'Create a review workflow',
@@ -506,10 +506,9 @@ describe('tool usage approval', () => {
     });
     expect(t.osNotices.at(-1)).toEqual({
       kind: 'approval',
-      ...ko.chatNotification('approval', {
-        chat: 'Create a review workflow',
-        tool: 'Bash',
-      }),
+      chat: 'Create a review workflow',
+      tool: 'Bash',
+
       chatId: 'chat_1',
     });
 
@@ -611,9 +610,9 @@ describe('reports error', () => {
     await t.engine.idle();
 
     expect(t.chat('chat_1').status).toBe('idle');
-    const message = ko.reason.turnFailed('Usage limit');
+    const error = problems.turnFailed('Usage limit');
     expect(await eventsOf('turn-end')).toEqual([
-      expect.objectContaining({ ok: false, message }),
+      expect.objectContaining({ ok: false, error }),
     ]);
     expect(t.osNotices.at(-1)).toMatchObject({
       kind: 'error',
@@ -629,7 +628,9 @@ describe('reports error', () => {
 
     expect(t.chat('chat_1').status).toBe('idle');
     expect(await eventsOf('error')).toEqual([
-      expect.objectContaining({ message: ko.reason.chatClosed('signal 9') }),
+      expect.objectContaining({
+        error: problems.chatClosed('signal 9'),
+      }),
     ]);
   });
 
@@ -646,7 +647,7 @@ describe('reports error', () => {
     expect(chat.status).toBe('idle');
     expect(await eventsOf('error')).toEqual([
       expect.objectContaining({
-        message: ko.reason.agentUnavailable('claude is missing'),
+        error: problems.agentUnavailable('claude is missing'),
       }),
     ]);
 
@@ -665,7 +666,9 @@ describe('reports error', () => {
 
     expect(t.chat('chat_1').status).toBe('idle');
     expect(await eventsOf('error')).toEqual([
-      expect.objectContaining({ message: ko.reason.unknownAgent('claude') }),
+      expect.objectContaining({
+        error: problems.unknownAgent('claude'),
+      }),
     ]);
   });
 });
@@ -677,7 +680,8 @@ describe('triggers notification', () => {
 
     const done = {
       kind: 'done',
-      ...ko.chatNotification('done', { chat: 'Create a review workflow' }),
+      chat: 'Create a review workflow',
+
       chatId: 'chat_1',
     };
     expect(t.osNotices).toEqual([done]);
@@ -702,7 +706,9 @@ describe('resumes conversation', () => {
     expect(t.chat('chat_1')).toMatchObject({ status: 'idle', sessionId: 's1' });
     expect(t.chat('chat_1')).not.toHaveProperty('approval');
     expect(await eventsOf('error')).toEqual([
-      expect.objectContaining({ message: ko.reason.interruptedByExit() }),
+      expect.objectContaining({
+        error: problems.chatInterruptedByExit(),
+      }),
     ]);
     await t.engine.sendChatMessage('chat_1', { text: 'Resume' });
     await t.engine.idle();

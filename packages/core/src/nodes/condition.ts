@@ -1,4 +1,4 @@
-import type { ConditionErrors } from './types.js';
+import { diagnostic } from '../errors.js';
 import { sameValue, defined, toText, type JsonValue } from '../json.js';
 import { EMPTY_OPS, type ConditionNode, type ConditionOp } from '../workflow/types.js';
 import { resolveRef, type Resolved, type ValueLookup } from './bindings.js';
@@ -8,17 +8,13 @@ interface ConditionJudgement {
   result: boolean;
 }
 
-export function judgeCondition(
-  node: ConditionNode,
-  lookup: ValueLookup,
-  reason: ConditionErrors,
-): Resolved<ConditionJudgement> {
+export function judgeCondition(node: ConditionNode, lookup: ValueLookup): Resolved<ConditionJudgement> {
   const found = resolveRef(node.left, lookup);
   if (!found.ok && !(found.missing && EMPTY_OPS.includes(node.op))) {
     return { ok: false, error: found.error };
   }
   const left = found.ok ? found.value : undefined;
-  const result = evaluateCondition(left, node.op, node.right, reason);
+  const result = evaluateCondition(left, node.op, node.right);
   return result.ok ? { ok: true, value: defined({ left, result: result.value }) } : result;
 }
 
@@ -26,13 +22,14 @@ export function evaluateCondition(
   left: JsonValue | undefined,
   op: ConditionOp,
   right: JsonValue | undefined,
-  reason: ConditionErrors,
 ): Resolved<boolean> {
   if (op === 'empty' || op === 'not-empty') {
     return { ok: true, value: isEmpty(left) === (op === 'empty') };
   }
-  if (left === undefined) return { ok: false, error: reason.conditionMissing('left') };
-  if (right === undefined) return { ok: false, error: reason.conditionMissing('right') };
+  if (left === undefined)
+    return { ok: false, error: diagnostic('CONDITION_LEFT_MISSING', 'The value to compare is missing.') };
+  if (right === undefined)
+    return { ok: false, error: diagnostic('CONDITION_RIGHT_MISSING', 'The comparison value is missing.') };
   const ok = (value: boolean) => ({ ok: true as const, value });
   switch (op) {
     case 'eq':
@@ -41,7 +38,14 @@ export function evaluateCondition(
     case 'contains':
     case 'not-contains': {
       if (typeof left !== 'string' && !Array.isArray(left))
-        return { ok: false, error: reason.conditionContains(op, shown(left)) };
+        return {
+          ok: false,
+          error: diagnostic(
+            op === 'contains' ? 'CONDITION_CONTAINS' : 'CONDITION_NOT_CONTAINS',
+            `The ${op === 'contains' ? 'Contains' : 'Does not contain'} operator only supports strings and arrays. Received ${shown(left)}.`,
+            { value: shown(left) },
+          ),
+        };
       const found = typeof left === 'string' ? left.includes(toText(right)) : left.some((item) => equals(item, right));
       return ok(found === (op === 'contains'));
     }
@@ -52,9 +56,17 @@ export function evaluateCondition(
   }
   const a = toNumber(left);
   const b = toNumber(right);
-  if (a === undefined) return { ok: false, error: reason.conditionNumber('left', shown(left)) };
-  if (b === undefined) return { ok: false, error: reason.conditionNumber('right', shown(right)) };
+  if (a === undefined) return { ok: false, error: invalidNumber('left', shown(left)) };
+  if (b === undefined) return { ok: false, error: invalidNumber('right', shown(right)) };
   return ok({ gt: a > b, gte: a >= b, lt: a < b, lte: a <= b }[op]);
+}
+
+function invalidNumber(side: 'left' | 'right', value: string) {
+  return diagnostic(
+    side === 'left' ? 'CONDITION_LEFT_NUMBER' : 'CONDITION_RIGHT_NUMBER',
+    `Numeric comparisons require numbers or numeric strings. The ${side} operand cannot be converted to a number: ${value}`,
+    { value },
+  );
 }
 
 function isEmpty(value: JsonValue | undefined): boolean {

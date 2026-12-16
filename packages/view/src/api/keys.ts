@@ -8,7 +8,8 @@ export const queryKeys = {
   plugins: ['plugins'] as const,
   pluginList: (language?: Language) => ['plugins', language ?? null] as const,
   markets: ['plugin-markets'] as const,
-  catalog: (market: string) => ['market-catalog', market] as const,
+  marketSettings: ['plugin-markets', 'settings'] as const,
+  catalog: (market: string) => ['plugin-markets', 'catalog', market] as const,
   pluginFolder: ['plugin-folder'] as const,
   profiles: ['profiles'] as const,
   workflows: {

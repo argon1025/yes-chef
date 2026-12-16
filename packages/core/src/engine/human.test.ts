@@ -1,5 +1,6 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { problems } from './problems.js';
 import { prompts } from '../prompts/index.js';
+import { afterEach, describe, expect, it } from 'vitest';
 import type { PluginContext } from '../plugins/types.js';
 import { FakeAdapter } from '../test-support/fake-adapter.js';
 import { testPlugin } from '../test-support/fakes.js';
@@ -18,7 +19,6 @@ import {
 } from '../test-support/workflows.js';
 import type { WorkflowDefinition } from '../workflow/types.js';
 
-const ko = prompts('ko');
 let t: TestEngine;
 afterEach(async () => {
   await t.cleanup();
@@ -109,7 +109,7 @@ describe('sendMessage', () => {
       expect(t.adapter.last.runId).toBe('run_1');
       expect(t.adapter.last.options.resumeSessionId).toBe('S1');
       expect(t.task(id).reason).toBeUndefined();
-      expect(t.task(id).message).toBeUndefined();
+      expect(t.task(id).error).toBeUndefined();
     },
   );
 
@@ -344,7 +344,7 @@ describe('interrupt', () => {
     expect(task).toMatchObject({
       status: 'stopped',
       reason: 'interrupted',
-      message: ko.reason.interruptedByUser(),
+      error: problems.interruptedByUser(),
     });
     expect(run.interrupts).toBe(1);
     expect(run.closed).toBe(true);
@@ -418,7 +418,8 @@ describe('interrupt', () => {
       input: 'y',
     });
     await t.engine.idle();
-    await t.engine.interrupt(queued.id);
+    await t.engine.interrupt(queued.id, '  ');
+    expect(t.task(queued.id).statusMemo).toBeUndefined();
     await finish();
     expect(t.task(first).current!.node).toBe('n2');
     expect(t.task(queued.id)).toMatchObject({
@@ -473,11 +474,11 @@ describe('resume', () => {
     const next = t.adapter.last;
     expect(next.runId).toBe('run_1');
     expect(next.options.resumeSessionId).toBe('S1');
-    expect(next.sent).toEqual([ko.resume()]);
+    expect(next.sent).toEqual([prompts.resume]);
     await t.engine.idle();
     expect((await t.events(id)).at(-1)).toMatchObject({
       kind: 'prompt',
-      text: ko.resume(),
+      text: prompts.resume,
     });
   });
 
@@ -551,7 +552,10 @@ describe('waits for external response', () => {
         ],
       },
     );
-    expect(t.task(id).status).toBe('waiting');
+    expect(t.task(id)).toMatchObject({
+      status: 'running',
+      current: { state: { asked: true } },
+    });
     return id;
   }
 
@@ -562,22 +566,25 @@ describe('waits for external response', () => {
     expect(task).toMatchObject({
       status: 'stopped',
       reason: 'interrupted',
-      message: ko.reason.interruptedByUser(),
+      error: problems.interruptedByUser(),
       current: { use: 'test/wait', state: { asked: true } },
     });
     await t.engine.idle();
     expect(t.osNotices).toHaveLength(notices);
   });
 
-  it('returns to external response waiting without execute after resuming', async () => {
+  it('resumes polling without sending another request', async () => {
     const id = await waiting();
     const run = t.task(id).current!.run;
     await t.engine.interrupt(id);
     const task = await t.engine.resume(id);
     await t.engine.idle();
 
-    expect(task).toMatchObject({ status: 'waiting', current: { run } });
-    expect(t.task(id)).not.toHaveProperty('message');
+    expect(task).toMatchObject({
+      status: 'running',
+      current: { run, state: { asked: true } },
+    });
+    expect(t.task(id)).not.toHaveProperty('error');
     // The `execute` was not called again.
     expect(
       kinds(await t.events(id)).filter((kind) => kind === 'plugin-start'),
@@ -599,4 +606,186 @@ describe('waits for external response', () => {
       reason: 'closed',
     });
   });
+});
+
+describe('user input and branching', () => {
+  const review = () =>
+    workflow(
+      [
+        {
+          id: 'answer',
+          name: 'Review',
+          type: 'user-input',
+          question: { template: 'Approve {{input}}?' },
+          options: ['1', 'other'],
+        },
+        {
+          id: 'route',
+          name: 'Route',
+          type: 'switch',
+          left: 'answer',
+          cases: [
+            { id: 'number', value: 1 },
+            { id: 'text', value: '1' },
+          ],
+        },
+        {
+          id: 'ok',
+          name: 'Approved',
+          type: 'end',
+          outcome: 'done',
+          memo: { template: 'Approved {{input}}' },
+        },
+        {
+          id: 'reject',
+          name: 'Rejected',
+          type: 'end',
+          outcome: 'failed',
+          memo: { template: 'Rejected {{answer}}' },
+        },
+      ],
+      {
+        edges: [
+          { from: 'answer', to: 'route' },
+          { from: 'route', to: 'reject', when: 'number' },
+          { from: 'route', to: 'ok', when: 'text' },
+          { from: 'route', to: 'reject', when: 'default' },
+        ],
+      },
+    );
+
+  it('restores a pending choice and accepts one answer without starting an agent', async () => {
+    const id = await open(review());
+    expect(t.osNotices).toMatchObject([{ kind: 'question', taskId: id }]);
+    expect(t.adapter.runs).toHaveLength(0);
+    t = await t.restart();
+    expect(t.task(id)).toMatchObject({
+      status: 'action-required',
+      reason: 'question',
+      current: {
+        run: 'run_1',
+        inputRequest: { question: 'Approve x?', options: ['1', 'other'] },
+      },
+    });
+    await expect(
+      t.engine.submitInput(id, 'run_1', 'unknown'),
+    ).rejects.toMatchObject({ code: 'INVALID' });
+    const first = t.engine.submitInput(id, 'run_1', '1');
+    const second = t.engine.submitInput(id, 'run_1', 'other');
+    await expect(first).resolves.toMatchObject({
+      status: 'finished',
+      reason: 'done',
+      statusMemo: 'Approved x',
+    });
+    await expect(second).rejects.toMatchObject({ code: 'CONFLICT' });
+    expect(t.tasks.runs(id)).toMatchObject([
+      { node: 'answer', status: 'done', result: '1' },
+      { node: 'route', status: 'done' },
+      { node: 'ok', status: 'done' },
+    ]);
+    expect(await t.events(id)).toContainEqual(
+      expect.objectContaining({ kind: 'switch', left: '1', branch: 'text' }),
+    );
+  });
+
+  it('uses the fallback and distinguishes a failed task from a failed run', async () => {
+    const id = await open(review());
+    await t.engine.submitInput(id, 'run_1', 'other');
+    expect(t.task(id)).toMatchObject({
+      status: 'finished',
+      reason: 'failed',
+      statusMemo: 'Rejected other',
+    });
+    expect(t.task(id).error).toBeUndefined();
+    expect(t.tasks.runs(id).at(-1)).toMatchObject({
+      node: 'reject',
+      status: 'done',
+    });
+    await expect(t.engine.rerun(id)).rejects.toMatchObject({
+      code: 'CONFLICT',
+    });
+    expect(await t.events(id)).toContainEqual(
+      expect.objectContaining({
+        kind: 'status',
+        reason: 'failed',
+        statusMemo: 'Rejected other',
+      }),
+    );
+  });
+
+  it('stops on unresolved memo references and allows a retry', async () => {
+    const id = await open(
+      workflow([
+        {
+          id: 'end',
+          name: 'Finish',
+          type: 'end',
+          outcome: 'failed',
+          memo: { template: '{{input.missing}}' },
+        },
+      ]),
+    );
+    expect(t.task(id)).toMatchObject({ status: 'stopped', reason: 'error' });
+    await t.engine.rerun(id);
+    expect(t.tasks.runs(id)).toMatchObject([{ node: 'end', status: 'failed' }]);
+    expect(t.task(id).current?.run).toBe('run_2');
+  });
+
+  it('prefills free text, rejects blank and stale answers and keeps the exact submitted text', async () => {
+    const id = await open(
+      workflow([
+        {
+          id: 'answer',
+          name: 'Notes',
+          type: 'user-input',
+          question: 'Details?',
+          initial: { template: 'For {{input}}' },
+        },
+      ]),
+    );
+    expect(t.task(id).current?.inputRequest?.initial).toBe('For x');
+    await expect(t.engine.submitInput(id, 'run_1', '  ')).rejects.toMatchObject(
+      { code: 'INVALID' },
+    );
+    await t.engine.rerun(id);
+    await expect(
+      t.engine.submitInput(id, 'run_1', 'late'),
+    ).rejects.toMatchObject({ code: 'CONFLICT' });
+    await t.engine.submitInput(id, 'run_2', '  yes  ');
+    expect(t.tasks.runs(id)).toMatchObject([
+      { status: 'cancelled' },
+      { status: 'done', result: '  yes  ' },
+    ]);
+    expect(t.task(id)).toMatchObject({ status: 'finished', reason: 'done' });
+    expect(t.task(id).current?.inputRequest).toBeUndefined();
+  });
+});
+
+it('keeps an interruption in history when the same session resumes and the user closes the task', async () => {
+  const id = await open(two());
+  t.adapter.last.session('S');
+  const paused = await t.engine.interrupt(id, '  Verify first  ');
+  expect(paused.statusMemo).toBe('Verify first');
+  await expect(t.engine.interrupt(id, 'Overwrite')).rejects.toMatchObject({
+    code: 'CONFLICT',
+  });
+  t = await t.restart();
+  expect(t.task(id)).toMatchObject({
+    status: 'stopped',
+    reason: 'interrupted',
+    statusMemo: 'Verify first',
+  });
+  await t.engine.resume(id);
+  expect(t.task(id).statusMemo).toBeUndefined();
+  expect(t.adapter.last.options.resumeSessionId).toBe('S');
+  await t.engine.close(id, 'Superseded');
+  expect(t.task(id)).toMatchObject({
+    status: 'finished',
+    reason: 'closed',
+    statusMemo: 'Superseded',
+  });
+  const pauses = (await t.events(id)).filter(
+    (event) => event.kind === 'status' && event.reason === 'interrupted',
+  );
+  expect(pauses).toMatchObject([{ run: 'run_1', statusMemo: 'Verify first' }]);
 });

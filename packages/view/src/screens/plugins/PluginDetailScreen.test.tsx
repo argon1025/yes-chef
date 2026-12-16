@@ -304,7 +304,7 @@ describe('shows tab', () => {
     const panel = await openTab('플러그인 설정 프로필');
 
     expect(await within(panel).findByRole('alert')).toHaveTextContent(
-      '플러그인 설정 프로필을 불러오지 못했습니다. Corrupt file',
+      '플러그인 설정 프로필을 불러오지 못했습니다. (Corrupt file)',
     );
     expect(tabNames()).toEqual([
       '노드 1',
@@ -933,7 +933,7 @@ describe('PluginDetailScreen: plugin profile tab', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: '삭제' }));
 
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(
-      '플러그인 설정 프로필을 삭제하지 못했습니다. Cannot write profiles.json',
+      '플러그인 설정 프로필을 삭제하지 못했습니다. (Cannot write profiles.json)',
     );
     expect(dialog).toBeInTheDocument();
     expect(within(profiles).getByText('Personal bot')).toBeInTheDocument();
@@ -1135,7 +1135,19 @@ describe('returns profile details for plugin', () => {
     setup({
       plugins: [plugin],
       profiles: [saved],
-      handlers: { [ping]: { ok: false, reason: 'failed' } },
+      handlers: {
+        [ping]: () =>
+          Response.json(
+            {
+              error: {
+                code: 'FAILED',
+                reason: 'PROFILE_ACTION_FAILED',
+                message: 'The plugin action failed.',
+              },
+            },
+            { status: 500 },
+          ),
+      },
     });
     await loaded('Telegram');
     await userEvent.click(

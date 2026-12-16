@@ -17,7 +17,7 @@ import {
   type Option,
   type StartOptions,
 } from '../adapter.js';
-import { isCliCall, isDeclaration } from './declaration.js';
+import { isCliCall, nodeAccess } from './declaration.js';
 import { requireExecutable, mergeEnv, type Env } from '../env.js';
 import { ContextMeter, toAgentEvents } from './events.js';
 import { InputQueue, type QueryFn } from './query.js';
@@ -80,7 +80,6 @@ function start(query: QueryFn, baseEnv: Env, options: StartOptions, handlers: Ha
   const abortController = new AbortController();
   const permissionMode = (options.permissionMode ?? DEFAULT_PERMISSION_MODE) as PermissionMode;
   if (!options.model?.trim() || options.model === 'default') throw new AgentUnavailableError('Specify a model.');
-  const allowCli = options.allowCli === true;
   let running: Query;
   try {
     running = query({
@@ -110,14 +109,14 @@ function start(query: QueryFn, baseEnv: Env, options: StartOptions, handlers: Ha
             return { behavior: 'allow', updatedInput: { ...input, answers } };
           }
           const allow =
-            autoAllowReason(tool, input, allowCli, agentID) !== null ||
+            autoAllowReason(tool, input, options, agentID) !== null ||
             (await handlers.onApproval({ id: randomUUID(), tool, input, signal }));
           return allow
             ? { behavior: 'allow', updatedInput: input }
             : { behavior: 'deny', message: options.denyMessage ?? DENY_MESSAGE };
         },
         hooks: {
-          PreToolUse: [{ matcher: 'Bash', hooks: [declarationHook(allowCli)] }],
+          PreToolUse: [{ matcher: 'Bash', hooks: [declarationHook(options)] }],
           Stop: [{ hooks: [stopHook(handlers)] }],
         },
       },
@@ -180,13 +179,13 @@ function start(query: QueryFn, baseEnv: Env, options: StartOptions, handlers: Ha
 }
 
 /**
- * Allow declarations and standalone assistant `yes-chef` commands in every permission mode. The SDK skips
+ * Allow declarations, node discovery and standalone assistant `yes-chef` commands in every permission mode. The SDK skips
  * `canUseTool` in `dontAsk` mode, which would prevent nodes from declaring their result.
  */
-function declarationHook(allowCli: boolean): HookCallback {
+function declarationHook(options: StartOptions): HookCallback {
   return async (input) => {
     if (input.hook_event_name !== 'PreToolUse') return {};
-    const reason = autoAllowReason(input.tool_name, input.tool_input, allowCli, input.agent_id);
+    const reason = autoAllowReason(input.tool_name, input.tool_input, options, input.agent_id);
     if (reason === null) return {};
     return {
       hookSpecificOutput: {
@@ -198,11 +197,12 @@ function declarationHook(allowCli: boolean): HookCallback {
   };
 }
 
-function autoAllowReason(tool: string, input: unknown, allowCli: boolean, agentId?: string): string | null {
+function autoAllowReason(tool: string, input: unknown, options: StartOptions, agentId?: string): string | null {
   // The SDK can request approval from any path. Automatic allowance applies only to the main agent.
   if (agentId !== undefined) return null;
-  if (isDeclaration(tool, input)) return 'yes-chef declaration';
-  if (allowCli && isCliCall(tool, input)) return 'yes-chef command';
+  const access = nodeAccess(tool, input, options.env);
+  if (access === 'declare') return 'yes-chef declaration';
+  if (access === 'read' || (options.allowCli && isCliCall(tool, input))) return 'yes-chef command';
   return null;
 }
 

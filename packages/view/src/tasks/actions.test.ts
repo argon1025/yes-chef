@@ -1,6 +1,6 @@
 import type { NodeType, TaskRecord } from '@yes-chef/core/api';
 import { describe, expect, it } from 'vitest';
-import { agentRun, task } from '../test/records';
+import { agentRun, pollingRun, task } from '../test/records';
 import { messageBlock, resumeMode, taskActions } from './actions';
 
 describe('resumeMode', () => {
@@ -9,9 +9,7 @@ describe('resumeMode', () => {
     expect(resumeMode(agentRun({ session: 'closed', done: true }))).toBe(
       'restart',
     );
-    expect(
-      resumeMode(agentRun({ type: 'plugin', use: 'demo/poll', state: null })),
-    ).toBe('poll');
+    expect(resumeMode(pollingRun({ state: null }))).toBe('poll');
     expect(resumeMode(agentRun({ type: 'plugin', use: 'demo/poll' }))).toBe(
       'restart',
     );
@@ -26,7 +24,6 @@ describe('taskActions', () => {
   it.each<[State, string[]]>([
     [{ status: 'queued' }, ['interrupt', 'close']],
     [{ status: 'running' }, ['interrupt', 'close']],
-    [{ status: 'waiting' }, ['interrupt', 'close']],
     [{ status: 'action-required', reason: 'approval' }, ['interrupt', 'close']],
     [{ status: 'action-required', reason: 'question' }, ['rerun', 'close']],
     [
@@ -41,6 +38,7 @@ describe('taskActions', () => {
     ],
     [{ status: 'finished', reason: 'done' }, []],
     [{ status: 'finished', reason: 'closed' }, []],
+    [{ status: 'finished', reason: 'failed' }, []],
   ])('operations available in %o are %j', (state, actions) => {
     expect(taskActions(state)).toEqual(actions);
   });
@@ -75,13 +73,13 @@ describe('messageBlock', () => {
     });
   });
 
-  it('cannot send if in waiting state', () => {
+  it('cannot send while queued', () => {
     expect(messageBlock(task({ status: 'queued', current: null }))).toEqual({
       reason: 'queued',
     });
   });
 
-  it.each<NodeType>(['plugin', 'condition'])(
+  it.each<NodeType>(['plugin', 'condition', 'user-input', 'switch', 'end'])(
     'cannot send to %s node',
     (type) => {
       expect(

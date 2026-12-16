@@ -374,22 +374,30 @@ describe('save', () => {
     await store.create(task('a'));
     const saving = store.save(
       task('a', {
-        status: 'action-required',
-        reason: 'review',
-        message: 'Confirm',
+        status: 'stopped',
+        reason: 'error',
+        error: {
+          code: 'NODE_NOT_FOUND',
+          message: 'No such node: review',
+          params: { node: 'review' },
+        },
       }),
     );
     expect(store.get('a')).toMatchObject({
-      status: 'action-required',
-      reason: 'review',
+      status: 'stopped',
+      reason: 'error',
     });
     await saving;
     expect(await readJson(taskFile('a'))).toEqual(
       stored(
         task('a', {
-          status: 'action-required',
-          reason: 'review',
-          message: 'Confirm',
+          status: 'stopped',
+          reason: 'error',
+          error: {
+            code: 'NODE_NOT_FOUND',
+            message: 'No such node: review',
+            params: { node: 'review' },
+          },
         }),
       ),
     );

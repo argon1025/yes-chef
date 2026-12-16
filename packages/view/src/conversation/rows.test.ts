@@ -179,7 +179,11 @@ describe('buildTimeline: line', () => {
         taskEvent(3, { kind: 'approval-answer', id: 'p1', allow: true }, r1),
         taskEvent(
           4,
-          { kind: 'turn-end', ok: false, message: 'Usage limit' },
+          {
+            kind: 'turn-end',
+            ok: false,
+            error: { code: 'EXTERNAL', message: 'Usage limit' },
+          },
           r1,
         ),
       ],
@@ -362,9 +366,16 @@ describe('buildChatTimeline: assistant conversation', () => {
         }),
         agent(6, 'done'),
         chatEvent(7, { kind: 'turn-end', ok: true }),
-        chatEvent(8, { kind: 'error', message: 'Could not start' }),
+        chatEvent(8, {
+          kind: 'error',
+          error: { code: 'EXTERNAL', message: 'Could not start' },
+        }),
         chatEvent(9, { kind: 'human', action: 'interrupt' }),
-        chatEvent(10, { kind: 'turn-end', ok: false, message: 'Failure' }),
+        chatEvent(10, {
+          kind: 'turn-end',
+          ok: false,
+          error: { code: 'EXTERNAL', message: 'Failure' },
+        }),
       ],
       { approval: null },
     );

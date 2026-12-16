@@ -2,8 +2,8 @@ import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { BrowserWindow, Menu, Notification, app, dialog, safeStorage, session, shell } from 'electron';
-import { isLive, plainSecretBox, startCore, type CoreOptions, type OsNotify, type RunningCore } from '@yes-chef/core';
-import type { Language } from '@yes-chef/core/api';
+import { needsQuitConfirmation, plainSecretBox, startCore, type CoreOptions, type RunningCore } from '@yes-chef/core';
+import type { Language, Notification as Notice } from '@yes-chef/core/api';
 import { APP_ID, PRODUCT_NAME } from './app-info.js';
 import { buildConfig } from './build-config.generated.js';
 import { closePrompt, settleWithin } from './closing.js';
@@ -14,7 +14,7 @@ import { createSafeSecretBox } from './secret-box.js';
 import { isAllowedPermission, isExternalUrl, navigationAction } from './security.js';
 import { loginShell, mergePath, readLoginShellPath } from './shell-path.js';
 import { SMOKE_FLAG, cliRunner, runSmoke } from './smoke.js';
-import { languageFromConfig, textsFor } from './texts.js';
+import { languageFromConfig, notificationText, textsFor } from './texts.js';
 
 const DEV_SERVER_URL = `http://127.0.0.1:${buildConfig.devPort}`;
 const CLOSE_TIMEOUT_MS = 10_000;
@@ -83,9 +83,10 @@ async function main(): Promise<void> {
 
   // safeStorage can only be used after the app is ready. Confirm its availability here.
   let core: RunningCore;
+  let language = configLanguage();
   const secretBox = createSafeSecretBox(safeStorage, { fallback: plainSecretBox() });
   try {
-    core = await startCore({ ...options, secretBox, osNotify });
+    core = await startCore({ ...options, secretBox, osNotify: (notice) => osNotify(notice, language) });
   } catch (error) {
     dialog.showErrorBox(textsFor(configLanguage()).startFailed, error instanceof Error ? error.message : String(error));
     app.exit(1);
@@ -102,7 +103,7 @@ async function main(): Promise<void> {
     });
     Menu.setApplicationMenu(Menu.buildFromTemplate(template));
   };
-  let language = core.engine.getConfig().language;
+  language = core.engine.getConfig().language;
   setMenu(language);
   core.engine.subscribe((event) => {
     if (event.type === 'config' && event.config.language !== language) {
@@ -172,7 +173,7 @@ function createWindow(appUrl: string, running: RunningCore): BrowserWindow {
 async function confirmQuit(win: BrowserWindow, running: RunningCore): Promise<boolean> {
   try {
     const texts = textsFor(running.engine.getConfig().language);
-    const prompt = closePrompt(running.engine.listTasks().filter(isLive).length, texts.close);
+    const prompt = closePrompt(running.engine.listTasks().filter(needsQuitConfirmation).length, texts.close);
     return !prompt || (await dialog.showMessageBox(win, prompt)).response === 0;
   } catch (error) {
     console.error('Could not show the quit confirmation', error);
@@ -197,20 +198,20 @@ function bindShutdown(core: RunningCore) {
   app.on('will-quit', stop);
 }
 
-const osNotify: OsNotify = ({ title, body, workflow, taskId, chatId }) => {
+function osNotify(event: Notice, language: Language) {
   if (!Notification.isSupported()) return;
-  if (watchingChat(chatId, windowState())) return;
-  const notice = new Notification({ title, body });
+  if (watchingChat(event.chatId, windowState())) return;
+  const notice = new Notification(notificationText(language, event));
   const forget = () => liveNotifications.delete(notice);
   notice.on('click', () => {
     forget();
-    openRoute(notificationRoute({ workflow, taskId, chatId }));
+    openRoute(notificationRoute(event));
   });
   notice.on('close', forget);
   notice.on('failed', forget);
   liveNotifications.add(notice);
   notice.show();
-};
+}
 
 function windowState(): WindowState | null {
   const win = current?.win;

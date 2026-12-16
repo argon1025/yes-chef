@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { isCliCall, isDeclaration } from './declaration.js';
+import { isCliCall, nodeAccess } from './declaration.js';
 
-const bash = (command: unknown) => isDeclaration('Bash', { command });
+const bash = (command: unknown) =>
+  nodeAccess('Bash', { command }, {}) === 'declare';
 
 describe('determines command declaration', () => {
   it.each([
@@ -58,9 +59,11 @@ describe('determines command declaration', () => {
   });
 
   it('when tool and command are not text input and not bash, not treated as declaration', () => {
-    expect(isDeclaration('Write', { command: 'yes-chef ask' })).toBe(false);
+    expect(
+      nodeAccess('Write', { command: 'yes-chef ask' }, {}),
+    ).toBeUndefined();
     expect(bash(undefined)).toBe(false);
-    expect(isDeclaration('Bash', null)).toBe(false);
+    expect(nodeAccess('Bash', null, {})).toBeUndefined();
   });
 });
 

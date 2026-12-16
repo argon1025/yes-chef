@@ -1,4 +1,4 @@
-const PLAIN = /^yes-chef (?:ask|done)$/;
+import { nodeCommandAccess } from '../command-access.js';
 
 /**
  * `yes-chef done <<'TAG'`, body, `TAG`. Only tags enclosed in quotes are accepted. If no quotes are present, the
@@ -19,9 +19,12 @@ function singleHeredoc(pattern: RegExp, text: string) {
   return !body.split('\n').includes(tag!);
 }
 
-export function isDeclaration(tool: string, input: unknown) {
+/** Accept only standalone commands and a single quoted heredoc for result submission. */
+export function nodeAccess(tool: string, input: unknown, env: Record<string, string>) {
   const text = commandOf(tool, input);
-  return PLAIN.test(text) || singleHeredoc(HEREDOC, text);
+  if (singleHeredoc(HEREDOC, text)) return 'declare';
+  const [program, ...args] = text.split(/[ \t]+/);
+  if (program === 'yes-chef') return nodeCommandAccess(args, env);
 }
 
 /**

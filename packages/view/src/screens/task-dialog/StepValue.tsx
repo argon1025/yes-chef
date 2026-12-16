@@ -11,7 +11,7 @@ import { useT } from '../../i18n';
 import { CopyButton, Icons } from '../../ui';
 
 interface StepValueProps {
-  kind: 'input' | 'output';
+  kind: 'input' | 'output' | 'failed';
   value: JsonValue;
   /** Displays prompts and run results in Markdown format. Directly entered strings remain unchanged. */
   markdown?: boolean;
@@ -27,7 +27,7 @@ interface StepValueProps {
 export const StepValue = memo(function StepValue({ kind, value, label, markdown, note, compact }: StepValueProps) {
   const t = useT();
   const Icon = kind === 'input' ? Icons.LogIn : Icons.LogOut;
-  const title = label ?? t(`task.${kind}`);
+  const title = label ?? t(kind === 'input' ? 'task.input' : 'task.output');
   const text = displayValue(value);
   const isText = typeof value === 'string';
   return (
@@ -91,6 +91,10 @@ export function StepInput({ event, taskInput }: { event: StepInputEvent; taskInp
       return <StepValue kind="input" note={t('task.followUp')} value={event.display ?? event.text} />;
     case 'plugin-start':
       return <PluginInput event={event} />;
+    case 'user-input':
+      return <StepValue kind="input" label={t('input.question')} value={event.question} />;
+    case 'switch':
+      return <StepValue kind="input" note={t('nodeType.switch')} value={event.left} />;
     case 'condition': {
       const expression = [
         event.left === undefined ? t('task.missingField') : JSON.stringify(event.left),

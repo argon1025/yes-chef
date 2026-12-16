@@ -76,12 +76,13 @@ function Frame({ title, plugin, children }: { title: string; plugin?: PluginInfo
   );
 }
 function Detail({ plugin }: { plugin: PluginInfo }) {
+  const t = useT();
   return (
     <Frame title={plugin.name || plugin.id} plugin={plugin}>
       <div className="w-scroll min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-3xl px-6 pb-6">
           <Meta plugin={plugin} />
-          {plugin.error !== undefined ? <BrokenNotice error={plugin.error} /> : <PluginTabs plugin={plugin} />}
+          {plugin.error !== undefined ? <BrokenNotice error={t(plugin.error)} /> : <PluginTabs plugin={plugin} />}
         </div>
       </div>
     </Frame>

@@ -20,6 +20,7 @@ interface RefOption {
   label: string;
   detail: string;
   type?: string;
+  values?: (string | number)[];
 }
 
 export interface RefSource {
@@ -36,6 +37,8 @@ export interface RefSource {
 }
 
 function resultOf(node: NodeDefinition, plugins: PluginIndex) {
+  if (node.type === 'user-input')
+    return { node, schema: { type: 'string', ...(node.options && { enum: node.options }) } };
   if (node.type === 'agent') return { node, schema: node.output };
   const schema = node.type === 'plugin' && plugins.node(node.use)?.node.output;
   return schema ? { node, schema } : undefined;
@@ -66,6 +69,11 @@ export function refOptions(
   const option = (ref: string, detail: string, schema: JsonSchema | undefined) => ({
     ref,
     ...(typeof schema?.type === 'string' && { type: schema.type }),
+    ...(Array.isArray(schema?.enum) && {
+      values: schema.enum.filter(
+        (value): value is string | number => typeof value === 'string' || typeof value === 'number',
+      ),
+    }),
     label: refText(definition, ref, t),
     detail,
   });

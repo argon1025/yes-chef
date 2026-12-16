@@ -1,4 +1,3 @@
-import type { InstalledPlugins } from './ports.js';
 import type { TaskDetail } from './contracts.js';
 import type { ValueLookup } from '../nodes/bindings.js';
 import type { RunRecord } from '../records.js';
@@ -6,26 +5,32 @@ import { nodeById } from '../workflow/graph.js';
 import type { JsonValue } from '../json.js';
 import type { AgentNode, WorkflowDefinition } from '../workflow/types.js';
 
-const isDone = (run: RunRecord) => run.status === 'done';
+function completedRun(runs: readonly RunRecord[], id: string) {
+  return runs.findLast((run) => run.status === 'done' && run.node === id);
+}
 
-// Even in plugins without an output schema in past records, the previous result might have been copied.
-type NoResult = (run: RunRecord) => boolean;
-
-function hasResult(run: RunRecord, noResult?: NoResult): run is RunRecord & { result: JsonValue } {
-  return isDone(run) && (run.type === 'agent' || run.type === 'plugin') && run.result !== undefined && !noResult?.(run);
+// Read the last completion per node, newest first. An output-free rerun supersedes an earlier value.
+function* outputs(runs: readonly RunRecord[]) {
+  const seen = new Set<string>();
+  for (let i = runs.length - 1; i >= 0; i--) {
+    const run = runs[i]!;
+    if (run.status !== 'done' || seen.has(run.node)) continue;
+    seen.add(run.node);
+    if (run.result !== undefined) yield { id: run.node, name: run.nodeName, result: run.result };
+  }
 }
 
 export function valueLookup(
   input: JsonValue,
   runs: readonly RunRecord[],
-  { definition, noResult }: { definition?: WorkflowDefinition; noResult?: NoResult } = {},
+  definition?: WorkflowDefinition,
 ): ValueLookup {
   return {
     input,
     result(nodeId) {
-      const found = runs.findLast((run) => isDone(run) && run.node === nodeId);
+      const found = completedRun(runs, nodeId);
       if (!found) return { status: 'not-run' };
-      return hasResult(found, noResult) ? { status: 'done', value: found.result } : { status: 'no-result' };
+      return found.result !== undefined ? { status: 'done', value: found.result } : { status: 'no-result' };
     },
     name(nodeId) {
       const named = (name: string | undefined) => (name !== undefined && name.trim() !== '' ? name : undefined);
@@ -39,22 +44,15 @@ export function valueLookup(
 export function previousResult(
   runs: readonly RunRecord[],
   exceptNode?: string,
-  noResult?: NoResult,
 ): { node: string; result: JsonValue } | undefined {
-  const found = runs.findLast((run) => hasResult(run, noResult) && run.node !== exceptNode);
-  return found && { node: found.nodeName, result: found.result! };
+  for (const { id, name, result } of outputs(runs)) {
+    if (id !== exceptNode) return { node: name, result };
+  }
 }
 
 export function latestResults(runs: readonly RunRecord[]): TaskDetail['results'] {
   const results: TaskDetail['results'] = Object.create(null);
-  for (const run of runs) {
-    if (!isDone(run)) continue;
-    if (hasResult(run)) {
-      results[run.node] = { name: run.nodeName, result: run.result };
-    } else {
-      delete results[run.node];
-    }
-  }
+  for (const { id, name, result } of outputs(runs)) results[id] = { name, result };
   return results;
 }
 
@@ -62,19 +60,9 @@ export function latestResults(runs: readonly RunRecord[]): TaskDetail['results']
 export function chooseSession(node: AgentNode, runs: readonly RunRecord[]) {
   const { session } = node;
   if (session?.mode !== 'continue') return {};
-  const source = runs.findLast((run) => run.node === session.from && isDone(run));
+  const source = completedRun(runs, session.from);
   if (source?.type !== 'agent' || !source.session) return { problem: 'missing' as const };
   if (source.agent !== node.agent) return { problem: 'agent' as const };
   if (source.model !== node.model) return { problem: 'model' as const };
   return { session: source.session };
-}
-
-export function resultlessRuns(definition: WorkflowDefinition, pluginNode: InstalledPlugins['pluginNode']): NoResult {
-  return (run: RunRecord) => {
-    if (run.type !== 'plugin') return false;
-    const node = nodeById(definition, run.node);
-    if (node?.type !== 'plugin') return false;
-    const found = pluginNode(node.use);
-    return found !== null && found.def.output === undefined;
-  };
 }

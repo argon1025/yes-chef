@@ -8,7 +8,7 @@ export function isUsable(agent: AgentInfo) {
 }
 
 export function agentStatus(t: Translate, agent: AgentInfo) {
-  if (agent.status === 'error') return t('agent.status.error', { error: agent.error ?? '' });
+  if (agent.status === 'error') return agent.error ? t(agent.error) : t('agent.status.error');
   if (agent.status === 'available') return t('agent.status.available', { count: agent.models.length });
   return t(`agent.status.${agent.status}`);
 }

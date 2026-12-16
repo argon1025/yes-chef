@@ -63,8 +63,8 @@ function setup(
   return { dialog, onClose, requests };
 }
 
-const itemList = (dialog: HTMLElement) =>
-  within(dialog).findByRole('list', { name: '항목' });
+const itemTable = (dialog: HTMLElement) =>
+  within(dialog).findByRole('table', { name: '항목' });
 
 describe('ListDialog', () => {
   it('returns both items in a single request when confirming selection', async () => {
@@ -81,7 +81,7 @@ describe('ListDialog', () => {
       },
       true,
     );
-    const rows = within(await itemList(dialog)).getAllByRole('button');
+    const rows = within(await itemTable(dialog)).getAllByRole('button');
     const submit = within(dialog).getByRole('button', {
       name: '선택한 0건으로 작업 만들기',
     });
@@ -104,12 +104,109 @@ describe('ListDialog', () => {
   it('keeps the latest list and timestamp visible, marking items with existing tasks', async () => {
     const { dialog } = setup(fetched({ taken: ['PR-2'] }));
 
-    const rows = within(await itemList(dialog)).getAllByRole('button');
-    expect(rows.map((row) => row.textContent)).toEqual([
-      'Fix payment retryPR-1',
-      'Clean logsPR-2기존 작업 있음',
-    ]);
+    const rows = within(await itemTable(dialog)).getAllByRole('button');
+    expect(rows[0]).toHaveAccessibleName('PR-1 Fix payment retry');
+    expect(rows[1]).toHaveAccessibleName('PR-2 Clean logs 기존 작업 있음');
     expect(dialog).toHaveTextContent(/마지막 조회 시각 · 2026/);
+  });
+
+  it('separates issue keys, long titles and status, and submits the original source ID', async () => {
+    const summary =
+      'Restore the selected options when returning to the order details after session expiry';
+    const { dialog, requests } = setup(
+      fetched({
+        items: [
+          {
+            id: 'jira:STORE-12',
+            title: 'STORE-12 · ' + summary,
+            data: { key: 'STORE-12', summary, status: 'In review' },
+          },
+          {
+            id: 'jira:STORE-13',
+            title: 'STORE-13 · Retry payment',
+            data: { key: 'STORE-13', status: 'Done' },
+          },
+        ],
+      }),
+      { [CREATE]: task() },
+    );
+    const table = within(await itemTable(dialog));
+    expect(
+      table.getAllByRole('columnheader').map((cell) => cell.textContent),
+    ).toEqual(['키', '제목', '상태']);
+    expect(table.getByText('STORE-12')).toBeInTheDocument();
+    expect(table.getByText('In review')).toBeInTheDocument();
+    expect(dialog).not.toHaveTextContent('jira:');
+    const search = within(dialog).getByRole('searchbox');
+    await userEvent.type(search, 'store-12 Review');
+    expect(dialog).toHaveTextContent('2건 중 1건');
+    expect(table.queryByText('STORE-13')).toBeNull();
+    await userEvent.click(table.getByText(summary));
+    await waitFor(() =>
+      expect(requests.find((r) => r.method === 'POST')?.body).toEqual({
+        trigger: 'prs',
+        items: ['jira:STORE-12'],
+      }),
+    );
+  });
+
+  it('hides internal file IDs and omits empty columns for plain lists', async () => {
+    const { dialog } = setup(
+      fetched({
+        items: [
+          {
+            id: '["/inbox/report.md",1234,15]',
+            title: 'report.md',
+            data: { name: 'report.md' },
+          },
+        ],
+      }),
+    );
+    const table = await itemTable(dialog);
+    expect(within(table).getAllByRole('columnheader')).toHaveLength(1);
+    expect(
+      within(table).getByRole('button', { name: 'report.md' }),
+    ).toBeEnabled();
+    expect(table).not.toHaveTextContent('inbox');
+    await userEvent.type(within(dialog).getByRole('searchbox'), 'missing');
+    expect(dialog).toHaveTextContent('검색 결과가 없습니다');
+    expect(within(table).queryByRole('button')).toBeNull();
+  });
+
+  it('limits select all to matches, keeps hidden selections and submits in source order', async () => {
+    const { dialog, requests } = setup(fetched(), { [CREATE]: task() }, true);
+    const table = within(await itemTable(dialog));
+    await userEvent.click(table.getByRole('button', { name: /Clean logs/ }));
+    expect(table.getByRole('checkbox')).toBePartiallyChecked();
+    const search = within(dialog).getByRole('searchbox');
+    await userEvent.type(search, 'payment');
+    expect(dialog).toHaveTextContent('검색 결과에 없는 1건 포함');
+    const all = table.getByRole('checkbox', { name: '검색 결과 전체 선택' });
+    await userEvent.click(all);
+    expect(all).toBeChecked();
+    await userEvent.click(all);
+    await userEvent.clear(search);
+    expect(table.getByRole('button', { name: /Clean logs/ })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(table.getByRole('button', { name: /payment/ })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
+    await userEvent.type(search, 'payment');
+    await userEvent.click(all);
+    await userEvent.click(
+      within(dialog).getByRole('button', {
+        name: '선택한 2건으로 작업 만들기',
+      }),
+    );
+    await waitFor(() =>
+      expect(requests.find((r) => r.method === 'POST')?.body).toEqual({
+        trigger: 'prs',
+        items: ['PR-1', 'PR-2'],
+      }),
+    );
   });
 
   it('keeps notification that it has never been fetched before', async () => {
@@ -120,7 +217,7 @@ describe('ListDialog', () => {
         '목록을 조회하려면 ‘새로고침’을 누르세요.',
       ),
     ).toBeInTheDocument();
-    expect(within(dialog).queryByRole('list', { name: '항목' })).toBeNull();
+    expect(within(dialog).queryByRole('table', { name: '항목' })).toBeNull();
   });
 
   it('keeps notification that no items were fetched', async () => {
@@ -135,7 +232,7 @@ describe('ListDialog', () => {
     const { dialog, requests } = setup(fetched(), {
       [REFRESH]: fetched({ status: 'fetching' }),
     });
-    await itemList(dialog);
+    await itemTable(dialog);
 
     await userEvent.click(
       within(dialog).getByRole('button', { name: '새로고침' }),
@@ -147,7 +244,7 @@ describe('ListDialog', () => {
     expect(
       within(dialog).getByRole('button', { name: '새로고침' }),
     ).toBeDisabled();
-    expect(within(await itemList(dialog)).getAllByRole('button')).toHaveLength(
+    expect(within(await itemTable(dialog)).getAllByRole('button')).toHaveLength(
       2,
     );
     expect(requests.some((request) => request.method === 'POST')).toBe(true);
@@ -163,10 +260,10 @@ describe('ListDialog', () => {
     );
 
     expect(
-      within(await itemList(dialog))
+      within(await itemTable(dialog))
         .getAllByRole('button')
         .map((row) => row.textContent),
-    ).toEqual(['Edit docsPR-3']);
+    ).toEqual(['Edit docs']);
     expect(
       within(dialog).queryByRole('status', { name: '목록 조회 중' }),
     ).not.toBeInTheDocument();
@@ -175,15 +272,38 @@ describe('ListDialog', () => {
     ).toBeEnabled();
   });
 
+  it('shows the profile to fix instead of raw keys or the first-use hint after an initial failure', async () => {
+    const { dialog } = setup(
+      listState({
+        status: 'error',
+        error: {
+          code: 'PROFILE_SECRET_MISSING',
+          message: 'Missing token.',
+          params: { name: 'QA', keys: ['token'] },
+        },
+      }),
+    );
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      '목록을 조회하지 못했습니다. (“QA” 프로필에서 필수 항목을 입력하세요.)',
+    );
+    expect(dialog).not.toHaveTextContent(/token|목록을 조회하려면/);
+    expect(
+      within(dialog).getByRole('button', { name: '새로고침' }),
+    ).toBeEnabled();
+  });
+
   it('keeps reason for failure and previous list visible', async () => {
     const { dialog } = setup(
-      fetched({ status: 'error', error: 'Invalid bot token' }),
+      fetched({
+        status: 'error',
+        error: { code: 'EXTERNAL', message: 'Invalid bot token' },
+      }),
     );
 
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(
-      '목록을 조회하지 못했습니다. Invalid bot token',
+      '목록을 조회하지 못했습니다. (Invalid bot token)',
     );
-    expect(within(await itemList(dialog)).getAllByRole('button')).toHaveLength(
+    expect(within(await itemTable(dialog)).getAllByRole('button')).toHaveLength(
       2,
     );
   });
@@ -205,7 +325,7 @@ describe('ListDialog', () => {
     });
 
     await userEvent.click(
-      within(await itemList(dialog)).getByRole('button', {
+      within(await itemTable(dialog)).getByRole('button', {
         name: /Fix payment retry/,
       }),
     );
@@ -221,7 +341,7 @@ describe('ListDialog', () => {
     await waitFor(() =>
       expect(
         within(dialog).getByRole('button', { name: /Fix payment retry/ }),
-      ).toHaveTextContent('기존 작업 있음'),
+      ).toHaveAccessibleName(/기존 작업 있음/),
     );
     expect(onClose).not.toHaveBeenCalled();
   });
@@ -232,7 +352,7 @@ describe('ListDialog', () => {
     });
 
     await userEvent.click(
-      within(await itemList(dialog)).getByRole('button', {
+      within(await itemTable(dialog)).getByRole('button', {
         name: /Clean logs/,
       }),
     );
@@ -250,6 +370,7 @@ describe('ListDialog', () => {
         {
           error: {
             code: 'NOT_FOUND',
+            reason: 'TEST_ERROR',
             message: 'Item PR-1 is missing from the last fetched list.',
           },
         },
@@ -258,7 +379,7 @@ describe('ListDialog', () => {
     });
 
     await userEvent.click(
-      within(await itemList(dialog)).getByRole('button', {
+      within(await itemTable(dialog)).getByRole('button', {
         name: /Fix payment retry/,
       }),
     );
@@ -282,7 +403,13 @@ describe('ListDialog', () => {
     const { dialog } = setup(() =>
       fail
         ? json(
-            { error: { code: 'INTERNAL', message: 'Invalid list file' } },
+            {
+              error: {
+                code: 'INTERNAL',
+                reason: 'TEST_ERROR',
+                message: 'Invalid list file',
+              },
+            },
             500,
           )
         : fetched(),
@@ -296,6 +423,6 @@ describe('ListDialog', () => {
       within(dialog).getByRole('button', { name: '다시 시도' }),
     );
 
-    expect(await itemList(dialog)).toBeInTheDocument();
+    expect(await itemTable(dialog)).toBeInTheDocument();
   });
 });

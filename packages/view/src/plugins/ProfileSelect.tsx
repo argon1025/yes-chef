@@ -7,6 +7,7 @@ import { profileTypeOf } from './lookup';
 import { ProfileDialog } from './ProfileDialog';
 
 export interface ProfileSelectProps {
+  id?: string;
   profiles: PluginCatalog['profileQuery'];
   plugin: PluginInfo;
   /** The name of the plugin profile type. Found in the `profile` property of a node or trigger. */
@@ -37,6 +38,7 @@ const BESIDE_SELECT = 'mt-6';
  * is selected and only one profile exists for that type, it is automatically selected.
  */
 export function ProfileSelect({
+  id,
   profiles,
   plugin,
   type,
@@ -79,6 +81,7 @@ export function ProfileSelect({
   return (
     <div className="flex items-start gap-1">
       <Select
+        id={id}
         label={label ?? t('profile.select.label')}
         hint={hint}
         error={error ?? (profiles.error ? errorText(t, profiles.error) : undefined)}

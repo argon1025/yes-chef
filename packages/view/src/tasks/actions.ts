@@ -1,21 +1,20 @@
 import type { Translate } from '../i18n';
-import type { HumanAction as TaskAction, NodeType, TaskReasons, TaskRecord, TaskStatus } from '@yes-chef/core/api';
+import type { HumanAction as TaskAction, NodeType, TaskRecord } from '@yes-chef/core/api';
 
-type StateMatch = TaskStatus | { [S in TaskStatus]: `${S}/${TaskReasons[S]}` }[TaskStatus];
-
-const OFFERED: Record<TaskAction, readonly StateMatch[]> = {
-  proceed: ['action-required/review'],
-  resume: ['stopped/interrupted'],
-  rerun: ['action-required/question', 'action-required/review', 'stopped'],
-  interrupt: ['queued', 'running', 'waiting', 'action-required/approval'],
-  close: ['queued', 'running', 'waiting', 'action-required', 'stopped'],
-};
-
-export function taskActions(task: Pick<TaskRecord, 'status' | 'reason'>): TaskAction[] {
-  const matches = [task.status, `${task.status}/${task.reason}`];
-  return (Object.keys(OFFERED) as TaskAction[]).filter((action) =>
-    OFFERED[action].some((state) => matches.includes(state)),
-  );
+export function taskActions({ status, reason }: Pick<TaskRecord, 'status' | 'reason'>): TaskAction[] {
+  switch (status) {
+    case 'queued':
+    case 'running':
+      return ['interrupt', 'close'];
+    case 'action-required':
+      if (reason === 'approval') return ['interrupt', 'close'];
+      if (reason === 'review') return ['proceed', 'rerun', 'close'];
+      return ['rerun', 'close'];
+    case 'stopped':
+      return reason === 'interrupted' ? ['resume', 'rerun', 'close'] : ['rerun', 'close'];
+    case 'finished':
+      return [];
+  }
 }
 
 export function resumeMode(current: TaskRecord['current']) {

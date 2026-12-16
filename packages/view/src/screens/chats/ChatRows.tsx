@@ -10,7 +10,7 @@ import { WorkflowIcon } from '../../workflow/WorkflowIcon';
 import { Badge, Button, Icons } from '../../ui';
 import { workflowTitle } from '../../workflow';
 import { TargetChips, type Targets } from './Targets';
-import { AgentEventRow, EventCard, Note, UserRow, TimelineRows } from '../../conversation/Timeline';
+import { ActionNote, AgentEventRow, EventCard, Note, UserRow, TimelineRows } from '../../conversation/Timeline';
 import type { Row } from '../../conversation';
 
 type ChatEventOf<K extends ChatEvent['kind']> = Extract<ChatEvent, { kind: K }>;
@@ -40,6 +40,8 @@ export function ChatRows({ rows, workflows }: { rows: Row<ChatEvent>[]; workflow
 const ChatRow = memo(function ChatRow({ event, workflows, plugins, profiles }: Catalog & { event: ChatEvent }) {
   const t = useT();
   switch (event.kind) {
+    case 'human':
+      return <ActionNote at={event.at}>{t('screen.chat.interrupt')}</ActionNote>;
     case 'user':
       return (
         <UserRow event={event}>
@@ -48,7 +50,7 @@ const ChatRow = memo(function ChatRow({ event, workflows, plugins, profiles }: C
       );
     case 'error':
       return (
-        <Note at={event.at} tone="red" error={event.message}>
+        <Note at={event.at} tone="red" error={t(event.error)}>
           {t('screen.chat.error')}
         </Note>
       );

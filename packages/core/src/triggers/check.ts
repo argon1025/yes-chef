@@ -1,3 +1,4 @@
+import { messages } from '../errors.js';
 import { validateValue } from '../json-schema.js';
 import { isLiteral, parseRef } from '../workflow/refs.js';
 import { agentIssues, error, inputIssues, permitsProperty, profileIssues, warning } from '../workflow/rules.js';
@@ -13,7 +14,8 @@ import { toText as fixedItemId } from '../json.js';
 
 export function fieldIssues({ on, cron, from, each, input, inputs }: TriggerDefinition) {
   const issues: RuleIssue[] = [];
-  const reject = (name: string, reason: string) => issues.push(error('trigger-fields', `${name}: ${reason}`, [name]));
+  const reject = (name: string, reason: string) =>
+    issues.push(error('trigger-fields', `${name}: ${reason}`, [name], { field: name }));
   const cli = 'CLI triggers read input from stdin.';
   if (cron !== undefined && on !== 'cron') reject('cron', 'Only Cron triggers accept this field.');
   if (from && on === 'cli') reject('from', `CLI triggers do not support lists. ${cli}`);
@@ -38,7 +40,7 @@ export function fieldIssues({ on, cron, from, each, input, inputs }: TriggerDefi
 }
 
 function fixedIssues({ values }: FixedSource): RuleIssue[] {
-  const issue = (message: string) => error('fixed-items', message);
+  const issue = (message: string) => error('fixed-items', message, ['from', 'values']);
   if (values.length === 0) {
     return [issue('The fixed list is empty. Add at least one value.')];
   }
@@ -67,16 +69,29 @@ export function listIssues(
   if (!from || on === 'cli') return [];
   const issues: RuleIssue[] = [];
   const shape = 'use' in from ? context.pluginSources.find((s) => s.use === from.use) : undefined;
+  const addSourceIssues = (path: string[], nested: RuleIssue[]) => {
+    for (const issue of nested) issues.push({ ...issue, path: [...path, ...(issue.path ?? [])] });
+  };
   if ('values' in from) issues.push(...fixedIssues(from));
-  else if ('agent' in from) issues.push(...agentIssues(from.agent, context));
+  else if ('agent' in from) addSourceIssues(['from', 'agent'], agentIssues(from.agent, context));
   else {
-    if (!shape) return [warning('unknown-plugin', `No loaded plugin provides data source ${from.use}.`)];
+    if (!shape)
+      return [
+        warning('unknown-plugin', `No loaded plugin provides data source ${from.use}.`, ['from', 'use'], {
+          use: from.use,
+        }),
+      ];
     const problems = shape.params ? validateValue(shape.params, from.params ?? {}) : [];
     if (problems.length)
       issues.push(
-        error('trigger-params', `The params do not match the schema for ${from.use}: ${problems.join('; ')}`),
+        error(
+          'trigger-params',
+          `The params do not match the schema for ${from.use}: ${messages(problems)}`,
+          ['from', 'params'],
+          { detail: problems },
+        ),
       );
-    issues.push(...profileIssues(shape, from.profile, context));
+    addSourceIssues(['from'], profileIssues(shape, from.profile, context));
   }
 
   function check(path: string[], ref: typeof input) {
@@ -90,6 +105,7 @@ export function listIssues(
           'trigger-input-ref',
           `The reference in ${where} must point to an item. Use ${ITEM_REF} or ${ITEM_REF}.{property} instead of ${shown}.`,
           path,
+          { ref },
         ),
       );
     } else if (parsed.property !== undefined && !permitsProperty(shape?.output, parsed.property)) {
@@ -98,6 +114,7 @@ export function listIssues(
           'trigger-input-ref',
           `The reference in ${where} points to a property missing from the output schema of ${shape?.use}: ${ref}`,
           path,
+          { ref },
         ),
       );
     }

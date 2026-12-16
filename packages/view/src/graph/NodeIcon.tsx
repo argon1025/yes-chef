@@ -11,9 +11,24 @@ type IconKind = NodeType | 'trigger';
  * Color per type. The icon box in the card and the display in the setting box are shown together. Triggers use
  * green, start nodes use blue
  */
-const NODE_TONE: Record<IconKind, Tone> = { agent: 'violet', condition: 'amber', plugin: 'sky', trigger: 'green' };
+const NODE_TONE: Record<IconKind, Tone> = {
+  agent: 'violet',
+  condition: 'amber',
+  'user-input': 'blue',
+  switch: 'amber',
+  end: 'grey',
+  plugin: 'sky',
+  trigger: 'green',
+};
 
-const symbols = { agent: Icons.Bot, condition: Icons.GitFork, trigger: Icons.Flag };
+const symbols = {
+  agent: Icons.Bot,
+  condition: Icons.GitFork,
+  'user-input': Icons.MessageSquareText,
+  switch: Icons.Split,
+  end: Icons.FlagTriangleRight,
+  trigger: Icons.Flag,
+};
 
 export function NodeIcon({
   node,

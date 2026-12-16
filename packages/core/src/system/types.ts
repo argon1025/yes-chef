@@ -1,3 +1,5 @@
+import type { Diagnostic } from '../errors.js';
+
 export interface UpdateInfo {
   current: string;
   latest: string | null;
@@ -10,7 +12,7 @@ export interface CliLinkStatus {
   linked: boolean;
   target: string | null;
   manual?: string;
-  error?: string;
+  error?: Diagnostic;
 }
 
 export interface SystemApi {

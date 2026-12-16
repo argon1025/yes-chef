@@ -6,7 +6,7 @@ import type {
   Option,
   StartOptions,
 } from '../agents/adapter.js';
-import { CHAT_ID_ENV, RUN_ID_ENV } from '../config/types.js';
+import { CHAT_ID_ENV, RUN_ID_ENV } from '../agents/node-cli.js';
 
 export interface FakeAdapterOptions {
   id?: string;

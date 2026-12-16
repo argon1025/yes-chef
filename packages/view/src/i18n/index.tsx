@@ -1,6 +1,7 @@
-import type { DefaultLanguage, Issue, Language } from '@yes-chef/core/api';
+import type { DefaultLanguage, Diagnostic, Language, Notification } from '@yes-chef/core/api';
 import { createContext, useContext, useEffect, type ReactNode } from 'react';
 import { ApiRequestError } from '../errors';
+import { koDiagnostics, enDiagnostics, diagnosticList } from './diagnostics';
 import { en } from './en';
 import { ko, type TextKey } from './ko';
 
@@ -9,53 +10,76 @@ export type { Language, TextKey };
 const DEFAULT_LANGUAGE: DefaultLanguage = 'ko';
 
 type TextParams = Record<string, string | number>;
+export type Translate = (key: TextKey | Diagnostic, params?: TextParams) => string;
 
-export type Translate = (key: TextKey, params?: TextParams) => string;
+function translator(
+  language: Language,
+  texts: Record<TextKey, string>,
+  diagnostics: Record<string, string>,
+): Translate {
+  function format(phrase: string, values: NonNullable<Diagnostic['params']>, fallback?: string) {
+    let missing = false;
+    // Parenthesized details disappear as a unit when the provider gives an empty reason.
+    const text = phrase.replace(/ \(\{(\w+)\}\)|\{(\w+)\}/g, (slot, optional, required) => {
+      const name = optional ?? required;
+      const value = Object.hasOwn(values, name) ? values[name] : undefined;
+      if (value === undefined) {
+        missing = true;
+        return slot;
+      }
+      let rendered: string;
+      if (Array.isArray(value)) {
+        rendered = value.every((item) => typeof item !== 'object')
+          ? diagnosticList(language, name, value)
+          : (value as Diagnostic[]).map((item) => translate(item)).join(optional ? ' ' : '\n');
+      } else {
+        rendered = typeof value === 'object' ? translate(value) : String(value);
+      }
+      if (!optional) return rendered;
+      return rendered.trim() ? ' (' + rendered.trim() + ')' : '';
+    });
+    return missing && fallback !== undefined ? fallback : text;
+  }
 
-function translator(texts: Record<TextKey, string>): Translate {
-  return (key, params) => {
-    const text = texts[key] ?? key;
-    if (!params) return text;
-    return text.replace(/\{(\w+)\}/g, (slot, name: string) =>
-      Object.hasOwn(params, name) ? String(params[name]) : slot,
-    );
+  const translate: Translate = (key, params) => {
+    if (typeof key === 'string') return params ? format(texts[key], params) : texts[key];
+    if (!Object.hasOwn(diagnostics, key.code)) return key.message;
+    return format(diagnostics[key.code]!, { ...key.params, ...params, message: key.message }, key.message);
   };
+  return translate;
 }
 
-const TRANSLATORS: Record<Language, Translate> = { ko: translator(ko), en: translator(en) };
+const TRANSLATORS: Record<Language, Translate> = {
+  ko: translator('ko', ko, koDiagnostics),
+  en: translator('en', en, enDiagnostics),
+};
 export const LANGUAGES = Object.keys(TRANSLATORS) as Language[];
 
 export function createT(language: Language): Translate {
   return Object.hasOwn(TRANSLATORS, language) ? TRANSLATORS[language] : TRANSLATORS[DEFAULT_LANGUAGE];
 }
 
-function isTextKey(key: string): key is TextKey {
-  return Object.hasOwn(ko, key);
-}
-
-export function issueText(t: Translate, issue: Issue): string {
-  // For format errors, the original CLI array index is appended in the source. On the screen, it is guided by
-  // owner and field.
-  if (issue.code === 'shape' && issue.path) {
-    const path = issue.path;
-    const selection =
-      issue.node !== undefined && path.length === 1
-        ? path[0]
-        : issue.trigger !== undefined && path.length === 3 && path[0] === 'from' && path[1] === 'agent'
-          ? path[2]
-          : undefined;
-    if (selection === 'agent') return t('validation.selectAgent');
-    if (selection === 'model') return t('validation.selectModel');
-    if (issue.node !== undefined && path.length === 2 && path[0] === 'session' && path[1] === 'from')
-      return t('validation.selectSession');
-  }
-  const key = `issue.${issue.code}`;
-  return isTextKey(key) ? t(key, { message: issue.message }) : issue.message;
-}
-
-export function errorText(t: Translate, error: unknown): string {
+export function errorText(t: Translate, error: unknown, params?: TextParams): string {
   if (!(error instanceof ApiRequestError)) return t('error.unknown');
-  return t(`error.${error.code}`, { message: error.message });
+  return [t(error.diagnostic, params), ...error.issues.map((issue) => t(issue))].join('\n');
+}
+
+export function notificationText(t: Translate, notice: Notification) {
+  if (notice.kind === 'node') return { title: notice.title, body: notice.body };
+  const tool = notice.tool ?? t('notifications.tool');
+  const detail = notice.kind === 'error' && notice.error ? ' ' + t(notice.error) : '';
+  if (notice.chatId !== undefined) {
+    return { title: notice.chat, body: t(`notifications.chat.${notice.kind}`, { tool }) + detail };
+  }
+  const { task, workflowName, node } = notice;
+  const named =
+    workflowName &&
+    task.startsWith(workflowName) &&
+    (task.length === workflowName.length || /\s/.test(task[workflowName.length]!));
+  return {
+    title: named ? task : `[${workflowName}] ${task}`,
+    body: t(`notifications.task.${notice.kind}`, { node, tool }) + detail,
+  };
 }
 
 const LanguageContext = createContext<Language>(DEFAULT_LANGUAGE);

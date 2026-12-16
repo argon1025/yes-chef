@@ -105,6 +105,8 @@ export function applyStreamEvent(client: QueryClient, event: StreamEvent) {
       return invalidate(client, keys.workflows.all, keys.tasks.lists, keys.tasks.details);
     case 'plugins':
       return invalidate(client, keys.plugins, keys.workflows.all, keys.profiles);
+    case 'markets':
+      return invalidate(client, keys.markets);
     case 'profiles':
       return invalidate(client, keys.profiles, keys.workflows.all);
     case 'list':

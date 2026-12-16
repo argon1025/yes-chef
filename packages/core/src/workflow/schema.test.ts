@@ -91,7 +91,7 @@ describe('parseDefinition', () => {
       expect(definition).toBeNull();
       expect(errors).toEqual([
         {
-          code: 'shape',
+          code: 'workflow-type',
           message: 'The workflow definition must be an object.',
         },
       ]);
@@ -110,7 +110,7 @@ describe('parseDefinition', () => {
       'nodes: This field is required.',
       'edges: This field is required.',
     ]);
-    expect(errors.every((issue) => issue.code === 'shape')).toBe(true);
+    expect(errors.every((issue) => issue.code === 'field-required')).toBe(true);
   });
 
   it('keeps only version 1', () => {
@@ -126,14 +126,14 @@ describe('parseDefinition', () => {
       ...example(),
       name: 3,
       nodes: {},
-      edges: [{ from: 'n1', to: 2, when: 'yes' }, 'n1>n2'],
+      edges: [{ from: 'n1', to: 2, when: 5 }, 'n1>n2'],
     });
 
     expect(errors.map((issue) => issue.message)).toEqual([
       'name: Expected a string.',
       'nodes: Expected an array.',
       'edges[0].to: Expected a string.',
-      'edges[0].when: Expected true or false.',
+      'edges[0].when: Expected a boolean or a branch ID.',
       'edges[1]: Expected an object.',
     ]);
   });
@@ -162,14 +162,14 @@ describe('parseDefinition', () => {
 describe('parses node definition', () => {
   it('reports unknown type as one error', () => {
     expect(messagesOfNode({ id: 'n1', type: 'loop', name: 'Loop' })).toEqual([
-      'nodes[0].type: Choose one of agent, condition, plugin.',
+      'nodes[0].type: Choose one of agent, user-input, switch, end, condition, plugin.',
     ]);
   });
 
   it('rejects script and notify as node types', () => {
     for (const type of ['script', 'notify']) {
       expect(messagesOfNode({ id: 'n1', type, name: 'Report' })).toEqual([
-        'nodes[0].type: Choose one of agent, condition, plugin.',
+        'nodes[0].type: Choose one of agent, user-input, switch, end, condition, plugin.',
       ]);
     }
   });
@@ -188,9 +188,9 @@ describe('parses node definition', () => {
     expect(messagesOfNode({ type: 'agent' })).toEqual([
       'nodes[0].id: This field is required.',
       'nodes[0].name: This field is required.',
-      'nodes[0].agent: This field is required.',
-      'nodes[0].model: This field is required.',
-      'nodes[0].prompt: This field is required.',
+      'nodes[0].agent: Select an agent.',
+      'nodes[0].model: Select a model.',
+      'nodes[0].prompt: Expected text (string) or a string template { "template": "…" }.',
     ]);
   });
 
@@ -531,7 +531,7 @@ describe('parses node definition', () => {
     };
 
     expect(messagesOfNode({ ...node, session: { mode: 'continue' } })).toEqual([
-      'nodes[0].session.from: This field is required.',
+      'nodes[0].session.from: Select a node to reuse its session.',
     ]);
     expect(
       messagesOfNode({
@@ -755,13 +755,13 @@ describe('parseDefinition: triggers', () => {
 
     it('list fetched by agent requires agent model and prompt', () => {
       expect(fromOf({ agent: {} })).toEqual([
-        'triggers[0].from.agent.agent: This field is required.',
-        'triggers[0].from.agent.model: This field is required.',
+        'triggers[0].from.agent.agent: Select an agent.',
+        'triggers[0].from.agent.model: Select a model.',
         'triggers[0].from.agent.prompt: This field is required.',
       ]);
       expect(fromOf({ agent: { prompt: '…' } })).toEqual([
-        'triggers[0].from.agent.agent: This field is required.',
-        'triggers[0].from.agent.model: This field is required.',
+        'triggers[0].from.agent.agent: Select an agent.',
+        'triggers[0].from.agent.model: Select a model.',
       ]);
       expect(
         fromOf({
@@ -789,7 +789,7 @@ describe('returns JSON Schema from definition', () => {
 
     expect(definition).toBeNull();
     expect(errors).toHaveLength(1);
-    expect(errors[0]).toMatchObject({ code: 'shape' });
+    expect(errors[0]).toMatchObject({ code: 'schema-invalid' });
     expect(errors[0]?.message).toMatch(/^input: Invalid JSON Schema \(.+\)\.$/);
   });
 
@@ -809,7 +809,7 @@ describe('returns JSON Schema from definition', () => {
 
     expect(definition).toBeNull();
     expect(errors).toHaveLength(1);
-    expect(errors[0]).toMatchObject({ code: 'shape', node: 'n1' });
+    expect(errors[0]).toMatchObject({ code: 'schema-invalid', node: 'n1' });
     expect(errors[0]?.message).toMatch(
       /^nodes\[0\]\.output: Invalid JSON Schema \(.+\)\.$/,
     );
@@ -838,8 +838,9 @@ describe('identifies problematic locations', () => {
     expect(parseDefinition(input).errors).toEqual([
       {
         path: ['prompt'],
-        code: 'shape',
-        message: 'nodes[2].prompt: This field is required.',
+        code: 'field-prompt',
+        message:
+          'nodes[2].prompt: Expected text (string) or a string template { "template": "…" }.',
         node: 'n3',
       },
     ]);
@@ -857,7 +858,8 @@ describe('identifies problematic locations', () => {
     expect(parseDefinition(input).errors).toEqual([
       {
         path: ['from', 'agent', 'prompt'],
-        code: 'shape',
+        code: 'field-required',
+        params: { field: 'prompt' },
         message: 'triggers[1].from.agent.prompt: This field is required.',
         trigger: 't2',
       },
@@ -883,14 +885,48 @@ describe('identifies problematic locations', () => {
     expect(errors).toEqual([
       {
         path: ['nodes', '0'],
-        code: 'shape',
+        code: 'field-type',
+        params: { field: '0', type: 'object' },
         message: 'nodes[0]: Expected an object.',
       },
       {
         path: ['nodes', '1', 'id'],
-        code: 'shape',
+        code: 'field-type',
+        params: { field: 'id', type: 'string' },
         message: 'nodes[1].id: Expected a string.',
       },
     ]);
   });
+});
+
+it('identifies selection fields from their declared schema independent of their position or name', () => {
+  const base = example();
+  const errors = parseDefinition({
+    ...base,
+    nodes: [
+      {
+        ...base.nodes[0],
+        agent: '',
+        model: 'default',
+        session: { mode: 'continue', from: '' },
+      },
+      { ...base.nodes[3], inputs: { model: 123, agent: 42 } },
+    ],
+    triggers: [
+      {
+        id: 'daily',
+        on: 'manual',
+        from: { agent: { agent: '', model: '', prompt: 'List' } },
+      },
+    ],
+  }).errors;
+  expect(errors.map(({ code, path }) => [code, path])).toEqual([
+    ['select-agent', ['from', 'agent', 'agent']],
+    ['select-model', ['from', 'agent', 'model']],
+    ['select-agent', ['agent']],
+    ['select-model', ['model']],
+    ['select-session', ['session', 'from']],
+    ['field-node-binding', ['inputs', 'model']],
+    ['field-node-binding', ['inputs', 'agent']],
+  ]);
 });

@@ -103,6 +103,8 @@ describe('keeps the header visible in WorkflowDetailScreen', () => {
         errors: [
           {
             code: 'unknown-agent',
+            path: ['agent'],
+            params: { agent: 'x' },
             message: 'Unregistered agent: x',
             node: 'n3',
           },
@@ -111,10 +113,15 @@ describe('keeps the header visible in WorkflowDetailScreen', () => {
           {
             path: ['inputs', 'text'],
             code: 'ref-maybe-missing',
+            params: { ref: 'Fix' },
             message: 'Value may be missing',
             node: 'n4',
           },
-          { code: 'no-trigger', message: '트리거가 없습니다' },
+          {
+            code: 'no-trigger',
+            path: ['triggers'],
+            message: 'Add a trigger before creating tasks.',
+          },
         ],
       }),
     });
@@ -124,7 +131,7 @@ describe('keeps the header visible in WorkflowDetailScreen', () => {
     });
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
     expect(
-      screen.getByText(/오류가 있는 노드를 실행하면 작업이 중지될 수 있습니다/),
+      screen.getByText(/오류가 있는 노드를 실행하면 작업이 중단될 수 있습니다/),
     ).toBeInTheDocument();
 
     await userEvent.click(toggle);
@@ -133,9 +140,15 @@ describe('keeps the header visible in WorkflowDetailScreen', () => {
     const items = within(
       screen.getByRole('list', { name: '오류 1개, 경고 2개' }),
     ).getAllByRole('listitem');
-    expect(items[0]).toHaveTextContent('오류노드 FixUnregistered agent: x');
-    expect(items[1]).toHaveTextContent('경고노드 ReportValue may be missing');
-    expect(items[2]).toHaveTextContent('경고트리거가 없습니다');
+    expect(items[0]).toHaveTextContent(
+      '오류노드 Fix등록되지 않은 에이전트입니다. x',
+    );
+    expect(items[1]).toHaveTextContent(
+      '경고노드 Report일부 경로에서 참조한 노드를 건너뛰면 작업이 중단됩니다. Fix',
+    );
+    expect(items[2]).toHaveTextContent(
+      '경고작업을 만들려면 트리거를 추가하세요.',
+    );
 
     const nodes = within(await nodeList()).getAllByRole('listitem');
     expect(nodes.map((node) => node.getAttribute('data-mark'))).toEqual([
@@ -161,7 +174,8 @@ describe('keeps the header visible in WorkflowDetailScreen', () => {
         errors: [
           {
             code: 'cron',
-            message: 'cron 식이 올바르지 않습니다',
+            path: ['cron'],
+            message: 'Invalid cron expression.',
             trigger: 'trigger_k3f9x2ab',
           },
         ],
@@ -348,7 +362,7 @@ describe('returns node-by-node task', () => {
         at('n1', {
           id: 'task_xxxx2222',
           title: 'Research',
-          status: 'waiting',
+          status: 'queued',
         }),
         at('n3', { id: 'task_xxxx3333', title: 'Research' }),
       ],
@@ -471,7 +485,10 @@ describe('keeps the open task visible in WorkflowDetailScreen', () => {
           title: 'PR-9',
           status: 'stopped',
           reason: 'error',
-          message: 'Missing comparison value',
+          error: {
+            code: 'CONDITION_RIGHT_MISSING',
+            message: 'The comparison value is missing.',
+          },
           current: agentRun({ node: 'n2', nodeName: 'Is it mine' }),
           updatedAt: '2026-12-11T01:00:00.000Z',
         }),
@@ -489,10 +506,10 @@ describe('keeps the open task visible in WorkflowDetailScreen', () => {
     const cards = within(section).getAllByRole('link');
     // The workflow card in the workflow detail does not display the workflow name.
     expect(cards.map((card) => card.getAttribute('aria-label'))).toEqual([
-      'PR-9, 중지 · 실행 오류, Is it mine',
+      'PR-9, 중단 · 실행 오류, Is it mine',
       'PR-12, 실행 중, Review',
     ]);
-    expect(cards[0]).toHaveTextContent('Missing comparison value');
+    expect(cards[0]).toHaveTextContent('비교값이 없습니다.');
   });
 
   it('keeps the task conversation open when the card is pressed', async () => {
@@ -646,6 +663,7 @@ describe('WorkflowDetailScreen: load', () => {
           {
             error: {
               code: 'NOT_FOUND',
+              reason: 'TEST_ERROR',
               message: 'Workflow not found: pr-review',
             },
           },
@@ -674,7 +692,13 @@ describe('WorkflowDetailScreen: load', () => {
     setup({
       detail: () =>
         json(
-          { error: { code: 'INVALID', message: 'Could not read JSON' } },
+          {
+            error: {
+              code: 'INVALID',
+              reason: 'TEST_ERROR',
+              message: 'Could not read JSON',
+            },
+          },
           422,
         ),
       tasks: [at('n1', { title: 'PR-12' })],
@@ -697,7 +721,16 @@ describe('WorkflowDetailScreen: load', () => {
     setup({
       detail: () =>
         fail
-          ? json({ error: { code: 'INTERNAL', message: 'Disk error' } }, 500)
+          ? json(
+              {
+                error: {
+                  code: 'INTERNAL',
+                  reason: 'TEST_ERROR',
+                  message: 'Disk error',
+                },
+              },
+              500,
+            )
           : workflowDetail({ definition: reviewDefinition() }),
     });
 
@@ -715,7 +748,11 @@ describe('WorkflowDetailScreen: load', () => {
         fail
           ? json(
               {
-                error: { code: 'INTERNAL', message: 'Could not read task' },
+                error: {
+                  code: 'INTERNAL',
+                  reason: 'TEST_ERROR',
+                  message: 'Could not read task',
+                },
               },
               500,
             )
@@ -723,7 +760,7 @@ describe('WorkflowDetailScreen: load', () => {
     });
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      '작업 목록을 불러오지 못했습니다. Could not read task',
+      '작업 목록을 불러오지 못했습니다. (Could not read task)',
     );
     expect(await nodeList()).toBeInTheDocument();
     fail = false;
@@ -752,7 +789,16 @@ describe('WorkflowDetailScreen: load', () => {
   it('keeps the area below the graph empty when failing to load task list', async () => {
     setup({
       tasks: () =>
-        json({ error: { code: 'INTERNAL', message: 'Disk error' } }, 500),
+        json(
+          {
+            error: {
+              code: 'INTERNAL',
+              reason: 'TEST_ERROR',
+              message: 'Disk error',
+            },
+          },
+          500,
+        ),
     });
 
     await screen.findByRole('alert');

@@ -1,7 +1,8 @@
 import type { EdgeDefinition, NodeDefinition, WorkflowDefinition } from '@yes-chef/core/api';
-import { canReach, nodeById, START_EDGE_ID, START_BLOCK_ID } from './definition';
+import { canReach, INPUT_REF, nodeById, START_EDGE_ID, START_BLOCK_ID } from './definition';
 
-export type NodeChoice = { type: 'agent' } | { type: 'condition' } | { type: 'plugin'; use: string; title: string };
+export type NodeChoice =
+  { type: Exclude<NodeDefinition['type'], 'plugin'> } | { type: 'plugin'; use: string; title: string };
 
 type ConnectProblem = 'unknown-node' | 'cycle' | 'output-used' | 'branch-used' | 'branch-missing';
 
@@ -9,7 +10,7 @@ export type EditResult = { definition: WorkflowDefinition } | { problem: Connect
 
 export interface Output {
   from: string;
-  when?: boolean;
+  when?: EdgeDefinition['when'];
 }
 
 export function edgeIds(definition: WorkflowDefinition): string[] {
@@ -22,8 +23,8 @@ export function edgeIds(definition: WorkflowDefinition): string[] {
   });
 }
 
-function fromOutput(edge: EdgeDefinition, { from, when }: Output, isCondition: boolean): boolean {
-  return edge.from === from && (!isCondition || edge.when === when);
+function fromOutput(edge: EdgeDefinition, { from, when }: Output, branching: boolean): boolean {
+  return edge.from === from && (!branching || edge.when === when);
 }
 
 export function connectNodes(definition: WorkflowDefinition, { from, to, when }: Output & { to: string }): EditResult {
@@ -33,11 +34,16 @@ export function connectNodes(definition: WorkflowDefinition, { from, to, when }:
   }
   const source = nodeById(definition, from);
   if (!source || !nodeById(definition, to)) return { problem: 'unknown-node' };
-  const isCondition = source.type === 'condition';
-  if (isCondition && when === undefined) return { problem: 'branch-missing' };
-  const output = { from, when: isCondition ? when : undefined };
-  if (definition.edges.some((edge) => fromOutput(edge, output, isCondition))) {
-    return { problem: isCondition ? 'branch-used' : 'output-used' };
+  if (source.type === 'end') return { problem: 'output-used' };
+  const branching = source.type === 'condition' || source.type === 'switch';
+  if (
+    (source.type === 'condition' && typeof when !== 'boolean') ||
+    (source.type === 'switch' && when !== 'default' && !source.cases.some((entry) => entry.id === when))
+  )
+    return { problem: 'branch-missing' };
+  const output = { from, when: branching ? when : undefined };
+  if (definition.edges.some((edge) => fromOutput(edge, output, branching))) {
+    return { problem: branching ? 'branch-used' : 'output-used' };
   }
   if (from === to || canReach(definition, to, from)) return { problem: 'cycle' };
   const edge: EdgeDefinition = output.when === undefined ? { from, to } : { from, to, when: output.when };
@@ -46,7 +52,12 @@ export function connectNodes(definition: WorkflowDefinition, { from, to, when }:
 
 export function addAfter(definition: WorkflowDefinition, node: NodeDefinition, output: Output): EditResult {
   if (nodeById(definition, node.id)) return { problem: 'unknown-node' };
-  return connectNodes({ ...definition, nodes: [...definition.nodes, node] }, { ...output, to: node.id });
+  const source = nodeById(definition, output.from);
+  const added =
+    node.type === 'switch' && source?.type === 'user-input' && node.left === INPUT_REF
+      ? { ...node, left: source.id }
+      : node;
+  return connectNodes({ ...definition, nodes: [...definition.nodes, added] }, { ...output, to: node.id });
 }
 
 export function setNext(
@@ -55,10 +66,10 @@ export function setNext(
 ): EditResult {
   const source = nodeById(definition, from);
   if (!source) return { problem: 'unknown-node' };
-  const isCondition = source.type === 'condition';
+  const branching = source.type === 'condition' || source.type === 'switch';
   const cleared = {
     ...definition,
-    edges: definition.edges.filter((edge) => !fromOutput(edge, { from, when }, isCondition)),
+    edges: definition.edges.filter((edge) => !fromOutput(edge, { from, when }, branching)),
   };
   return to === null ? { definition: cleared } : connectNodes(cleared, { from, to, when });
 }

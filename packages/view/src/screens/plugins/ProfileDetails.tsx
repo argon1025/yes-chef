@@ -1,6 +1,6 @@
 import type { PluginProfileType, ProfileInfo } from '@yes-chef/core/api';
 import { useProfileAction } from '../../api';
-import { useT } from '../../i18n';
+import { errorText, useT } from '../../i18n';
 import { missingSecrets } from '../../plugins/model';
 import { Badge, Button } from '../../ui';
 
@@ -14,18 +14,16 @@ export function ProfileDetails({ type, profile }: { type: PluginProfileType; pro
   const items = type.details ?? [];
   const missing = missingSecrets(type.schema, profile.secrets).length > 0;
   const last = items.find((item) => item.id === run.variables);
-  const result = run.data;
-  const message = run.isPending
-    ? t('plugin.action.pending')
-    : run.isError
-      ? t('plugin.action.requestError')
-      : !result || last?.kind !== 'button'
-        ? null
-        : result.ok
-          ? last.success
-          : result.reason === 'failed'
-            ? last.failure
-            : t(`plugin.action.${result.reason}`);
+  const message =
+    last?.kind !== 'button'
+      ? null
+      : run.isPending
+        ? t('plugin.action.pending')
+        : run.isError
+          ? errorText(t, run.error, { failure: last.failure })
+          : run.isSuccess
+            ? last.success
+            : null;
 
   return (
     <div className="mt-2 flex flex-wrap items-center gap-1.5">
@@ -54,7 +52,7 @@ export function ProfileDetails({ type, profile }: { type: PluginProfileType; pro
           className={
             run.isPending
               ? 'w-full text-w-sm text-w-fg-2'
-              : result?.ok
+              : run.isSuccess
                 ? 'w-full text-w-sm text-w-green'
                 : 'w-full text-w-sm text-w-red'
           }

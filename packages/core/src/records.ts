@@ -1,3 +1,4 @@
+import type { Diagnostic } from './errors.js';
 import type { PendingRequest as Approval, SubagentSnapshot } from './agents/adapter.js';
 import type { AgentSettings, ConditionOp, ListItem, NodeType, TaskMode, TriggerOn } from './workflow/types.js';
 import type { JsonValue } from './json.js';
@@ -5,10 +6,9 @@ import type { JsonValue } from './json.js';
 export interface TaskReasons {
   queued: never;
   running: never;
-  waiting: never;
   'action-required': 'question' | 'approval' | 'review';
   stopped: 'error' | 'undeclared' | 'interrupted';
-  finished: 'done' | 'closed';
+  finished: 'done' | 'closed' | 'failed';
 }
 
 export type TaskStatus = keyof TaskReasons;
@@ -38,7 +38,11 @@ interface Run extends Cost {
 }
 export interface CurrentRun extends Run {
   done?: boolean;
+  /** The node whose session was selected when this run started. */
+  sessionFrom?: string;
   approval?: Approval;
+  /** Persist the question as displayed, including choices, across restarts and workflow edits. */
+  inputRequest?: { question: string; initial?: string; options?: string[] };
   /** If terminated before the turn ends, this value is restored upon recovery. */
   declared?: { state: 'done'; result: JsonValue } | { state: 'ask' };
   use?: string;
@@ -50,7 +54,7 @@ export interface CurrentRun extends Run {
 export interface RunRecord extends Run {
   status: 'done' | 'failed' | 'cancelled';
   result?: JsonValue;
-  error?: string;
+  error?: Diagnostic;
   endedAt: string;
 }
 
@@ -81,7 +85,8 @@ export interface TaskRecord extends Snapshot {
   input: JsonValue;
   status: TaskStatus;
   reason?: TaskReason;
-  message?: string;
+  statusMemo?: string;
+  error?: Diagnostic;
   current: CurrentRun | null;
   progress?: TaskProgress;
   last?: TaskLast;
@@ -111,7 +116,7 @@ export type AgentEventBody =
   | { kind: 'compact'; preTokens: number; postTokens: number | null }
   | ({ kind: 'approval-request' } & Approval)
   | { kind: 'approval-answer'; id: string; allow: boolean; answers?: string[][] }
-  | { kind: 'turn-end'; ok: boolean; message?: string; costUsd?: number };
+  | { kind: 'turn-end'; ok: boolean; error?: Diagnostic; costUsd?: number };
 
 /** events.jsonl only feeds the UI. Recovery reads task.json and runs.jsonl. */
 export type TaskEventBody =
@@ -128,23 +133,32 @@ export type TaskEventBody =
   | { kind: 'prompt'; text: string }
   | { kind: 'user'; text: string; display?: string }
   | { kind: 'declared'; state: 'done' | 'ask'; result?: JsonValue }
-  | { kind: 'declare-rejected'; errors: string[] }
+  | { kind: 'declare-rejected'; error: Diagnostic }
   | { kind: 'stop-blocked'; count: number }
   | { kind: 'plugin-start'; use: string; input: JsonValue; profile?: string }
   | { kind: 'plugin-wait'; state: JsonValue; intervalSeconds: number }
-  | { kind: 'plugin-end'; ok: boolean; error?: string }
+  | { kind: 'plugin-end'; ok: boolean; error?: Diagnostic }
+  | { kind: 'user-input'; question: string }
+  | { kind: 'switch'; left: JsonValue; branch: string }
   | { kind: 'condition'; left?: JsonValue; op: ConditionOp; right?: JsonValue; result: boolean }
   | { kind: 'notify'; title: string; body: string }
   | { kind: 'title'; title: string; previous: string }
-  | { kind: 'node-end'; status: RunRecord['status']; error?: string }
-  | { kind: 'status'; status: TaskStatus; reason?: TaskReason; message?: string; awaitingAnswer?: boolean }
+  | { kind: 'node-end'; status: RunRecord['status']; error?: Diagnostic }
+  | {
+      kind: 'status';
+      status: TaskStatus;
+      reason?: TaskReason;
+      statusMemo?: string;
+      error?: Diagnostic;
+      awaitingAnswer?: boolean;
+    }
   | { kind: 'human'; action: HumanAction };
 
 export type ChatEventBody =
   | AgentEventBody
   | { kind: 'user'; text: string; workflows?: ChatWorkflowRef[] }
   | { kind: 'human'; action: 'interrupt' }
-  | { kind: 'error'; message: string }
+  | { kind: 'error'; error: Diagnostic }
   | { kind: 'workflow-saved'; workflow: string; name: string; created: boolean }
   | { kind: 'profile-saved'; profile: string; plugin: string; type: string; name: string; created: boolean };
 
@@ -170,7 +184,6 @@ type StateOf = Pick<TaskRecord, 'status' | 'reason'>;
 export const TASK_GROUP: Readonly<Record<TaskStatus, TaskGroup>> = {
   queued: 'active',
   running: 'active',
-  waiting: 'active',
   'action-required': 'attention',
   stopped: 'attention',
   finished: 'finished',
@@ -180,10 +193,18 @@ export function isState<S extends TaskStatus>(task: StateOf, status: S, reason?:
   return task.status === status && (reason === undefined || task.reason === reason);
 }
 
-export function isLive(task: StateOf): boolean {
-  return task.status === 'queued' || task.status === 'running' || isState(task, 'action-required', 'approval');
+export function canInterrupt(task: StateOf): boolean {
+  return TASK_GROUP[task.status] === 'active' || isState(task, 'action-required', 'approval');
 }
 
-export function canInterrupt(task: StateOf): boolean {
-  return isLive(task) || task.status === 'waiting';
+/** null is valid plugin state. An absent state means the plugin has not started polling. */
+export function hasPollingState(
+  current?: CurrentRun | null,
+): current is CurrentRun & { use: string; state: JsonValue } {
+  return current?.type === 'plugin' && !current.done && current.use !== undefined && current.state !== undefined;
+}
+
+/** A polling plugin can resume without repeating its external request. */
+export function needsQuitConfirmation(task: Pick<TaskRecord, 'status' | 'reason' | 'current'>): boolean {
+  return canInterrupt(task) && !hasPollingState(task.current);
 }

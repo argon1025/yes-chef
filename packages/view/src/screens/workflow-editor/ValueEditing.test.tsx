@@ -112,7 +112,7 @@ function setup(
   const requests = stubFetch({
     'GET /api/config': config(),
     'GET /api/agents': [agentInfo()],
-    'GET /api/plugins': pluginList(),
+    'GET /api/plugins?language=ko': pluginList(),
     'GET /api/profiles': profileList(),
     'GET /api/workflows/pr-review': workflowDetail({ definition }),
     'GET /api/tasks?workflow=pr-review': [],
@@ -259,11 +259,12 @@ describe('connects editor value', () => {
   });
 
   it('template-not-text and ref-no-result checks appear in the input field. Condition ref issues show in comparison value', async () => {
-    setup(() => ({
+    setup((): { errors: Issue[] } => ({
       errors: [
         {
           path: ['inputs', 'legacy'],
           code: 'ref-no-result',
+          params: { ref: 'Is it mine' },
           message:
             'inputs.legacy — The referenced node produces no result: Is it mine',
           node: 'plugin_send',
@@ -271,6 +272,7 @@ describe('connects editor value', () => {
         {
           path: ['inputs', 'chatId'],
           code: 'template-not-text',
+          params: { expected: 'number', field: 'chatId' },
           message:
             'Input chatId of telegram/send-message expects number and cannot accept a text template.',
           node: 'plugin_send',
@@ -278,6 +280,7 @@ describe('connects editor value', () => {
         {
           path: ['left'],
           code: 'ref-never-before',
+          params: { ref: 'Review.mine' },
           message:
             'left — The referenced node cannot run before this node: Review.mine',
           node: 'cond_mine',
@@ -288,23 +291,25 @@ describe('connects editor value', () => {
     const form = within(panel());
     await waitFor(() =>
       expect(form.getByRole('group', { name: 'legacy' })).toHaveTextContent(
-        'produces no result: Is it mine',
+        '참조한 노드가 결과를 반환하지 않습니다. Is it mine',
       ),
     );
     expect(
       form.getByRole('group', { name: '채팅방 ID (필수)' }),
-    ).toHaveTextContent('expects number and cannot accept a text template');
+    ).toHaveTextContent('“채팅방 ID” 입력은 number 형식입니다.');
     expect(
       form.queryByRole('list', { name: '노드 검증 결과' }),
     ).not.toBeInTheDocument();
 
     // When clicking the verification result, navigate to the settings field of that node
     await userEvent.click(
-      screen.getByRole('button', { name: /^오류, Is it mine: left —/ }),
+      screen.getByRole('button', { name: /^오류, Is it mine: 참조한 노드가/ }),
     );
     const left = within(panel()).getByRole('group', { name: '비교할 값' });
     expect(left).toHaveTextContent('Review 결과 · mine');
-    expect(left).toHaveTextContent('cannot run before this node');
+    expect(left).toHaveTextContent(
+      '이 노드보다 먼저 실행될 수 없습니다. Review.mine',
+    );
   });
 
   it("condition node's comparison value is selected and changed from a list of chips", async () => {
@@ -444,6 +449,7 @@ describe('connects editor value', () => {
         {
           path: ['prompt'],
           code: 'ref-maybe-missing',
+          params: { ref: 'Review.summary' },
           message:
             'prompt — Some paths skip the referenced node. The task stops with an error on those paths: Review.summary',
           node: 'agent_check',
@@ -453,7 +459,7 @@ describe('connects editor value', () => {
 
     await userEvent.click(
       await screen.findByRole('button', {
-        name: /^경고, 확인: prompt —/,
+        name: /^경고, 확인: 일부 경로에서 참조한 노드를/,
       }),
     );
 
@@ -462,7 +468,9 @@ describe('connects editor value', () => {
     expect(
       form.getByRole('textbox', { name: '프롬프트' }),
     ).toHaveAccessibleDescription(
-      expect.stringContaining('Some paths skip the referenced node'),
+      expect.stringContaining(
+        '일부 경로에서 참조한 노드를 건너뛰면 작업이 중단됩니다. Review.summary',
+      ),
     );
     expect(
       form.queryByRole('list', { name: '노드 검증 결과' }),

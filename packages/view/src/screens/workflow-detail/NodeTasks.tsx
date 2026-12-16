@@ -2,7 +2,7 @@ import type { TaskRecord } from '@yes-chef/core/api';
 import { useT } from '../../i18n';
 import { Link } from '../../router';
 import { TaskStateIcon, type TaskListProps } from '../../tasks';
-import { stateCaption, stateLabel, stateTone } from '../../status';
+import { stateCaption, stateDetail, stateLabel, stateTone } from '../../status';
 import './node-tasks.css';
 
 interface NodeTasksProps extends Pick<TaskListProps, 'linkTo'> {
@@ -35,7 +35,7 @@ export function NodeTasks({ name, tasks, linkTo }: NodeTasksProps) {
               data-tone={stateTone(task)}
               aria-label={t('nav.taskRow', { title: task.title, status })}
               aria-haspopup="dialog"
-              title={[task.title, status, task.message].filter(Boolean).join('\n')}
+              title={[task.title, status, stateDetail(t, task)].filter(Boolean).join('\n')}
             >
               <TaskStateIcon task={task} animate />
               <span className="wd-task-title truncate">{task.title}</span>

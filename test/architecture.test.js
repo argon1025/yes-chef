@@ -5,6 +5,7 @@ import { isBuiltin } from 'node:module';
 import { test } from 'node:test';
 import ts from 'typescript';
 import { sources } from '../scripts/sources.js';
+import { koDiagnostics } from '../packages/view/src/i18n/diagnostics.ts';
 
 const files = new Set(sources());
 const edges = [];
@@ -12,6 +13,7 @@ const runtime = new Map();
 const all = new Map();
 const external = [];
 const strings = [];
+const diagnostics = [];
 const connections = [];
 const network = new Set([
   'fetch',
@@ -41,6 +43,21 @@ function resolve(from, name) {
     file + '/index.ts',
     file + '/index.tsx',
   ].find((f) => files.has(f));
+}
+
+function recordDiagnostic(file, code, params) {
+  if (!code) return;
+  if (ts.isConditionalExpression(code)) {
+    recordDiagnostic(file, code.whenTrue, params);
+    recordDiagnostic(file, code.whenFalse, params);
+  }
+  if (!ts.isStringLiteralLike(code)) return;
+  const fields = !params
+    ? []
+    : ts.isObjectLiteralExpression(params)
+      ? params.properties.map((prop) => prop.name?.text)
+      : undefined;
+  diagnostics.push({ file, code: code.text, fields });
 }
 
 function inspect(file) {
@@ -110,6 +127,25 @@ function inspect(file) {
       const line = tree.getLineAndCharacterOfPosition(node.getStart()).line + 1;
       connections.push({ file, at: `${file}:${line} → ${node.getText()}` });
     }
+    if (file.startsWith('packages/core/src/')) {
+      if (
+        ts.isCallExpression(node) &&
+        ['diagnostic', 'error', 'warning'].includes(node.expression.text)
+      ) {
+        const [code, , values, fields] = node.arguments;
+        recordDiagnostic(
+          file,
+          code,
+          node.expression.text === 'diagnostic' ? values : fields,
+        );
+      }
+      if (ts.isObjectLiteralExpression(node)) {
+        const value = Object.fromEntries(
+          node.properties.map((prop) => [prop.name?.text, prop.initializer]),
+        );
+        if (value.message) recordDiagnostic(file, value.code, value.params);
+      }
+    }
     // With verbatimModuleSyntax, even import { type X } emits an empty import in JavaScript.
     if (ts.isImportDeclaration(node)) {
       add(node.moduleSpecifier.text, node.importClause?.isTypeOnly);
@@ -146,6 +182,18 @@ for (const file of files) {
   runtime.set(file, new Set());
   inspect(file);
 }
+
+test('matches literal Core diagnostic codes and parameter names to the UI catalog', () => {
+  for (const { file, code, fields } of diagnostics) {
+    assert.ok(Object.hasOwn(koDiagnostics, code), file + ' · ' + code);
+    if (!fields) continue;
+    for (const [, name] of koDiagnostics[code].matchAll(/\{(\w+)\}/g))
+      assert.ok(
+        name === 'message' || fields.includes(name),
+        file + ' · ' + code + ' · ' + name,
+      );
+  }
+});
 
 function acyclic(graph) {
   const complete = new Set(),
@@ -245,6 +293,7 @@ test('keeps HTTP handlers on the engine contract and injects stores and implemen
       assert.ok(
         path.startsWith(`agents/${adapter}/`) ||
           path === 'agents/adapter' ||
+          path === 'agents/command-access' ||
           path === 'agents/env',
         at,
       );
@@ -295,7 +344,8 @@ test('keeps HTTP handlers on the engine contract and injects stores and implemen
           (type && path === 'plugins/contract'),
         at,
       );
-    if (from === 'agents') assert.ok(['errors', 'json'].includes(to), at);
+    if (from === 'agents')
+      assert.ok(['errors', 'json', 'identifiers'].includes(to), at);
   }
 });
 

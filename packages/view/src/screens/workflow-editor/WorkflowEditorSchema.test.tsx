@@ -47,7 +47,7 @@ async function editing(options: Setup = {}) {
   const requests = stubFetch({
     'GET /api/config': config(),
     'GET /api/agents': [agentInfo()],
-    'GET /api/plugins': pluginList(),
+    'GET /api/plugins?language=ko': pluginList(),
     'GET /api/profiles': profileList(),
     'GET /api/workflows/pr-review': options.detail ?? workflowDetail(),
     'GET /api/tasks?workflow=pr-review': [],
@@ -260,13 +260,22 @@ describe('WorkflowEditorScreen: input and output schemas', () => {
           },
         }),
       }),
-      check: () => ({ errors: [{ path: ['input'], code: 'shape', message }] }),
+      check: () => ({
+        errors: [
+          {
+            path: ['input'],
+            code: 'schema-invalid',
+            params: { detail: message },
+            message,
+          },
+        ],
+      }),
     });
     await pickNode('Review');
 
     await userEvent.click(
       await screen.findByRole('button', {
-        name: `오류, 워크플로: ${message}`,
+        name: `오류, 워크플로: JSON 스키마가 올바르지 않습니다. (${message})`,
       }),
     );
 
@@ -276,7 +285,9 @@ describe('WorkflowEditorScreen: input and output schemas', () => {
         within(group).getByRole('radio', { name: 'JSON 객체' }),
       ).toHaveFocus(),
     );
-    expect(group).toHaveAccessibleDescription(message);
+    expect(group).toHaveAccessibleDescription(
+      'JSON 스키마가 올바르지 않습니다. (' + message + ')',
+    );
   });
 
   it('Output schema issues are displayed in output schema', async () => {
@@ -298,7 +309,15 @@ describe('WorkflowEditorScreen: input and output schemas', () => {
         }),
       }),
       check: () => ({
-        errors: [{ path: ['output'], code: 'shape', message, node: 'n1' }],
+        errors: [
+          {
+            path: ['output'],
+            code: 'schema-invalid',
+            params: { detail: message },
+            message,
+            node: 'n1',
+          },
+        ],
       }),
     });
     await screen.findByText('오류 1개, 경고 0개');
@@ -306,7 +325,9 @@ describe('WorkflowEditorScreen: input and output schemas', () => {
 
     expect(
       inPanel().getByRole('group', { name: '출력 스키마' }),
-    ).toHaveAccessibleDescription(message);
+    ).toHaveAccessibleDescription(
+      'JSON 스키마가 올바르지 않습니다. (' + message + ')',
+    );
     // Issues displayed next to the input field do not reappear in the node's issue list.
     expect(
       inPanel().queryByRole('list', { name: '노드 검증 결과' }),

@@ -1,14 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { TaskState } from '../records.js';
-import { noticeOf, type StatusNotice } from './task-state.js';
+import type { StatusNotice } from '../nodes/types.js';
+import { noticeOf } from './task-state.js';
 
 describe('noticeOf', () => {
   it.each<[TaskState, StatusNotice | null]>([
     [{ status: 'queued' }, null],
     [{ status: 'running' }, null],
-    // The plugin asks the user for the response itself, so the engine sends no
-    // notification.
-    [{ status: 'waiting' }, null],
     [{ status: 'action-required', reason: 'question' }, 'question'],
     [{ status: 'action-required', reason: 'approval' }, 'approval'],
     [{ status: 'action-required', reason: 'review' }, 'review'],
@@ -19,6 +17,7 @@ describe('noticeOf', () => {
     [{ status: 'stopped', reason: 'interrupted' }, null],
     [{ status: 'finished', reason: 'done' }, null],
     [{ status: 'finished', reason: 'closed' }, null],
+    [{ status: 'finished', reason: 'failed' }, null],
   ])('sends notification %s when %o', (state, kind) => {
     expect(noticeOf(state)).toBe(kind);
   });

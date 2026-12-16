@@ -1,7 +1,8 @@
+import { CoreError, diagnostic } from '../errors.js';
 import type { TaskDetail } from './contracts.js';
-import { ConfigError } from '../config/types.js';
 import type { TaskRecord } from '../records.js';
-import { answerApproval, processOfRun } from './agent-run.js';
+import { answerApproval, requireActiveRun } from './agent-run.js';
+import { getRunContext } from './run-context.js';
 import { createChats } from './chats.js';
 import { createRuntime } from './runtime.js';
 import { Semaphore } from './semaphore.js';
@@ -14,7 +15,6 @@ import * as human from './human.js';
 import { createLists } from './lists.js';
 import { createPlugins } from './plugins.js';
 import { recover } from './recovery.js';
-import { EngineError } from './types.js';
 import type { Engine, EngineDeps } from './ports.js';
 import { createWorkflows } from './workflows.js';
 
@@ -22,15 +22,13 @@ export function createEngine(deps: EngineDeps): Engine {
   const lifetime = new AbortController();
   const runtime = createRuntime(deps, lifetime.signal);
   const { execution, idle, subscribe, listAgents, track, getConfig, workflowName, getWorkflow, definitions } = runtime;
-  const { log, text, emit, signal, lock, newId, agents } = execution;
+  const { log, emit, signal, lock, newId, agents } = execution;
   const { tasks, profiles, pluginData, pluginDir, a2ui, validate, checkCron } = deps;
   const chats = createChats({ ...execution, track, workflowName }, deps.chats);
   const plugins = createPlugins(
     {
-      text,
       log,
       emit,
-      language: () => getConfig().language,
       profiles,
       pluginData,
       pluginDir,
@@ -128,15 +126,7 @@ export function createEngine(deps: EngineDeps): Engine {
     getConfig,
 
     async updateConfig(patch) {
-      let config;
-      try {
-        config = await deps.config.update(patch);
-      } catch (error) {
-        if (error instanceof ConfigError) {
-          throw new EngineError('INVALID', error.message);
-        }
-        throw error;
-      }
+      const config = await deps.config.update(patch);
       emit({ type: 'config', config });
       // Once the limit is increased, the waiting task immediately receives the slot.
       ctx.slots.wake();
@@ -158,10 +148,16 @@ export function createEngine(deps: EngineDeps): Engine {
     getTask: detail,
 
     // Calling CLI inside a node is only valid for agent nodes. Plugin nodes use `ctx.task` to handle the task.
-    getTaskByRunId(run) {
-      const proc = processOfRun(ctx, run);
-      if (proc) return detail(proc.taskId);
-      throw new EngineError('NOT_FOUND', `Node run ${run} is not active.`);
+    getTaskByRunId: (run) => detail(requireActiveRun(ctx, run).taskId),
+    getRunContext: (run, view) => getRunContext(ctx, run, view),
+    getRunResult(run, node) {
+      const result = latestResults(tasks.runs(requireActiveRun(ctx, run).taskId))[node];
+      if (!result)
+        throw new CoreError(
+          'NOT_FOUND',
+          diagnostic('RESULT_NOT_FOUND', `No completed result for node ${node} in this task.`, { node }),
+        );
+      return result;
     },
 
     async getTaskEvents(id, after, limit) {
@@ -176,9 +172,10 @@ export function createEngine(deps: EngineDeps): Engine {
     answerApproval: (task, approval, reply) => act(task, (record) => answerApproval(ctx, record, approval, reply)),
     proceed: (task) => act(task, (record) => human.proceed(ctx, record)),
     rerun: (task) => act(task, (record) => human.rerun(ctx, record)),
-    close: (task) => act(task, (record) => human.close(ctx, record)),
+    close: (task, memo) => act(task, (record) => human.close(ctx, record, memo)),
+    submitInput: (task, run, value) => act(task, (record) => human.submitInput(ctx, record, run, value)),
     resume: (task) => act(task, (record) => human.resume(ctx, record)),
-    interrupt: (task) => act(task, (record) => human.interrupt(ctx, record)),
+    interrupt: (task, memo) => act(task, (record) => human.interrupt(ctx, record, memo)),
     declareDone: (run, raw) => declare(run, { state: 'done', raw }),
     declareAsk: (run) => declare(run, { state: 'ask' }),
 

@@ -12,7 +12,32 @@ import type { SessionGroup } from './session-groups';
 
 export type Mark = 'error' | 'warning';
 
-export type OutputSlot = 'next' | 'true' | 'false';
+export type OutputSlot = 'next' | 'true' | 'false' | `case:${string}`;
+
+export function outputSlots(node?: NodeDefinition): OutputSlot[] {
+  if (node?.type === 'end') return [];
+  if (node?.type === 'condition') return ['true', 'false'];
+  if (node?.type === 'switch') return [...node.cases.map((entry) => `case:${entry.id}` as const), 'case:default'];
+  return ['next'];
+}
+export function branchOf(slot?: string | null) {
+  return slot?.startsWith('case:') ? slot.slice(5) : slot === 'true' ? true : slot === 'false' ? false : undefined;
+}
+export function branchLabel(node: NodeDefinition | undefined, when: boolean | string | undefined, t: Translate) {
+  if (when === undefined) return null;
+  if (typeof when === 'boolean') return t(when ? 'form.true' : 'form.false');
+  if (when === 'default') return t('switch.default');
+  if (node?.type !== 'switch') return null;
+  const value = node.cases.find((entry) => entry.id === when)?.value;
+  if (value === '' || value === undefined) return '—';
+  if (
+    typeof value === 'string' &&
+    (value === t('switch.default') || node.cases.some((entry) => entry.value === Number(value)))
+  ) {
+    return JSON.stringify(value);
+  }
+  return String(value);
+}
 
 type CardData = { plugins?: PluginIndex; mark?: Mark; card: NodeCard; free: OutputSlot[] };
 type NodeData = CardData & { node: NodeDefinition; kind: string; session?: { tone: Tone; label: string } };
@@ -34,8 +59,7 @@ export function freeOutputs(
   node: NodeDefinition,
   out = definition.edges.filter((edge) => edge.from === node.id),
 ): OutputSlot[] {
-  if (node.type !== 'condition') return out.length === 0 ? ['next'] : [];
-  return (['true', 'false'] as const).filter((slot) => !out.some((edge) => edge.when === (slot === 'true')));
+  return outputSlots(node).filter((slot) => !out.some((edge) => slot === 'next' || edge.when === branchOf(slot)));
 }
 
 const NO_CATALOG = indexPlugins();
@@ -156,13 +180,13 @@ export function toFlowEdges(
   const { start, links } = diagramEdges(definition);
   const edges = [...start, ...links].map(({ id, from, to, source, target, when }): FlowEdge => {
     const names = { from: source ? nodeName(source) : t('start.title'), to: nodeName(target) };
-    const label = when === undefined ? null : t(when ? 'form.true' : 'form.false');
+    const label = branchLabel(source, when, t);
     return {
       id,
       type: 'workflow',
       source: from,
       target: to,
-      sourceHandle: when === undefined ? null : String(when),
+      sourceHandle: when === undefined ? null : typeof when === 'string' ? 'case:' + when : String(when),
       markerEnd: { type: MarkerType.ArrowClosed, width: 16, height: 16 },
       selected: selected.has(id),
       selectable: editable,

@@ -58,7 +58,11 @@ const context: ValidateContext = {
       id: 'profile_jira_empty',
       plugin: 'jira',
       type: 'server',
-      missingSecrets: ['token'],
+      problem: {
+        code: 'PROFILE_SECRET_MISSING',
+        message: 'Missing required secrets.',
+        params: { name: 'QA', keys: ['token'] },
+      },
     },
   ],
   checkCron: () => null,
@@ -83,13 +87,12 @@ const codes = (issues: RuleIssue[]) =>
   issues.map((issue) => `${issue.level} ${issue.code}`);
 
 describe('excludes invalid options for start method (trigger-fields)', () => {
-  /** Name of the error item. Description is formatted as `{item}: {reason}`. */
   const fieldsOf = (trigger: Omit<TriggerDefinition, 'id'>) =>
     check(trigger)
       .filter((issue) => issue.code === 'trigger-fields')
       .map((issue) => {
         expect(issue.level).toBe('error');
-        return issue.message.slice(0, issue.message.indexOf(':'));
+        return issue.path?.[0];
       });
 
   it('allows direct linking of both trigger and cron to input property', () => {
@@ -182,7 +185,12 @@ describe('list source', () => {
       expect(
         check({ on: 'manual', from: { values: [] } }, definition()),
       ).toEqual([
-        { level: 'error', code: 'fixed-items', message: expect.any(String) },
+        {
+          level: 'error',
+          code: 'fixed-items',
+          path: ['from', 'values'],
+          message: expect.any(String),
+        },
       ]);
     });
 
@@ -196,11 +204,13 @@ describe('list source', () => {
         {
           level: 'error',
           code: 'fixed-items',
+          path: ['from', 'values'],
           message: expect.stringMatching(/: "a"$/),
         },
         {
           level: 'error',
           code: 'fixed-items',
+          path: ['from', 'values'],
           message: expect.stringMatching(/: "1"$/),
         },
       ]);
@@ -231,6 +241,8 @@ describe('list source', () => {
         {
           level: 'warning',
           code: 'unknown-plugin',
+          path: ['from', 'use'],
+          params: { use: 'slack/messages' },
           message: expect.stringContaining('slack/messages'),
         },
       ]);
@@ -243,6 +255,16 @@ describe('list source', () => {
         {
           level: 'error',
           code: 'trigger-params',
+          path: ['from', 'params'],
+          params: {
+            detail: [
+              {
+                code: 'value-type',
+                message: '/project must be string',
+                params: { path: ['project'], types: ['string'] },
+              },
+            ],
+          },
           message: expect.stringContaining('/project'),
         },
       ]);
@@ -273,7 +295,7 @@ describe('list source', () => {
       expect(profiled('profile_jira_bot')).toEqual(['error profile-mismatch']);
       expect(profiled('profile_gh')).toEqual(['error profile-mismatch']);
       expect(profiled('profile_jira_empty')).toEqual([
-        'warning profile-secret-missing',
+        'warning PROFILE_SECRET_MISSING',
       ]);
       expect(
         codes(
@@ -308,6 +330,8 @@ describe('list source', () => {
         {
           level: 'warning',
           code: 'unknown-agent',
+          path: ['from', 'agent', 'agent'],
+          params: { agent: 'gemini' },
           message: expect.stringContaining('gemini'),
         },
       ]);
@@ -346,6 +370,7 @@ describe('connects item to workflow input', () => {
           level: 'error',
           path: ['inputs', 'pr'],
           code: 'trigger-input-ref',
+          params: { ref: 'input.pr' },
           message: expect.stringMatching(
             /^The reference in inputs\.pr .*instead of input\.pr\.$/,
           ),
@@ -354,6 +379,7 @@ describe('connects item to workflow input', () => {
           level: 'error',
           path: ['inputs', 'repo'],
           code: 'trigger-input-ref',
+          params: { ref: 'n1.repo' },
           message: expect.stringMatching(
             /^The reference in inputs\.repo .*instead of n1\.repo\.$/,
           ),
@@ -367,6 +393,7 @@ describe('connects item to workflow input', () => {
           level: 'error',
           path: ['input'],
           code: 'trigger-input-ref',
+          params: { ref: 'item.' },
           message: expect.stringMatching(/^The reference in input .*"item\."/),
         },
       ]);
@@ -380,6 +407,7 @@ describe('connects item to workflow input', () => {
           level: 'error',
           path: ['inputs', 'pr'],
           code: 'trigger-input-ref',
+          params: { ref: 'item.link' },
           message: expect.stringMatching(/jira\/my-issues.*: item\.link$/),
         },
       ]);
@@ -407,6 +435,7 @@ describe('connects item to workflow input', () => {
           level: 'error',
           path: ['inputs', 'branch'],
           code: 'trigger-input-unknown',
+          params: { field: 'branch' },
           message: expect.stringMatching(/: branch$/),
         },
       ]);
@@ -440,6 +469,7 @@ describe('connects item to workflow input', () => {
           level: 'warning',
           path: ['inputs', 'pr'],
           code: 'trigger-input-missing',
+          params: { field: 'pr' },
           message: expect.stringMatching(/: pr$/),
         },
       ]);

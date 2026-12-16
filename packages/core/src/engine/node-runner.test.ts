@@ -1,8 +1,9 @@
+import { problems } from './problems.js';
+import { prompts } from '../prompts/index.js';
 import { readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { PluginContext, PluginNodeDef } from '../plugins/types.js';
-import { prompts } from '../prompts/index.js';
 import {
   testPlugin,
   fixedClock,
@@ -25,7 +26,6 @@ import type { ConditionOp, WorkflowDefinition } from '../workflow/types.js';
 import type { JsonValue } from '../json.js';
 import { localMinute } from './local-time.js';
 
-const ko = prompts('ko');
 let t: TestEngine;
 afterEach(async () => {
   await t.cleanup();
@@ -48,9 +48,13 @@ async function trigger(input: unknown = 'PR-1'): Promise<string> {
   return task.id;
 }
 
-async function finishAgent(result = 'Result'): Promise<void> {
+async function finishAgent(
+  result = 'Result',
+  afterDeclaration?: () => void,
+): Promise<void> {
   const run = t.adapter.last;
-  await t.engine.declareDone(run.runId, result);
+  expect(await t.engine.declareDone(run.runId, result)).toEqual({ ok: true });
+  afterDeclaration?.();
   run.tryStop();
   await t.engine.idle();
 }
@@ -185,21 +189,22 @@ describe('starts node', () => {
       status: 'stopped',
       reason: 'error',
       current: { node: 'b' },
-      message: expect.stringContaining('공유 폴더'),
+      error: { code: 'SHARED_UNAVAILABLE' },
     });
     expect(t.adapter.runs).toHaveLength(1);
     expect(await readFile(file, 'utf8')).toBe('Existing file');
   });
 
-  it('returns error if definition cannot be read', async () => {
+  it('returns an error if the definition becomes unreadable after declaration', async () => {
     await open(workflow([agentNode('n1'), agentNode('n2')]));
     const id = await trigger();
-    t.workflows.breakFile('w', 'Broken file');
-    await finishAgent();
+    await finishAgent('Result', () =>
+      t.workflows.breakFile('w', 'Broken file'),
+    );
     expect(t.task(id)).toMatchObject({
       status: 'stopped',
       reason: 'error',
-      message: ko.reason.workflowUnreadable('w', 'Broken file'),
+      error: problems.workflowUnreadable('w', 'Broken file'),
     });
   });
 
@@ -212,7 +217,7 @@ describe('starts node', () => {
     expect(t.task(id)).toMatchObject({
       status: 'stopped',
       reason: 'error',
-      message: ko.reason.nodeMissing('ghost'),
+      error: problems.nodeMissing('ghost'),
     });
   });
 
@@ -267,21 +272,22 @@ describe('after completion', () => {
     expect(t.osNotices).toEqual([]);
   });
 
-  it('stops and notifies no next node found if node deleted', async () => {
+  it('stops and notifies if the node is deleted after declaration', async () => {
     await open(
       workflow([agentNode('n1', { name: 'Review' }), agentNode('n2')]),
     );
     const id = await trigger();
-    t.workflows.edit('w', (definition) => {
-      definition.nodes.shift();
-      definition.edges = [];
-      definition.start = 'n2';
-    });
-    await finishAgent();
+    await finishAgent('Result', () =>
+      t.workflows.edit('w', (definition) => {
+        definition.nodes.shift();
+        definition.edges = [];
+        definition.start = 'n2';
+      }),
+    );
     expect(t.task(id)).toMatchObject({
       status: 'stopped',
       reason: 'error',
-      message: ko.reason.nextNodeMissing('Review'),
+      error: problems.nextNodeMissing('Review'),
     });
     expect(t.tasks.runs(id)).toMatchObject([{ node: 'n1', status: 'done' }]);
     expect(t.osNotices).toEqual([expect.objectContaining({ kind: 'error' })]);
@@ -403,8 +409,10 @@ describe('plugin node', () => {
       status: 'stopped',
       reason: 'error',
       current: { node: 'p1' },
-      message:
-        'Input "text": Cannot read property "summary" in reference "Code review.summary" because the result of node "Code review" is not an object.',
+      error: {
+        message:
+          'Input "text": Cannot read property "summary" in reference "Code review.summary" because the result of node "Code review" is not an object.',
+      },
     });
   });
 
@@ -436,7 +444,7 @@ describe('plugin node', () => {
     // Nodes that do not produce results are skipped. The result from the most recent node that produces a result
     // becomes the previous result.
     expect(t.adapter.last.sent).toEqual([
-      ko.nodeStart({
+      prompts.nodeStart({
         workflow: 'Test workflow',
         node: 'n2 node',
         input: 'PR-1',
@@ -568,7 +576,7 @@ describe('plugin node', () => {
 
       expect(t.task(id).title).toBe('New title');
       expect(t.adapter.last.sent).toEqual([
-        ko.nodeStart({
+        prompts.nodeStart({
           workflow: 'Test workflow',
           node: 'n2 node',
           input: 'PR-1',
@@ -610,7 +618,7 @@ describe('plugin node', () => {
         status: 'stopped',
         reason: 'error',
         title: made,
-        message: 'Task title must be a string.',
+        error: { message: 'Task title must be a string.' },
       });
       expect(kinds(await t.events(id))).not.toContain('title');
     });
@@ -685,17 +693,21 @@ describe('plugin node', () => {
     [
       'missing selection',
       undefined,
-      () => ko.reason.profileNotChosen('test/send'),
+      () => problems.profileNotChosen('test/send'),
     ],
     [
       'unknown profile',
       'profile_9',
-      () => ko.reason.profileMissing('profile_9'),
+      () => problems.profileMissing('profile_9'),
     ],
     [
       'wrong profile type',
       'profile_1',
-      () => ko.reason.profileMismatch('profile_1', 'test/send'),
+      () =>
+        problems.profileMismatch(
+          { id: 'profile_1', name: 'Other value' },
+          'test/send',
+        ),
     ],
   ])('halts without executing %s', async (_name, profile, reason) => {
     const execute = vi.fn<Execute>(() => undefined);
@@ -724,7 +736,7 @@ describe('plugin node', () => {
     expect(t.task(id)).toMatchObject({
       status: 'stopped',
       reason: 'error',
-      message: reason(),
+      error: reason(),
     });
     expect(execute).not.toHaveBeenCalled();
     expect(t.osNotices).toEqual([expect.objectContaining({ kind: 'error' })]);
@@ -753,7 +765,10 @@ describe('plugin node', () => {
     expect(t.task(id)).toMatchObject({
       status: 'stopped',
       reason: 'error',
-      message: ko.reason.profileSecretMissing('profile_1', ['token']),
+      error: problems.profileSecretMissing(
+        { id: 'profile_1', name: 'Team bot' },
+        ['token'],
+      ),
     });
     expect(execute).not.toHaveBeenCalled();
   });
@@ -769,7 +784,7 @@ describe('plugin node', () => {
       expect(t.task(id)).toMatchObject({
         status: 'stopped',
         reason: 'error',
-        message: ko.reason.pluginNodeMissing(use),
+        error: problems.pluginNodeMissing(use),
       });
     }
   });
@@ -787,7 +802,7 @@ describe('plugin node', () => {
     expect(t.task(id)).toMatchObject({
       status: 'stopped',
       reason: 'error',
-      message: expect.stringContaining('"text"'),
+      error: { message: expect.stringContaining('"text"') },
     });
     expect(execute).not.toHaveBeenCalled();
   });
@@ -812,9 +827,13 @@ describe('plugin node', () => {
     const id = await trigger();
 
     expect(t.task(id)).toMatchObject({ status: 'stopped', reason: 'error' });
-    expect(t.task(id).message).toBe(
-      ko.reason.pluginInput('test/send', [
-        "(root) must have required property 'message'",
+    expect(t.task(id).error).toEqual(
+      problems.pluginInput('test/send', [
+        {
+          code: 'value-required',
+          message: "(root) must have required property 'message'",
+          params: { path: ['message'] },
+        },
       ]),
     );
     expect(execute).not.toHaveBeenCalled();
@@ -839,13 +858,17 @@ describe('plugin node', () => {
     );
     const id = await trigger();
 
-    const reason = ko.reason.pluginOutput('test/echo', [
-      '/text must be string',
+    const reason = problems.pluginOutput('test/echo', [
+      {
+        code: 'value-type',
+        message: '/text must be string',
+        params: { path: ['text'], types: ['string'] },
+      },
     ]);
     expect(t.task(id)).toMatchObject({
       status: 'stopped',
       reason: 'error',
-      message: reason,
+      error: reason,
     });
     expect(
       (await t.events(id)).find((event) => event.kind === 'plugin-end'),
@@ -873,11 +896,14 @@ describe('plugin node', () => {
       expect(t.task(id)).toMatchObject({
         status: 'stopped',
         reason: 'error',
-        message: 'Token expired',
+        error: { code: 'PLUGIN_ERROR', message: 'Token expired' },
       });
       expect(
         (await t.events(id)).find((event) => event.kind === 'plugin-end'),
-      ).toMatchObject({ ok: false, error: 'Token expired' });
+      ).toMatchObject({
+        ok: false,
+        error: { code: 'PLUGIN_ERROR', message: 'Token expired' },
+      });
       expect(t.osNotices).toEqual([expect.objectContaining({ kind: 'error' })]);
     },
   );
@@ -897,7 +923,7 @@ describe('plugin node', () => {
     );
     const id = await trigger();
 
-    expect(t.task(id).message).toBe(ko.reason.pluginFailed('test/echo'));
+    expect(t.task(id).error).toEqual(problems.pluginFailed('test/echo'));
   });
 
   it('if stopped, the plugin node also stops', async () => {
@@ -935,7 +961,7 @@ describe('plugin node', () => {
     expect(t.task(id)).toMatchObject({
       status: 'stopped',
       reason: 'interrupted',
-      message: ko.reason.interruptedByUser(),
+      error: problems.interruptedByUser(),
     });
 
     await ctx?.notify({ title: 'Late notification' });
@@ -1027,7 +1053,7 @@ describe('condition node', () => {
     expect(t.engine.getTask(id).results).not.toHaveProperty('c1');
     // Agent nodes after a branch inherit the result from the node before the condition as the previous result.
     expect(t.adapter.last.sent).toEqual([
-      ko.nodeStart({
+      prompts.nodeStart({
         workflow: 'Test workflow',
         node: 'no node',
         input: 'PR-1',
@@ -1045,8 +1071,10 @@ describe('condition node', () => {
       status: 'stopped',
       reason: 'error',
       current: { node: 'c1' },
-      message:
-        'Reference "n1 node.mine" points to a missing property "mine" in the result of node "n1 node".',
+      error: {
+        message:
+          'Reference "n1 node.mine" points to a missing property "mine" in the result of node "n1 node".',
+      },
     });
     expect(t.osNotices).toEqual([expect.objectContaining({ kind: 'error' })]);
   });
@@ -1062,7 +1090,7 @@ describe('condition node', () => {
     expect(t.tasks.runs(id)[0]).not.toHaveProperty('result');
     expect(t.task(id).current!.node).toBe('n2');
     expect(t.adapter.last.sent).toEqual([
-      ko.nodeStart({
+      prompts.nodeStart({
         workflow: 'Test workflow',
         node: 'n2 node',
         input: 'go',
@@ -1088,8 +1116,10 @@ describe('condition node', () => {
       status: 'stopped',
       reason: 'error',
       current: { node: 'c1' },
-      message:
-        'Reference "Notify" has no value because node "Notify" produces no result.',
+      error: {
+        message:
+          'Reference "Notify" has no value because node "Notify" produces no result.',
+      },
     });
   });
 
@@ -1122,8 +1152,10 @@ describe('condition node', () => {
       status: 'stopped',
       reason: 'error',
       current: { node: 'c1' },
-      message:
-        'Cannot read property "mine" in reference "n1 node.mine" because the result of node "n1 node" is not an object.',
+      error: {
+        message:
+          'Cannot read property "mine" in reference "n1 node.mine" because the result of node "n1 node" is not an object.',
+      },
     });
   });
 
@@ -1135,8 +1167,10 @@ describe('condition node', () => {
       status: 'stopped',
       reason: 'error',
       current: { node: 'c1' },
-      message:
-        '크기 비교에는 숫자나 숫자로 변환할 수 있는 문자열이 필요합니다. 비교할 값을 숫자로 읽을 수 없습니다: true',
+      error: {
+        message:
+          'Numeric comparisons require numbers or numeric strings. The left operand cannot be converted to a number: true',
+      },
     });
   });
 });
@@ -1166,7 +1200,7 @@ describe('handles string template prompt for agent node', () => {
     await finishAgent('Summarized text');
 
     expect(t.adapter.last.sent).toEqual([
-      ko.nodeStart({
+      prompts.nodeStart({
         workflow: 'Test workflow',
         node: 'Confirm',
         input: 'PR-1',
@@ -1194,7 +1228,7 @@ describe('handles string template prompt for agent node', () => {
     await finishAgent('{"url": "https://example.com"}');
 
     expect(t.adapter.last.sent).toEqual([
-      ko.nodeStart({
+      prompts.nodeStart({
         workflow: 'Test workflow',
         node: 'n2 node',
         input: 'PR-1',
@@ -1242,8 +1276,10 @@ describe('handles string template prompt for agent node', () => {
       status: 'stopped',
       reason: 'error',
       current: { node: 'report', nodeName: 'Report', type: 'agent' },
-      message:
-        'Could not resolve a value in the prompt. Reference "Fix" has no value because node "Fix" has not run.',
+      error: {
+        message:
+          'Could not resolve a value in the prompt. Reference "Fix" has no value because node "Fix" has not run.',
+      },
     });
     expect(t.osNotices).toEqual([expect.objectContaining({ kind: 'error' })]);
     const events = await t.events(id);
@@ -1266,60 +1302,40 @@ describe('handles string template prompt for agent node', () => {
   });
 });
 
-describe('keeps previous version node execution record', () => {
-  it('keeps result as previous result when moved from conditional node to plugin node that does not produce result', async () => {
-    await open(
-      workflow(
-        [
-          agentNode('n1'),
-          pluginNode('m1', 'test/notify', {
-            inputs: { title: { value: 'Done' } },
-          }),
-          conditionNode('c1', 'input', 'PR-1'),
-          agentNode('n2'),
-        ],
-        {
-          edges: [
-            { from: 'n1', to: 'm1' },
-            { from: 'm1', to: 'c1' },
-            { from: 'c1', when: true, to: 'n2' },
-          ],
-        },
-      ),
-    );
-    const id = await trigger();
-    await finishAgent('Review result');
-    // As in the previous version, when a node does not produce output, it inherits the result from the previous
-    // node and then restarts.
-    await t.tasks.flush();
-    const file = join(t.taskDir(id), 'runs.jsonl');
-    const old = t.tasks
-      .runs(id)
-      .map((run) =>
-        JSON.stringify(
-          run.node === 'n1' ? run : { ...run, result: 'Review result' },
-        ),
-      );
-    await writeFile(file, `${old.join('\n')}\n`);
-    t = await t.restart();
-    expect(t.tasks.runs(id)).toMatchObject([
-      { node: 'n1', result: 'Review result' },
-      { node: 'm1', result: 'Review result' },
-      { node: 'c1', result: 'Review result' },
-    ]);
-    await t.engine.rerun(id);
-    await t.engine.idle();
-
-    expect(t.adapter.last.sent.at(-1)).toBe(
-      ko.nodeStart({
-        workflow: 'Test workflow',
-        node: 'n2 node',
-        input: 'PR-1',
-        previous: { node: 'n1 node', result: 'Review result' },
-        prompt: 'n2 instruction',
+it('uses the recorded result for bindings, handoff and CLI after a completed plugin is replaced', async () => {
+  await open(
+    workflow([
+      pluginNode('source', 'test/echo', {
+        inputs: { text: 'input' },
+        pauseAfter: true,
       }),
-    );
+      agentNode('review', { prompt: { template: 'Review {{source.text}}' } }),
+    ]),
+  );
+  const id = await trigger('PR-1');
+  expect(t.task(id).reason).toBe('review');
+  t.workflows.edit('w', (definition) => {
+    definition.nodes[0] = pluginNode('source', 'test/notify', {
+      inputs: { title: 'input' },
+    });
   });
+  await t.engine.proceed(id);
+  await t.engine.idle();
+  const { runId, sent } = t.adapter.last;
+  const result = { text: 'PR-1' };
+  expect(t.engine.getRunResult(runId, 'source')).toEqual({
+    name: 'source node',
+    result,
+  });
+  expect(sent).toEqual([
+    prompts.nodeStart({
+      workflow: 'Test workflow',
+      node: 'review node',
+      input: 'PR-1',
+      previous: { node: 'source node', result },
+      prompt: 'Review PR-1',
+    }),
+  ]);
 });
 
 describe('tracks progress', () => {
@@ -1445,8 +1461,9 @@ describe('tracks progress', () => {
   it('tracks progress only up to completed node when definition is not read', async () => {
     await open(workflow([agentNode('n1'), agentNode('n2')]));
     const id = await trigger();
-    t.workflows.breakFile('w', 'Broken file');
-    await finishAgent();
+    await finishAgent('Result', () =>
+      t.workflows.breakFile('w', 'Broken file'),
+    );
     expect(t.task(id)).toMatchObject({
       status: 'stopped',
       reason: 'error',

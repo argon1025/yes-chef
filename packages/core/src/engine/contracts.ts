@@ -1,5 +1,7 @@
 // The engine's command and query results, as well as subscription events; HTTP error formats and request body are
 // defined in api-types.ts.
+import type { Diagnostic } from '../errors.js';
+export type { CoreErrorCode, Diagnostic } from '../errors.js';
 import type { ProfileInput, ProfilePatch } from '../profiles/types.js';
 import type { AppConfig } from '../config/types.js';
 import type { Notification } from '../nodes/types.js';
@@ -27,7 +29,15 @@ export type {
 export type { DefaultLanguage, Language } from '../languages.js';
 export type { AppConfig, WorkflowGroup } from '../config/types.js';
 export type { Notification } from '../nodes/types.js';
-export type { PluginItem, PluginMarket, MarketPlugin, MarketCatalog, PluginChange } from '../plugins/types.js';
+export type {
+  PluginItem,
+  PluginMarket,
+  MarketPlugin,
+  MarketCatalog,
+  PluginChange,
+  MarketChange,
+  MarketSettings,
+} from '../plugins/types.js';
 export type { JsonObject, JsonValue, JsonSchema } from '../json.js';
 export type { ProfileInfo } from '../profiles/types.js';
 export type {
@@ -67,6 +77,9 @@ export type {
   PluginNode,
   ConditionOp,
   ConditionNode,
+  UserInputNode,
+  SwitchNode,
+  EndNode,
   NodeDefinition,
   EdgeDefinition,
   TriggerOn,
@@ -83,15 +96,13 @@ export type {
   ProfileRef,
 } from '../workflow/types.js';
 
-export type EngineErrorCode = 'NOT_FOUND' | 'INVALID' | 'CONFLICT' | 'FORBIDDEN';
-
 export interface PluginFolder {
   path: string;
 }
 
 export interface PluginInfo extends PluginMeta {
   icon: boolean;
-  error?: string;
+  error?: Diagnostic;
   profiles: PluginProfileType[];
   nodes: PluginNodeInfo[];
   sources: PluginSourceInfo[];
@@ -101,8 +112,9 @@ export type ProfileDetailInfo = { id: string } & (
   Extract<ProfileDetailDef, { kind: 'label' }> | Omit<Extract<ProfileDetailDef, { kind: 'button' }>, 'execute'>
 );
 
-/** The return value or original error from the executed plugin is not exposed. */
-export type ProfileActionResult = { ok: true } | { ok: false; reason: 'profile' | 'timeout' | 'failed' };
+export interface CommandAck {
+  ok: true;
+}
 
 interface PluginLabel {
   name: string;
@@ -135,7 +147,7 @@ export interface WorkflowSummary {
   id: string;
   icon?: WorkflowUi['icon'];
   name: string;
-  error?: string;
+  error?: Diagnostic;
   file?: string;
   triggers: TriggerDefinition[];
   counts: { active: number; attention: number; finished: number };
@@ -160,6 +172,34 @@ export interface TaskDetail {
   runs: RunRecord[];
 }
 
+export type RunContextView = 'summary' | 'map' | 'output';
+
+export interface RunSummary {
+  workflow: { id: string; name: string };
+  task: Pick<TaskRecord, 'id' | 'title' | 'status' | 'reason' | 'progress'> & { trigger: TriggerDefinition['on'] };
+  node: { id: string; name: string; sessionFrom?: string; pauseAfter: boolean; previous?: string; next: string[] };
+  paths: { workspace: string; shared: string };
+}
+
+export interface RunMap {
+  start: string;
+  current: string;
+  /** Completed node IDs in execution order. A re-run can repeat a node. */
+  completed: string[];
+  nodes: { id: string; name: string; type: RunRecord['type']; pauseAfter?: boolean }[];
+  edges: WorkflowDefinition['edges'];
+}
+
+export interface RunOutput {
+  node: string;
+  format: 'json' | 'text';
+  schema?: JsonSchema;
+  /** Explicit result references mapped to the IDs of the nodes that read them. */
+  consumers: Record<string, string[]>;
+}
+
+export type RunContext = RunSummary | RunMap | RunOutput;
+
 export interface CreateChatRequest extends ChatMessageRequest {
   agent: string;
   model: string;
@@ -171,13 +211,11 @@ export interface ChatMessageRequest {
   permission?: string;
 }
 
-export type DeclareResponse = { ok: true } | { ok: false; errors: string[] };
-
 export interface ListState {
   status: 'idle' | 'fetching' | 'error';
   items: ListItem[];
   fetchedAt: string | null;
-  error?: string;
+  error?: Diagnostic;
   taken: string[];
 }
 
@@ -195,6 +233,7 @@ export type StreamEvent =
   | { type: 'notification'; notification: Notification }
   | { type: 'config'; config: AppConfig }
   | { type: 'plugins' }
+  | { type: 'markets' }
   | { type: 'profiles' }
   | { type: 'chat'; chat: ChatRecord }
   | { type: 'chat-event'; chatId: string; event: ChatEvent }

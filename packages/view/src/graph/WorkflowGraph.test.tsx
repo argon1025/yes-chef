@@ -52,7 +52,24 @@ function nodeMaker() {
     const id = `new${count}`;
     if (choice.type === 'agent') return agent(id, { name: '새 에이전트' });
     if (choice.type === 'condition') return condition(id, { name: '새 조건' });
-    return plugin(id, { name: choice.title, use: choice.use });
+    if (choice.type === 'user-input')
+      return {
+        id,
+        type: choice.type,
+        name: 'Question',
+        question: 'Choose a value',
+      };
+    if (choice.type === 'switch')
+      return {
+        id,
+        type: choice.type,
+        name: 'Route',
+        left: 'input',
+        cases: [{ id: 'yes', value: 'Yes' }],
+      };
+    if (choice.type === 'plugin')
+      return plugin(id, { name: choice.title, use: choice.use });
+    return { id, type: choice.type, name: 'Finish', outcome: 'done' };
   });
 }
 

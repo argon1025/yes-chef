@@ -210,7 +210,7 @@ describe('PluginListScreen: displays list', () => {
     // Server sends text translated to the set language (`%key%` → package.nls.json)
     stubFetch({
       'GET /api/config': config({ language: 'en' }),
-      'GET /api/plugins': [
+      'GET /api/plugins?language=en': [
         corePlugin({
           name: "Chef's Tools",
           description: 'Basic tools provided by yes-chef',
@@ -294,7 +294,7 @@ describe('PluginListScreen: refresh plugins', () => {
 
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent(
-      '플러그인을 다시 불러오지 못했습니다. Cannot access plugin directory',
+      '플러그인을 다시 불러오지 못했습니다. (Cannot access plugin directory)',
     );
     // Retains the received list as is
     expect(within(await list()).getAllByRole('link')).toHaveLength(3);
@@ -395,13 +395,14 @@ describe('plugin marketplace', () => {
           {
             error: {
               code: 'CONFLICT',
-              message: '사용 중',
+              reason:
+                (body as { action: string }).action === 'update'
+                  ? 'PLUGIN_INCOMPATIBLE'
+                  : 'PLUGIN_IN_USE',
+              message: 'The plugin is in use.',
               issues: [
                 {
-                  code:
-                    (body as { action: string }).action === 'update'
-                      ? 'plugin-incompatible'
-                      : 'plugin-in-use',
+                  code: 'workflow-reference',
                   message: 'Deployment report · telegram/ask',
                 },
               ],

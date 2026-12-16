@@ -1,6 +1,6 @@
 import type { TaskRecord } from '@yes-chef/core/api';
 import { describe, expect, it } from 'vitest';
-import { agentRun, task } from '../../test/records';
+import { agentRun, pollingRun, task } from '../../test/records';
 import { groupByNode } from './tasks';
 
 /** Tasks performed while staying within a node. */
@@ -13,7 +13,7 @@ describe('groupByNode', () => {
     const groups = groupByNode([
       at('n1', { id: 'a', status: 'running' }),
       at('n1', { id: 'b', status: 'queued' }),
-      at('n1', { id: 'w', status: 'waiting' }),
+      task({ id: 'w', current: pollingRun(), status: 'running' }),
       at('n1', { id: 'c', status: 'action-required', reason: 'question' }),
       at('n3', { id: 'd', status: 'stopped', reason: 'error' }),
       at('n3', { id: 'e', status: 'action-required', reason: 'review' }),
@@ -22,8 +22,8 @@ describe('groupByNode', () => {
     expect(groups.get('n1')?.map((task) => task.id)).toEqual([
       'c',
       'a',
-      'b',
       'w',
+      'b',
     ]);
     expect(groups.get('n3')?.map((task) => task.id)).toEqual(['e', 'd']);
     expect(groups.has('n2')).toBe(false);
@@ -44,7 +44,10 @@ describe('groupByNode', () => {
       task({
         status: 'stopped',
         reason: 'error',
-        message: 'Missing comparison value',
+        error: {
+          code: 'CONDITION_RIGHT_MISSING',
+          message: 'The comparison value is missing.',
+        },
         current: agentRun({ node: 'n2', type: 'condition' }),
       }),
     ]);

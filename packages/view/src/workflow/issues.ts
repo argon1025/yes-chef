@@ -1,5 +1,5 @@
-import { own } from '../json';
-import type { Issue, ValidationResult, WorkflowDefinition } from '@yes-chef/core/api';
+import { inputTitle } from '../json';
+import type { Issue, JsonSchema, ValidationResult, WorkflowDefinition } from '@yes-chef/core/api';
 import type { Translate } from '../i18n';
 import { triggerNodeId, START_BLOCK_ID, nodeById, nodeName } from './definition';
 import { triggerCaption } from './labels';
@@ -10,45 +10,7 @@ export interface LocatedIssue extends Owner {
   issue: Issue;
   severity: Severity;
   field?: string;
-  display?: string;
 }
-
-// Only handles the issue of position being determined by code. Input with a name uses the original path.
-const SOURCE_FIELDS: Record<string, string> = {
-  'unknown-agent': 'agent',
-  'agent-unavailable': 'agent',
-  'unknown-model': 'model',
-  'unknown-plugin': 'use',
-  'profile-missing': 'profile',
-  'profile-secret-missing': 'profile',
-  'profile-mismatch': 'profile',
-  'profile-unused': 'profile',
-};
-
-const NODE_FIELDS: Record<string, string> = {
-  ...SOURCE_FIELDS,
-  'edge-unknown-node': 'next',
-  'edge-when': 'next',
-  'edge-count': 'next',
-  'condition-branch-missing': 'next',
-  unreachable: 'next',
-  'session-from': 'session',
-};
-
-const TRIGGER_FIELDS: Record<string, string> = {
-  ...Object.fromEntries(Object.entries(SOURCE_FIELDS).map(([code, key]) => [code, `from.${key}`])),
-  'unknown-model': 'from.agent.model',
-  cron: 'cron',
-  'cron-input': 'input',
-  'fixed-items': 'from.values',
-  'trigger-params': 'from.params',
-};
-
-const WORKFLOW_FIELDS: Record<string, string> = {
-  'workflow-name-required': 'name',
-  'start-missing': 'start',
-  'no-trigger': 'triggers',
-};
 
 export function onBlock({ node, trigger, field }: LocatedIssue): boolean {
   return (
@@ -63,7 +25,9 @@ function fieldAt([name, key, part]: readonly string[]) {
   return key === 'agent' && part !== undefined && part !== 'agent' ? `from.agent.${part}` : `from.${key}`;
 }
 
-function locate(issue: Issue, severity: Severity, definition: WorkflowDefinition): LocatedIssue {
+type InputSchema = (use: string) => JsonSchema | undefined;
+
+function locate(issue: Issue, severity: Severity, definition: WorkflowDefinition, schema?: InputSchema): LocatedIssue {
   const found: LocatedIssue = { issue, severity };
   let { node, trigger, path = [] } = issue;
   // Starts at the document root for format errors lacking an owner ID.
@@ -75,13 +39,17 @@ function locate(issue: Issue, severity: Severity, definition: WorkflowDefinition
       path = path.slice(2);
     } else if (list === 'edges') {
       node = definition.edges[Number(index)]?.from;
-      path = ['next'];
+      path = [];
     }
   }
-  if (node !== undefined && nodeById(definition, node)) found.node = node;
+  const owner = node === undefined ? undefined : nodeById(definition, node);
+  if (owner) found.node = owner.id;
   else if (trigger !== undefined && definition.triggers.some((item) => item.id === trigger)) found.trigger = trigger;
-  const defaults = node !== undefined ? NODE_FIELDS : trigger !== undefined ? TRIGGER_FIELDS : WORKFLOW_FIELDS;
-  const field = fieldAt(path) ?? own(defaults, issue.code);
+  if (path[0] === 'inputs' && path[1] !== undefined) {
+    const input = owner?.type === 'plugin' ? schema?.(owner.use) : definition.input;
+    found.issue = { ...issue, params: { ...issue.params, field: inputTitle(input, path[1]) } };
+  }
+  const field = fieldAt(path);
   if (field !== undefined) found.field = field;
   return found;
 }
@@ -90,10 +58,11 @@ function locate(issue: Issue, severity: Severity, definition: WorkflowDefinition
 export function locateIssues(
   result: Pick<ValidationResult, 'errors' | 'warnings'>,
   definition: WorkflowDefinition,
+  schema?: InputSchema,
 ): LocatedIssue[] {
   return [
-    ...result.errors.map((issue) => locate(issue, 'error', definition)),
-    ...result.warnings.map((issue) => locate(issue, 'warning', definition)),
+    ...result.errors.map((issue) => locate(issue, 'error', definition, schema)),
+    ...result.warnings.map((issue) => locate(issue, 'warning', definition, schema)),
   ];
 }
 

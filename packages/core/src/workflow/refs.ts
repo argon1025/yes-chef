@@ -1,3 +1,4 @@
+import { diagnostic, type Diagnostic } from '../errors.js';
 import { templateRefs } from './template.js';
 import { ID_PATTERN } from '../identifiers.js';
 import {
@@ -84,6 +85,14 @@ function templateSites(path: string[], template: string): RefSite[] {
 
 export function refsOf(node: NodeDefinition): RefSite[] {
   switch (node.type) {
+    case 'user-input':
+      return [
+        ...(isTemplate(node.question) ? templateSites(['question'], node.question.template) : []),
+        ...(node.initial && isTemplate(node.initial) ? templateSites(['initial'], node.initial.template) : []),
+      ];
+    case 'end':
+      return node.memo && isTemplate(node.memo) ? templateSites(['memo'], node.memo.template) : [];
+    case 'switch':
     case 'condition':
       return [{ path: ['left'], ref: node.left, written: node.left }];
     case 'plugin':
@@ -96,4 +105,8 @@ export function refsOf(node: NodeDefinition): RefSite[] {
     case 'agent':
       return isTemplate(node.prompt) ? templateSites(['prompt'], node.prompt.template) : [];
   }
+}
+
+export function inputBindingError(field: string, cause: Diagnostic): Diagnostic {
+  return diagnostic('INPUT_BINDING', `Input "${field}": ${cause.message}`, { field, cause });
 }

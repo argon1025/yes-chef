@@ -2,9 +2,7 @@ import type { PluginIndex } from '../../plugins/model';
 import type { ValidationResult, WorkflowDefinition } from '@yes-chef/core/api';
 import { useEffect, useMemo, useState } from 'react';
 import { ApiRequestError, useValidateWorkflow } from '../../api';
-import { useT } from '../../i18n';
-import { inputTitle } from '../../json';
-import { locateIssues, marksOf, nodeById } from '../../workflow';
+import { locateIssues, marksOf } from '../../workflow';
 
 type Issues = Pick<ValidationResult, 'errors' | 'warnings'>;
 
@@ -19,7 +17,6 @@ export function useValidation(
   initial?: Issues,
   agentsUpdatedAt?: number,
 ) {
-  const t = useT();
   const [issues, setIssues] = useState(initial);
   const { mutate: check } = useValidateWorkflow();
   useEffect(() => {
@@ -42,27 +39,20 @@ export function useValidation(
   const located = useMemo(() => {
     const empty = !definition.nodes.length;
     const entries = issues
-      ? locateIssues(issues, definition).filter(
-          ({ issue }) => issue.code !== 'workflow-name-required' && !(empty && issue.code === 'start-missing'),
+      ? locateIssues(issues, definition, plugins.inputSchema).filter(
+          // The editor validates the name draft immediately and disables saving an empty graph.
+          ({ node, trigger, field }) =>
+            node !== undefined || trigger !== undefined || (field !== 'name' && !(empty && field === 'start')),
         )
       : [];
-    for (const item of entries) {
-      const [parent, key] = item.issue.path ?? [];
-      if (item.issue.code !== 'plugin-input-missing' || !item.node || parent !== 'inputs' || key === undefined)
-        continue;
-      const node = nodeById(definition, item.node);
-      if (node?.type !== 'plugin') continue;
-      const schema = plugins.node(node.use)?.node.input;
-      item.display = t('screen.editor.inputs.missing', { name: inputTitle(schema, key) });
-    }
     if (missingName)
       entries.unshift({
         severity: 'error',
         field: 'name',
-        issue: { code: 'workflow-name-required', message: t('issue.workflow-name-required') },
+        issue: { code: 'workflow-name-required', message: 'Enter a workflow name.', path: ['name'] },
       });
     return entries;
-  }, [issues, definition, missingName, plugins, t]);
+  }, [issues, definition, missingName, plugins]);
   const marks = useMemo(() => marksOf(located), [located]);
   function onError(error: Error) {
     const errors = rejected(error);

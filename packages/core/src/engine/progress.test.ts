@@ -48,6 +48,35 @@ const branching = workflow(
 );
 
 describe('countProgress', () => {
+  it('uses the longest switch path until the next node is known', () => {
+    const definition = workflow(
+      [
+        {
+          id: 'route',
+          name: 'Route',
+          type: 'switch',
+          left: 'input',
+          cases: [{ id: 'short', value: 'skip' }],
+        },
+        agentNode('review'),
+        { id: 'finish', name: 'Finish', type: 'end', outcome: 'done' },
+      ],
+      {
+        edges: [
+          { from: 'route', when: 'short', to: 'finish' },
+          { from: 'route', when: 'default', to: 'review' },
+          { from: 'review', to: 'finish' },
+        ],
+      },
+    );
+    expect(countProgress([], { node: 'route' }, definition)).toEqual({
+      done: 0,
+      total: 3,
+    });
+    expect(
+      countProgress([run('route')], { node: 'finish' }, definition),
+    ).toEqual({ done: 1, total: 2 });
+  });
   it('keeps only the first node as the count of completed nodes and the total as the number of nodes running to completion', () => {
     expect(countProgress([], { node: 'a' }, line)).toEqual({
       done: 0,

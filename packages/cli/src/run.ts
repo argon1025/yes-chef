@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
-import type { DoneRequest, JsonValue, ValidationResult } from '@yes-chef/core/api';
-import { buildConfig } from './build-config.generated.js';
+import type { ApiErrorCode, Failure, DoneRequest, JsonValue, ValidationResult } from '@yes-chef/core/api';
+import { buildConfig, nodeCli } from './build-config.generated.js';
+import { helpText } from './help.js';
 import { API_URL_ENV, CHAT_HEADER, CHAT_ID_ENV, RUN_ID_ENV } from './constants.js';
 
 /** External dependencies that tests can replace. */
@@ -19,51 +20,16 @@ export interface Io {
   readConfigPort(): number | undefined;
 }
 
-const USAGE = `Usage: yes-chef <command> [options]
-
-Commands:
-  workflows                                    List workflows
-  workflow <workflow id>                       Show a workflow definition
-  workflow schema                              JSON Schema of a workflow definition
-  workflow validate < workflow.json            Check a definition without saving;
-                                               exits 1 if it has errors
-  workflow save [<workflow id>] < workflow.json
-                                               Save a definition: create it without an ID,
-                                               replace that workflow with an ID
-  plugins                                      Plugins with their nodes, data sources
-                                               and plugin configuration profile types
-  profiles                                     List plugin configuration profiles
-                                               (secret field names only)
-  profile save [<profile id>] < profile.json   Save a plugin configuration profile.
-                                               Omit the ID to create one or supply it
-                                               to update one. Secrets are not accepted.
-  tasks [--workflow <id>] [--status <status>]  List tasks
-  task [<task id>]                             Show a task (inside a node: its own task)
-  task <task id> --events [--after <seq>] [--limit <n>]
-                                               The task's conversation and progress log
-  trigger <workflow id> [--input <text>]       Start a task; input is JSON or text,
-                                               from --input or stdin
-  done                                         Declare the node done; stdin is the result
-                                               passed to the next node (inside a node only)
-  ask                                          Declare the node is asking the user
-                                               (inside a node only)
-
-Options:
-  -h, --help     Show this help
-  --version      Show the version
-
-Environment:
-  ${API_URL_ENV}   API address (default: http://127.0.0.1:<port>, the port
-                     from config.json or ${buildConfig.apiPort})
-  ${RUN_ID_ENV}    Node run ID, set by the app inside a node
-  ${CHAT_ID_ENV}   Assistant chat ID for the workflow assistant,
-                     sent with every request as ${CHAT_HEADER}
-
-Results are JSON on stdout; errors go to stderr.
-Exit codes: 0 ok, 1 error, 2 app not running, 64 usage error.
-`;
+const nodeId = new RegExp(nodeCli.idPattern);
+const contextFlags = nodeCli.task.flatMap(({ args }) =>
+  args[0] === 'context' ? args.slice(1).map((flag) => flag.slice(2)) : [],
+);
+const idFlags = new Set<string>(
+  nodeCli.task.flatMap(({ args: [, flag, parameter] }) => (flag && parameter === '<node>' ? [flag] : [])),
+);
 const string = { type: 'string' } as const;
 const options = {
+  ...Object.fromEntries(contextFlags.map((flag) => [flag, { type: 'boolean' }])),
   help: { type: 'boolean', short: 'h' },
   version: { type: 'boolean' },
   workflow: string,
@@ -72,8 +38,18 @@ const options = {
   events: { type: 'boolean' },
   after: string,
   limit: string,
+  result: string,
 } as const;
-const parse = (args: string[]) => parseArgs({ args, options, allowPositionals: true });
+function parse(argv: string[]) {
+  // Bind literal IDs to their options before parseArgs interprets a leading dash as another flag.
+  const args = [...argv];
+  for (const [index, flag] of args.entries()) {
+    if (flag === '--') break;
+    const value = args[index + 1];
+    if (idFlags.has(flag) && value?.startsWith('-')) args.splice(index, 2, flag + '=' + value);
+  }
+  return parseArgs({ args, options, allowPositionals: true });
+}
 type Values = ReturnType<typeof parse>['values'];
 interface Request {
   path: string;
@@ -98,13 +74,30 @@ const pretty = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const stdin = (io: Io) => (io.stdin.isTTY ? '' : io.stdin.read());
 
-function usage(io: Io, text: string) {
-  io.stderr(`yes-chef: ${text}\n\n${USAGE}`);
-  return 64;
+type CliErrorCode = ApiErrorCode | 'USAGE' | 'UNAVAILABLE' | 'BAD_RESPONSE';
+
+function fail(io: Io, error: Failure<CliErrorCode>, exit = 1) {
+  io.stderr(pretty({ error }));
+  return exit;
 }
-function fail(io: Io, code: string, message: string) {
-  io.stderr(pretty({ error: { code, message } }));
-  return code === 'UNAVAILABLE' ? 2 : 1;
+
+function usage(io: Io, message: string) {
+  return fail(io, { code: 'USAGE', reason: 'INVALID_ARGUMENTS', message, params: { help: helpText(io.env)! } }, 64);
+}
+
+function help({ io, args }: Args) {
+  const topic = args.join(' ');
+  const text = helpText(io.env, topic);
+  if (!text) return usage(io, `unknown help topic: ${topic}`);
+  io.stdout(text);
+  return 0;
+}
+
+function context({ io, values, runId }: Args) {
+  if (!runId) return usage(io, `context only works inside a node (${RUN_ID_ENV} is not set)`);
+  const [view, extra] = Object.keys(values);
+  if (extra) return usage(io, 'choose one context view');
+  return { path: `runs/${segment(runId)}/context${view ? `?view=${view}` : ''}` };
 }
 
 function list(path: string, ...flags: (keyof Values)[]): Command {
@@ -120,6 +113,12 @@ function query(values: Values, keys: (keyof Values)[]) {
 }
 
 function task({ io, values, args: [id], runId }: Args) {
+  if (values.result !== undefined) {
+    if (!runId || id !== undefined || Object.keys(values).length > 1)
+      return usage(io, 'task --result <node> only accepts a node ID in the current task');
+    if (!nodeId.test(values.result)) return usage(io, 'invalid node ID');
+    return { path: `runs/${segment(runId)}/results/${segment(values.result)}` };
+  }
   if (values.events) {
     if (id === undefined) return usage(io, 'task --events requires a task ID');
     return { path: `tasks/${segment(id)}/events${query(values, ['after', 'limit'])}` };
@@ -153,11 +152,19 @@ function editor(command: 'workflow' | 'profile'): Command {
       try {
         value = JSON.parse(text);
       } catch (error) {
-        return fail(io, 'INVALID', `stdin is not JSON: ${message(error)}`);
+        return fail(io, {
+          code: 'INVALID',
+          reason: 'STDIN_NOT_JSON',
+          message: 'Standard input is not JSON. ' + message(error),
+        });
       }
       if (command === 'profile') {
         if (!value || typeof value !== 'object' || Array.isArray(value))
-          return fail(io, 'INVALID', 'the plugin configuration profile must be a JSON object');
+          return fail(io, {
+            code: 'INVALID',
+            reason: 'PROFILE_VALUES_TYPE',
+            message: 'The plugin configuration profile must be a JSON object.',
+          });
         // Always set `withoutSecrets`, even if the input disables it. The engine then rejects secret values, which
         // keeps tokens out of the model and the conversation log.
         return save('profiles', id, { ...value, withoutSecrets: true });
@@ -186,10 +193,12 @@ async function trigger({ io, args: [id], values }: Args): Promise<Request | numb
 function declaration(command: 'ask' | 'done'): Command {
   return {
     async request({ io, runId }) {
-      if (!runId) {
-        io.stderr(`yes-chef ${command}: only works inside a node (${RUN_ID_ENV} is not set)\n`);
-        return 1;
-      }
+      if (!runId)
+        return fail(io, {
+          code: 'INVALID',
+          reason: 'NODE_REQUIRED',
+          message: command + ' only works inside a node (' + RUN_ID_ENV + ' is not set).',
+        });
       const body: DoneRequest | undefined = command === 'done' ? { result: await stdin(io) } : undefined;
       return { method: 'POST', path: `runs/${segment(runId)}/${command}`, body };
     },
@@ -197,13 +206,16 @@ function declaration(command: 'ask' | 'done'): Command {
 }
 
 const commands: Record<string, Command> = {
+  help: { max: 2, request: help },
+  agents: list('agents'),
+  context: { flags: contextFlags, request: context },
   workflows: list('workflows'),
   workflow: editor('workflow'),
   plugins: list('plugins'),
   profiles: list('profiles'),
   profile: editor('profile'),
   tasks: list('tasks', 'workflow', 'status'),
-  task: { max: 1, flags: ['events', 'after', 'limit'], request: task },
+  task: { max: 1, flags: ['events', 'after', 'limit', 'result'], request: task },
   trigger: { max: 1, flags: ['input'], request: trigger },
   ask: declaration('ask'),
   done: declaration('done'),
@@ -220,12 +232,9 @@ export async function run(argv: string[], io: Io): Promise<number> {
     values,
     positionals: [command, ...args],
   } = parsed;
-  if (values.help || values.version) {
-    io.stdout(
-      values.help
-        ? USAGE
-        : JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version + '\n',
-    );
+  if (values.help) return help({ io, args: command && command !== 'help' ? [command, ...args] : args, values });
+  if (values.version) {
+    io.stdout(JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version + '\n');
     return 0;
   }
   if (command === undefined) return usage(io, 'missing command');
@@ -257,27 +266,37 @@ async function call(io: Io, { method = 'GET', path, body, validate }: Request) {
     });
     text = await response.text();
   } catch {
-    return fail(io, 'UNAVAILABLE', `the yes-chef app is not running (no answer at ${base})`);
+    return fail(
+      io,
+      {
+        code: 'UNAVAILABLE',
+        reason: 'ENGINE_OFFLINE',
+        message: 'The yes-chef app is not running (no answer at ' + base + ').',
+      },
+      2,
+    );
+  }
+  function invalidResponse() {
+    return fail(io, {
+      code: 'BAD_RESPONSE',
+      reason: 'INVALID_RESPONSE',
+      message:
+        'Unexpected answer from ' + base + ' (HTTP ' + response.status + '). Check that this is the yes-chef app.',
+    });
   }
   let result: unknown;
   try {
     result = JSON.parse(text);
   } catch {
-    return fail(
-      io,
-      'BAD_RESPONSE',
-      `unexpected answer from ${base} (HTTP ${response.status}); it may not be the yes-chef app`,
-    );
-  }
-  const { ok, errors } = (result ?? {}) as { ok?: boolean; errors?: ValidationResult['errors'] | string[] };
-  if (ok === false && Array.isArray(errors)) {
-    for (const reason of errors) io.stderr(`${reason}\n`);
-    return 1;
+    return invalidResponse();
   }
   if (!response.ok) {
-    io.stderr(pretty(result));
-    return 1;
+    const error = (result as { error?: Failure } | null)?.error;
+    if (typeof error?.code !== 'string' || typeof error.reason !== 'string' || typeof error.message !== 'string')
+      return invalidResponse();
+    return fail(io, error);
   }
   io.stdout(pretty(result));
+  const errors = (result as ValidationResult | null)?.errors;
   return validate && Array.isArray(errors) && errors.length ? 1 : 0;
 }

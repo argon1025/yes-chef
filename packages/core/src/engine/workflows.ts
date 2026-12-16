@@ -1,3 +1,5 @@
+import { CoreError, diagnostic } from '../errors.js';
+import { problems } from './problems.js';
 /**
  * Handles retrieval, validation, storage, and deletion of workflow definitions, along with schedule registration.
  * Storage and deletion occur within a `workflowLock`, preventing other requests from saving or deleting a
@@ -12,7 +14,7 @@ import { definitionSchema } from '../workflow/schema.js';
 import type { ValidateContext, ValidationResult } from '../workflow/types.js';
 import { defined } from '../json.js';
 import { triggerKey, workflowLock, type Execution, type Runtime } from './runtime.js';
-import { EngineError, type WorkflowApi, type RequestOrigin } from './types.js';
+import { type WorkflowApi, type RequestOrigin } from './types.js';
 import type { EngineDeps, InstalledPlugins, OnSave } from './ports.js';
 
 type WorkflowServices = Pick<Execution, 'emit' | 'lock' | 'newId' | 'signal'> &
@@ -32,8 +34,8 @@ interface WorkflowLists {
   forget(workflow: string): void;
 }
 
-function notFound(id: string): EngineError {
-  return new EngineError('NOT_FOUND', `Workflow not found: ${id}`);
+function notFound(id: string): CoreError {
+  return new CoreError('NOT_FOUND', problems.workflowMissing(id));
 }
 
 const NEW_ID_TRIES = 100;
@@ -53,9 +55,9 @@ export function createWorkflows(ctx: WorkflowServices, lists: WorkflowLists, onS
     const { definition, warnings } = await ctx.lock('plugins:write', async () => {
       const { definition, errors, warnings } = await validateWorkflow(input);
       if (errors.length > 0 || !definition) {
-        throw new EngineError(
+        throw new CoreError(
           'INVALID',
-          `The workflow definition contains errors: ${errors.map((issue) => issue.message).join(' ')}`,
+          diagnostic('WORKFLOW_INVALID', 'The workflow definition contains errors.'),
           errors,
         );
       }
@@ -108,7 +110,7 @@ export function createWorkflows(ctx: WorkflowServices, lists: WorkflowLists, onS
           id,
           name: definition?.name.trim() ? definition.name : id,
           icon: definition?.ui?.icon || undefined,
-          error,
+          error: error === undefined ? undefined : problems.workflowUnreadable(id, error),
           file,
           triggers: definition?.triggers ?? [],
           counts: counts.get(id) ?? empty(),
@@ -119,7 +121,7 @@ export function createWorkflows(ctx: WorkflowServices, lists: WorkflowLists, onS
       const stored = await ctx.getWorkflow(id);
       if (!stored) throw notFound(id);
       if (!stored.definition) {
-        throw new EngineError('INVALID', stored.error ?? `Could not read the workflow definition for ${id}.`);
+        throw new CoreError('INVALID', problems.workflowUnreadable(id, stored.error));
       }
       // After saving, it's possible that plugins, plugin profiles, or adapters have changed, so we reevaluate the
       // current issue.
@@ -128,9 +130,13 @@ export function createWorkflows(ctx: WorkflowServices, lists: WorkflowLists, onS
     },
     async createWorkflow(id, definition, origin) {
       if (id !== undefined && !ID_PATTERN.test(id)) {
-        throw new EngineError(
+        throw new CoreError(
           'INVALID',
-          `Workflow IDs may contain only ASCII letters, digits, underscores and hyphens: ${JSON.stringify(id)}`,
+          diagnostic(
+            'WORKFLOW_ID_INVALID',
+            `Workflow IDs may contain only ASCII letters, digits, underscores and hyphens: ${JSON.stringify(id)}`,
+            { id },
+          ),
         );
       }
       for (let tries = 0; tries < NEW_ID_TRIES; tries++) {
@@ -141,7 +147,8 @@ export function createWorkflows(ctx: WorkflowServices, lists: WorkflowLists, onS
           return save(key, definition, true, origin);
         });
         if (saved) return saved;
-        if (id !== undefined) throw new EngineError('CONFLICT', `Workflow already exists: ${id}`);
+        if (id !== undefined)
+          throw new CoreError('CONFLICT', diagnostic('WORKFLOW_EXISTS', `Workflow already exists: ${id}`, { id }));
       }
       throw new Error(`Could not generate a unique workflow ID in ${NEW_ID_TRIES} attempts.`);
     },
@@ -168,15 +175,23 @@ export function createWorkflows(ctx: WorkflowServices, lists: WorkflowLists, onS
             return found !== undefined && canInterrupt(found);
           });
           if (live.length > 0) {
-            throw new EngineError(
+            throw new CoreError(
               'CONFLICT',
-              `Stop the following active tasks before deleting the workflow: ${live.join(', ')}`,
+              diagnostic(
+                'WORKFLOW_ACTIVE',
+                `Pause the following active tasks before deleting the workflow: ${live.join(', ')}`,
+                { tasks: live.join(', ') },
+              ),
             );
           }
           if (lists.fetchingByAgent(id)) {
-            throw new EngineError(
+            throw new CoreError(
               'CONFLICT',
-              `Wait for the agent to finish fetching the trigger list before deleting workflow ${id}.`,
+              diagnostic(
+                'WORKFLOW_FETCHING',
+                `Wait for the agent to finish fetching the trigger list before deleting workflow ${id}.`,
+                { workflow: id },
+              ),
             );
           }
           lists.forget(id);

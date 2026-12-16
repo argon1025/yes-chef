@@ -183,8 +183,8 @@ describe('DashboardScreen: shows open tasks and task history', () => {
     );
     const rows = within(history()).getAllByRole('link');
     expect(rows.map((row) => row.textContent)).toEqual([
-      'PAY-9 taskgone14:0221분$1.10',
-      expect.stringMatching(/^PAY-7 taskDevelopment12\. 12\. 11:40/),
+      'PAY-9 task정상 종료gone14:0221분$1.10',
+      expect.stringMatching(/^PAY-7 task사용자 종료Development12\. 12\. 11:40/),
     ]);
 
     await userEvent.click(rows[0]!);
@@ -298,7 +298,16 @@ describe('DashboardScreen: loads', () => {
     setup({
       tasks: () =>
         fail
-          ? json({ error: { code: 'INTERNAL', message: 'Disk error' } }, 500)
+          ? json(
+              {
+                error: {
+                  code: 'INTERNAL',
+                  reason: 'TEST_ERROR',
+                  message: 'Disk error',
+                },
+              },
+              500,
+            )
           : MIXED,
     });
 
@@ -370,7 +379,16 @@ describe('DashboardScreen: loads', () => {
     setup({
       tasks: [task({ workflow: 'dev', title: 'PAY-12 task' })],
       workflows: () =>
-        json({ error: { code: 'INTERNAL', message: 'Disk error' } }, 500),
+        json(
+          {
+            error: {
+              code: 'INTERNAL',
+              reason: 'TEST_ERROR',
+              message: 'Disk error',
+            },
+          },
+          500,
+        ),
     });
 
     await waitFor(() =>

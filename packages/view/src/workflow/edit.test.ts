@@ -248,3 +248,40 @@ describe('removeElements', () => {
     expect(removeElements(chain, { nodes: ['ghost'], edges: [] })).toBe(chain);
   });
 });
+
+it('uses a preceding user input as the switch source and reserves one connection per output', () => {
+  const def = definitionOf({
+    nodes: [
+      { id: 'ask', type: 'user-input', name: 'Review', question: 'Proceed?' },
+      { id: 'finish', type: 'end', name: 'Finish', outcome: 'done' },
+    ],
+  });
+  const added = addAfter(
+    def,
+    {
+      id: 'route',
+      name: 'Route',
+      type: 'switch',
+      left: 'input',
+      cases: [{ id: 'true', value: 'Yes' }],
+    },
+    { from: 'ask' },
+  );
+  if (!('definition' in added)) throw new Error(added.problem);
+  expect(added.definition.nodes.at(-1)).toMatchObject({ left: 'ask' });
+  const edge = { from: 'route', to: 'finish' };
+  expect(connectNodes(added.definition, { ...edge, when: true })).toEqual({
+    problem: 'branch-missing',
+  });
+  const linked = connectNodes(added.definition, { ...edge, when: 'true' });
+  if (!('definition' in linked)) throw new Error(linked.problem);
+  expect(connectNodes(linked.definition, { ...edge, when: 'true' })).toEqual({
+    problem: 'branch-used',
+  });
+  expect(
+    connectNodes(linked.definition, { ...edge, when: 'default' }),
+  ).toHaveProperty('definition');
+  expect(
+    connectNodes(linked.definition, { from: 'finish', to: 'ask' }),
+  ).toHaveProperty('problem');
+});

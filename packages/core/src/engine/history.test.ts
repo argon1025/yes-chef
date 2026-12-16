@@ -47,20 +47,20 @@ describe('valueLookup', () => {
     expect(lookup.result('c1')).toEqual({ status: 'no-result' });
   });
 
-  it('nodes that moved results from previous versions and nodes that do not generate results are considered no-result nodes', () => {
-    const lookup = valueLookup(
-      'input',
-      [
-        run({ node: 'c1', type: 'condition', result: 'copied' }),
-        run({ node: 'm1', type: 'plugin', result: 'copied' }),
-        run({ node: 'p1', type: 'plugin', result: 'own' }),
-      ],
-      { noResult: (record) => record.node === 'm1' },
-    );
-    expect(lookup.result('c1')).toEqual({ status: 'no-result' });
-    expect(lookup.result('m1')).toEqual({ status: 'no-result' });
-    expect(lookup.result('p1')).toEqual({ status: 'done', value: 'own' });
-  });
+  it.each([0, false, '', null])(
+    'retains a completed plugin result of %j for every consumer',
+    (result) => {
+      const runs = [
+        run({ node: 'm1', type: 'plugin', nodeName: 'Report', result }),
+      ];
+      expect(valueLookup('input', runs).result('m1')).toEqual({
+        status: 'done',
+        value: result,
+      });
+      expect(previousResult(runs)).toEqual({ node: 'Report', result });
+      expect(latestResults(runs)).toEqual({ m1: { name: 'Report', result } });
+    },
+  );
 
   it('finds node name by current definition, node execution record, and ID order', () => {
     const definition = workflow([
@@ -74,7 +74,7 @@ describe('valueLookup', () => {
         run({ node: 'n2', nodeName: 'Recorded name' }),
         run({ node: 'gone', nodeName: 'Removed node' }),
       ],
-      { definition },
+      definition,
     );
     expect(lookup.name('n1')).toBe('Code review');
     expect(lookup.name('n2')).toBe('Recorded name');
@@ -103,19 +103,6 @@ describe('previousResult', () => {
     expect(previousResult(runs)).toEqual({ node: 'Report', result: null });
   });
 
-  it("skips plugin node that doesn't create result when previous version moved result", () => {
-    const runs = [
-      run({ node: 'n1', nodeName: 'Review', result: 'r' }),
-      run({ node: 'c1', type: 'condition', result: 'r' }),
-      run({ node: 'm1', nodeName: 'Notify', type: 'plugin', result: 'r' }),
-    ];
-    const noResult = (record: RunRecord) => record.node === 'm1';
-    expect(previousResult(runs, undefined, noResult)).toEqual({
-      node: 'Review',
-      result: 'r',
-    });
-  });
-
   it('keeps previous result of a node as the latest result', () => {
     const runs = [
       run({ node: 'n1', nodeName: 'Review', result: 'r' }),
@@ -139,13 +126,6 @@ describe('latestResults', () => {
         run({ node: 'p1', type: 'plugin', nodeName: 'Report', result: null }),
         run({ node: 'm1', type: 'plugin', nodeName: 'Notify' }),
         run({ node: 'c1', type: 'condition', nodeName: 'Condition' }),
-        // The previous version preserved the previous node's result in a conditional node.
-        run({
-          node: 'c2',
-          type: 'condition',
-          nodeName: 'Old condition',
-          result: 'b',
-        }),
       ]),
     ).toEqual({
       n1: { name: 'Review', result: 'b' },
@@ -153,13 +133,19 @@ describe('latestResults', () => {
     });
   });
 
-  it('omits a node if its last completed run produced no result', () => {
-    expect(
-      latestResults([
-        run({ node: 'p1', type: 'plugin', result: 'old' }),
-        run({ node: 'p1', type: 'plugin' }),
-      ]),
-    ).toEqual({});
+  it('supersedes an earlier value when a plugin rerun completes without a result', () => {
+    const runs = [
+      run({ node: 'review', nodeName: 'Review', result: 'current' }),
+      run({ node: 'p1', type: 'plugin', result: 'old' }),
+      run({ node: 'p1', type: 'plugin' }),
+    ];
+    expect(valueLookup('input', runs).result('p1')).toEqual({
+      status: 'no-result',
+    });
+    expect(previousResult(runs)).toEqual({ node: 'Review', result: 'current' });
+    expect(latestResults(runs)).toEqual({
+      review: { name: 'Review', result: 'current' },
+    });
   });
 });
 

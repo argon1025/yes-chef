@@ -1,3 +1,6 @@
+import { CoreError, diagnostic } from '../errors.js';
+import { problems } from './problems.js';
+import { prompts } from '../prompts/index.js';
 import type { AgentAdapter, UserReply } from '../agents/adapter.js';
 import { defined } from '../json.js';
 import { isState, type TaskEventBody, type TaskRecord } from '../records.js';
@@ -13,7 +16,7 @@ import {
 } from './task-state.js';
 import { chargeTurn } from './cost.js';
 import { AgentTurn, reminders, type TurnEnd } from './turn.js';
-import { EngineError } from './types.js';
+import { runNotFound } from './types.js';
 
 interface LaunchSpec {
   complete: CompleteRun;
@@ -26,7 +29,7 @@ interface LaunchSpec {
 export function launchAgent(ctx: TaskContext, task: TaskRecord, spec: LaunchSpec) {
   const { id, current } = task;
   const adapter = ctx.agents.get(current?.agent ?? '');
-  if (!adapter) return fail(ctx, task, ctx.text().reason.unknownAgent(current?.agent ?? ''));
+  if (!adapter) return fail(ctx, task, problems.unknownAgent(current?.agent ?? ''));
   if (ctx.slots.tryAcquire()) return start(ctx, task, spec, adapter);
   const queued: Live = {
     kind: 'queued',
@@ -50,11 +53,11 @@ function start(ctx: TaskContext, task: TaskRecord, spec: LaunchSpec, adapter: Ag
   const { run, node, model } = current;
   if (!model) {
     ctx.slots.release();
-    return fail(ctx, task, ctx.text().reason.modelRequired());
+    return fail(ctx, task, problems.modelRequired());
   }
   const errors: string[] = [];
   let fixed = false;
-  const remind = reminders(ctx, (count) => recordAgent(ctx, proc, { kind: 'stop-blocked', count }));
+  const remind = reminders(prompts.stopReminder, (count) => recordAgent(ctx, proc, { kind: 'stop-blocked', count }));
   const turn = new AgentTurn(ctx, taskId, {
     dispose: () => ctx.slots.release(),
     session(id) {
@@ -84,7 +87,7 @@ function start(ctx: TaskContext, task: TaskRecord, spec: LaunchSpec, adapter: Ag
     stop() {
       if (errors.length && !fixed) {
         fixed = true;
-        const text = ctx.text().a2uiFix(errors.join('\n'));
+        const text = prompts.a2uiFix(errors.join('\n'));
         recordAgent(ctx, proc, { kind: 'prompt', text });
         return text;
       }
@@ -103,11 +106,12 @@ function start(ctx: TaskContext, task: TaskRecord, spec: LaunchSpec, adapter: Ag
   ctx.live.set(taskId, live);
   const reason = turn.start(adapter, () => ({
     run,
+    runKind: 'task',
     cwd: ctx.tasks.workspaceDir(taskId),
     model,
     permissionMode: current.permission,
     resumeSessionId: spec.resume,
-    systemPrompt: ctx.text().system({ a2uiSnippet: ctx.a2ui()?.promptSnippet }),
+    systemPrompt: prompts.system({ a2uiSnippet: ctx.a2ui()?.promptSnippet }),
   }));
   if (reason !== undefined) {
     ctx.live.delete(taskId);
@@ -145,18 +149,17 @@ function finish(ctx: TaskContext, proc: AgentProc, event: TurnEnd, spec: LaunchS
     recordAgent(
       ctx,
       proc,
-      defined({ kind: 'turn-end', ok: event.ok, message: event.ok ? undefined : event.message, costUsd }),
+      defined({ kind: 'turn-end', ok: event.ok, error: event.ok ? undefined : event.error, costUsd }),
     );
   }
   if (!task?.current) return;
   delete task.current.approval;
   delete task.current.declared;
-  const reason = ctx.text().reason;
-  if (event.type === 'turn-end' && !event.ok) return fail(ctx, task, reason.turnFailed(event.message));
+  if (event.type === 'turn-end' && !event.ok) return fail(ctx, task, event.error);
   if (proc.declaration?.state === 'done') return spec.complete(ctx, task, proc.declaration.result);
-  if (event.type === 'closed') return fail(ctx, task, reason.processClosed(event.message));
+  if (event.type === 'closed') return fail(ctx, task, problems.processClosed(event.message));
   if (proc.declaration) return setStatus(ctx, task, { status: 'action-required', reason: 'question' });
-  setStatus(ctx, task, { status: 'stopped', reason: 'undeclared' }, reason.noDeclaration());
+  setStatus(ctx, task, { status: 'stopped', reason: 'undeclared' }, problems.noDeclaration());
 }
 
 export function liveProcess(ctx: TaskContext, taskId: string) {
@@ -164,9 +167,10 @@ export function liveProcess(ctx: TaskContext, taskId: string) {
   return live?.kind === 'agent' && !live.proc.turn.closed ? live.proc : undefined;
 }
 
-export function processOfRun(ctx: TaskContext, run: string) {
+export function requireActiveRun(ctx: TaskContext, run: string) {
   for (const live of ctx.live.values())
-    if (live.kind === 'agent' && !live.proc.turn.closed && live.proc.run === run) return live.proc;
+    if (live.kind === 'agent' && live.proc.turn.active && live.proc.run === run) return live.proc;
+  throw runNotFound(run);
 }
 
 export function answerApproval(ctx: TaskContext, task: TaskRecord, id: string, reply: UserReply) {
@@ -175,7 +179,13 @@ export function answerApproval(ctx: TaskContext, task: TaskRecord, id: string, r
     task.current?.approval?.id !== id ||
     !liveProcess(ctx, task.id)?.turn.answer(id, reply)
   )
-    throw new EngineError('CONFLICT', `Task ${task.id} is not waiting for a response to approval request ${id}.`);
+    throw new CoreError(
+      'CONFLICT',
+      diagnostic('TASK_APPROVAL_EXPIRED', `Task ${task.id} is not waiting for a response to approval request ${id}.`, {
+        task: task.id,
+        approval: id,
+      }),
+    );
 }
 
 export function userMessage(text: string, display?: string): TaskEventBody {

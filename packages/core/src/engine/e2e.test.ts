@@ -1,6 +1,6 @@
+import { prompts } from '../prompts/index.js';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { PluginNodeArgs } from '../plugins/types.js';
-import { prompts } from '../prompts/index.js';
 import { testPlugin, type FakePlugin } from '../test-support/fakes.js';
 import {
   createTestEngine,
@@ -16,7 +16,6 @@ import {
 import type { WorkflowDefinition } from '../workflow/types.js';
 import { localMinute } from './local-time.js';
 
-const ko = prompts('ko');
 let t: TestEngine;
 afterEach(async () => {
   await t.cleanup();
@@ -138,7 +137,10 @@ describe('keeps four-node workflow', () => {
     review.text('Review complete.');
     await expect(
       t.engine.declareDone(review.runId, '{"mine": true}'),
-    ).resolves.toMatchObject({ ok: false });
+    ).rejects.toMatchObject({
+      code: 'INVALID',
+      diagnostic: { code: 'OUTPUT_SCHEMA' },
+    });
     await expect(
       t.engine.declareDone(
         review.runId,
@@ -155,7 +157,7 @@ describe('keeps four-node workflow', () => {
     expect(fix.options.resumeSessionId).toBe('S-review');
     expect(fix.compacts).toBe(1);
     expect(fix.sent).toEqual([
-      ko.nodeStart({
+      prompts.nodeStart({
         workflow: 'PR review',
         node: 'Fix',
         input: { pr: 'https://example.com/pr/12' },
@@ -262,8 +264,15 @@ describe('keeps four-node workflow', () => {
       status: 'stopped',
       reason: 'error',
       current: { node: 'n4' },
-      message:
-        'Input "detail": Reference "Fix" has no value because node "Fix" has not run.',
+      error: {
+        code: 'INPUT_BINDING',
+        params: {
+          field: 'detail',
+          cause: { code: 'REF_NOT_RUN', params: { node: 'Fix', ref: 'Fix' } },
+        },
+        message:
+          'Input "detail": Reference "Fix" has no value because node "Fix" has not run.',
+      },
     });
     expect(sent).toEqual([]);
   });

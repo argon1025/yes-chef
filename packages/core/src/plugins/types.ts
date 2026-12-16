@@ -61,6 +61,24 @@ export interface PluginMarket {
   url: string;
 }
 
+export interface MarketSettings {
+  defaults: readonly PluginMarket[];
+  /** A runtime override owns the entire list, including an explicitly empty list. */
+  custom: readonly PluginMarket[] | null;
+}
+
+export type MarketSource = Pick<PluginMarket, 'name' | 'url'>;
+
+export interface MarketStore {
+  get(): readonly MarketSource[];
+  save(markets: readonly MarketSource[]): Promise<void>;
+}
+
+export type MarketChange =
+  | { action: 'add'; name: string; url: string }
+  | { action: 'rename'; id: string; name: string }
+  | { action: 'remove'; id: string };
+
 export interface MarketPlugin {
   id: string;
   version: string;
@@ -85,10 +103,10 @@ export interface MarketPackage {
 }
 
 export interface PluginManager {
-  markets: readonly PluginMarket[];
+  settings(): MarketSettings;
+  listMarkets(): readonly PluginMarket[];
+  changeMarket(request: MarketChange): Promise<void>;
   browse(market: string): Promise<MarketCatalog>;
   download(request: Exclude<PluginChange, { action: 'remove' }>): Promise<MarketPackage>;
   replace(id: string, pack: MarketPackage | null, check: (next: LoadedPlugin | null) => void): Promise<void>;
 }
-
-export class MarketError extends Error {}

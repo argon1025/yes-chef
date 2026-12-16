@@ -126,7 +126,10 @@ describe('resolveRef', () => {
     const resolved = resolveRef('n1.', lookup);
 
     expect(resolved.ok).toBe(false);
-    expect(resolved).toHaveProperty('error', expect.stringContaining('"n1."'));
+    expect(resolved).toHaveProperty(
+      'error.message',
+      expect.stringContaining('"n1."'),
+    );
   });
 
   it('keeps an error when pointing to an unrun node', () => {
@@ -134,11 +137,11 @@ describe('resolveRef', () => {
 
     expect(resolved.ok).toBe(false);
     expect(resolved).toHaveProperty(
-      'error',
+      'error.message',
       expect.stringContaining('"n9.summary"'),
     );
     expect(resolved).toHaveProperty(
-      'error',
+      'error.message',
       expect.stringContaining('has not run'),
     );
   });
@@ -151,8 +154,10 @@ describe('resolveRef', () => {
 
     expect(resolved).toEqual({
       ok: false,
-      error:
-        'Reference "Notify" has no value because node "Notify" produces no result.',
+      error: expect.objectContaining({
+        message:
+          'Reference "Notify" has no value because node "Notify" produces no result.',
+      }),
     });
   });
 
@@ -163,11 +168,13 @@ describe('resolveRef', () => {
 
     expect(resolveRef('n9.summary', named)).toEqual({
       ok: false,
-      error:
-        'Reference "Fix.summary" has no value because node "Fix" has not run.',
+      error: expect.objectContaining({
+        message:
+          'Reference "Fix.summary" has no value because node "Fix" has not run.',
+      }),
     });
     expect(resolveRef('n2.summary', named)).toHaveProperty(
-      'error',
+      'error.message',
       'Cannot read property "summary" in reference "Code review.summary" because the result of node "Code review" is not an object.',
     );
   });
@@ -177,11 +184,11 @@ describe('resolveRef', () => {
 
     expect(resolved.ok).toBe(false);
     expect(resolved).toHaveProperty(
-      'error',
+      'error.message',
       expect.stringContaining('"n2.summary"'),
     );
     expect(resolved).toHaveProperty(
-      'error',
+      'error.message',
       expect.stringContaining('not an object'),
     );
   });
@@ -206,11 +213,11 @@ describe('resolveRef', () => {
 
     expect(resolved.ok).toBe(false);
     expect(resolved).toHaveProperty(
-      'error',
+      'error.message',
       expect.stringContaining('"n1.title"'),
     );
     expect(resolved).toHaveProperty(
-      'error',
+      'error.message',
       expect.stringContaining('missing property'),
     );
   });
@@ -225,7 +232,7 @@ describe('resolveRef', () => {
 
     expect(resolved.ok).toBe(false);
     expect(resolved).toHaveProperty(
-      'error',
+      'error.message',
       expect.stringContaining('"input.pr"'),
     );
   });
@@ -272,7 +279,10 @@ describe('resolveBinding', () => {
     );
 
     expect(resolved.ok).toBe(false);
-    expect(resolved).toHaveProperty('error', expect.stringContaining('"n9"'));
+    expect(resolved).toHaveProperty(
+      'error.message',
+      expect.stringContaining('"n9"'),
+    );
   });
 
   it('returns object with fixed value', () => {
@@ -314,8 +324,10 @@ describe('resolveInputs', () => {
 
     expect(resolved).toEqual({
       ok: false,
-      error:
-        'Input "message": Reference "n2.chat" has no value because node "n2" has not run.',
+      error: expect.objectContaining({
+        message:
+          'Input "message": Reference "n2.chat" has no value because node "n2" has not run.',
+      }),
     });
   });
 
@@ -327,15 +339,15 @@ describe('resolveInputs', () => {
 
     expect(resolved.ok).toBe(false);
     expect(resolved).toHaveProperty(
-      'error',
+      'error.message',
       expect.stringContaining('"target"'),
     );
     expect(resolved).toHaveProperty(
-      'error',
+      'error.message',
       expect.stringContaining('"n2.chat"'),
     );
     expect(resolved).not.toHaveProperty(
-      'error',
+      'error.message',
       expect.stringContaining('"other"'),
     );
   });
@@ -377,8 +389,10 @@ describe('resolvePrompt', () => {
       ),
     ).toEqual({
       ok: false,
-      error:
-        'Could not resolve a value in the prompt. Reference "Fix.chat" has no value because node "Fix" has not run.',
+      error: expect.objectContaining({
+        message:
+          'Could not resolve a value in the prompt. Reference "Fix.chat" has no value because node "Fix" has not run.',
+      }),
     });
   });
 });

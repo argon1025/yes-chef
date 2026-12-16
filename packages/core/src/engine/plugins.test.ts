@@ -246,14 +246,14 @@ describe('listPlugins', () => {
       },
     ],
   ] as const)(
-    'resolves localization keys in the configured language (%s)',
+    'resolves localization keys in the requested language (%s)',
     async (language, text) => {
       t = await createTestEngine({
         plugins: [localized],
         config: { language },
       });
 
-      const [plugin] = t.engine.listPlugins();
+      const [plugin] = t.engine.listPlugins(language);
 
       expect(plugin).toEqual({
         id: 'nls',
@@ -337,16 +337,18 @@ describe('listPlugins', () => {
     expect(t.plugins.get('nls')?.name).toBe('%plugin.name%');
   });
 
-  it('changes list display to the new language when setting language is updated', async () => {
+  it('keeps English metadata by default across changes to the UI language', async () => {
     t = await createTestEngine({
       plugins: [localized],
       config: { language: 'ko' },
     });
-    expect(t.engine.listPlugins()[0]?.name).toBe('Telegram');
+    expect(t.engine.listPlugins()[0]?.description).toBe('Sends with a bot');
+    expect(t.engine.listPlugins('ko')[0]?.description).toBe('Sends via a bot');
 
     await t.config.update({ language: 'en' });
 
-    expect(t.engine.listPlugins()[0]?.name).toBe('Telegram');
+    expect(t.engine.listPlugins()[0]?.description).toBe('Sends with a bot');
+    expect(t.engine.listPlugins('ko')[0]?.description).toBe('Sends via a bot');
   });
 
   it('lists unloadable plugins with an error and empty lists', async () => {
@@ -359,7 +361,11 @@ describe('listPlugins', () => {
         name: 'broken',
         builtin: false,
         icon: false,
-        error: 'Could not load the module',
+        error: {
+          code: 'PLUGIN_LOAD_FAILED',
+          message: 'Could not load the module',
+          params: { plugin: 'broken' },
+        },
         profiles: [],
         nodes: [],
         sources: [],
@@ -497,14 +503,18 @@ describe('shows profile details button', () => {
       values: {},
       withoutSecrets: true,
     });
-    await expect(run('verify', incomplete.id)).resolves.toEqual({
-      ok: false,
-      reason: 'profile',
+    await expect(run('verify', incomplete.id)).rejects.toMatchObject({
+      code: 'INVALID',
+      diagnostic: { code: 'PROFILE_SECRET_MISSING' },
     });
     expect(execute).not.toHaveBeenCalled();
-    await expect(run('verify')).resolves.toEqual({
-      ok: false,
-      reason: 'failed',
+    await expect(run('verify')).rejects.toMatchObject({
+      code: 'FAILED',
+      diagnostic: {
+        code: 'PROFILE_ACTION_FAILED',
+        message: 'The plugin action failed.',
+        params: { failure: button.failure },
+      },
     });
     expect(execute).toHaveBeenCalledExactlyOnceWith({
       profile: { token: 'secret-token' },
@@ -542,9 +552,14 @@ describe('shows profile details button', () => {
     });
     vi.useFakeTimers();
     try {
-      const result = t.engine.runProfileAction(profile.id, 'wait');
+      const result = expect(
+        t.engine.runProfileAction(profile.id, 'wait'),
+      ).rejects.toMatchObject({
+        code: 'FAILED',
+        diagnostic: { code: 'PROFILE_ACTION_TIMEOUT' },
+      });
       await vi.advanceTimersByTimeAsync(10_000);
-      await expect(result).resolves.toEqual({ ok: false, reason: 'timeout' });
+      await result;
       expect(received?.aborted).toBe(true);
     } finally {
       vi.useRealTimers();
@@ -639,11 +654,17 @@ describe('sets plugin profile', () => {
       values: { token: 12345678, server: 3 },
     });
     await expect(rejected).rejects.toMatchObject({
-      name: 'EngineError',
+      name: 'CoreError',
       code: 'INVALID',
       issues: expect.arrayContaining([
-        { code: 'profile-value', message: expect.stringContaining('/token') },
-        { code: 'profile-value', message: expect.stringContaining('/server') },
+        expect.objectContaining({
+          code: 'value-type',
+          params: { path: ['token'], types: ['string'] },
+        }),
+        expect.objectContaining({
+          code: 'value-type',
+          params: { path: ['server'], types: ['string'] },
+        }),
       ]),
     });
     const error = await rejected.catch((caught: unknown) => caught);
@@ -756,7 +777,11 @@ describe('performs storage without secrets', () => {
     await expect(rejected).rejects.toMatchObject({
       code: 'INVALID',
       issues: [
-        { code: 'profile-secret', message: expect.stringContaining('/token') },
+        {
+          code: 'profile-secret-forbidden',
+          message: expect.stringContaining('/token'),
+          params: { path: ['token'] },
+        },
       ],
     });
     const error = await rejected.catch((caught: unknown) => caught);
@@ -863,14 +888,14 @@ describe('performs storage without secrets', () => {
     const detail = await t.engine.getWorkflow('w');
     expect(detail.errors).toEqual([]);
     expect(detail.warnings).toContainEqual(
-      expect.objectContaining({ code: 'profile-secret-missing', node: 's1' }),
+      expect.objectContaining({ code: 'PROFILE_SECRET_MISSING', node: 's1' }),
     );
 
     await t.engine.updateProfile('profile_1', { values: { token: 'x' } });
 
     const fixed = await t.engine.getWorkflow('w');
     expect(fixed.warnings.map((issue) => issue.code)).not.toContain(
-      'profile-secret-missing',
+      'PROFILE_SECRET_MISSING',
     );
   });
 });

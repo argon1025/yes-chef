@@ -1,6 +1,6 @@
 import type { WorkflowDetail } from '@yes-chef/core/api';
 import { useId, useState } from 'react';
-import { issueText, useT } from '../../i18n';
+import { useT } from '../../i18n';
 import { Badge, cx, Icons } from '../../ui';
 import { issuePlace, type LocatedIssue } from '../../workflow';
 
@@ -50,8 +50,9 @@ export function IssueNotice({ detail, located }: { detail: WorkflowDetail; locat
           aria-labelledby={buttonId}
           className="w-scroll flex max-h-[30vh] flex-col gap-1 overflow-y-auto pb-1"
         >
-          {located.map(({ issue, severity: level }, index) => {
-            const place = issuePlace(definition, issue, t);
+          {located.map((item, index) => {
+            const { issue, severity: level } = item;
+            const place = issuePlace(definition, item, t);
             return (
               <li key={index} className="flex items-baseline gap-2 text-w-sm">
                 <Badge tone={level === 'error' ? 'red' : 'amber'}>{t(`validation.${level}`)}</Badge>
@@ -60,7 +61,7 @@ export function IssueNotice({ detail, located }: { detail: WorkflowDetail; locat
                 ) : place.trigger !== undefined ? (
                   <span className="shrink-0 font-medium">{place.trigger}</span>
                 ) : null}
-                <span className="text-w-fg-2">{issueText(t, issue)}</span>
+                <span className="text-w-fg-2">{t(issue)}</span>
               </li>
             );
           })}

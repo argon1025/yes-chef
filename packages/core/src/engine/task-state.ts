@@ -1,11 +1,11 @@
+import { CoreError, diagnostic, type Diagnostic } from '../errors.js';
 import { defined, type JsonValue } from '../json.js';
-import type { Notification } from '../nodes/types.js';
+import type { StatusNotice } from '../nodes/types.js';
 import type { CurrentRun, TaskEventBody, TaskEventInput, TaskRecord, TaskState } from '../records.js';
 import { summarizeEvent } from './last-event.js';
 import type { Semaphore } from './semaphore.js';
 import type { Runtime, WorkflowExecution } from './runtime.js';
 import type { AgentTurn } from './turn.js';
-import { EngineError } from './types.js';
 import type { EngineDeps, InstalledPlugins } from './ports.js';
 
 export interface TaskContext extends WorkflowExecution, Pick<Runtime, 'track'>, Pick<InstalledPlugins, 'pluginNode'> {
@@ -78,8 +78,6 @@ export function recordFor(ctx: TaskContext, task: TaskRecord, body: TaskEventBod
   record(ctx, task.id, body, current ? { run: current.run, node: current.node, session: current.session } : {});
 }
 
-export type StatusNotice = Exclude<Notification['kind'], 'node' | 'done'>;
-
 export function noticeOf(state: TaskState): StatusNotice | null {
   switch (state.status) {
     case 'action-required':
@@ -91,39 +89,56 @@ export function noticeOf(state: TaskState): StatusNotice | null {
   }
 }
 
-export function setStatus(ctx: TaskContext, task: TaskRecord, state: TaskState, message?: string): void {
+export function setStatus(
+  ctx: TaskContext,
+  task: TaskRecord,
+  state: TaskState,
+  error?: Diagnostic,
+  memo?: string,
+): void {
+  const statusMemo = memo?.trim();
+  if (statusMemo) task.statusMemo = statusMemo;
+  else delete task.statusMemo;
   task.status = state.status;
   if (state.reason === undefined) delete task.reason;
   else task.reason = state.reason;
-  if (message === undefined) delete task.message;
-  else task.message = message;
+  if (error === undefined) delete task.error;
+  else task.error = error;
   saveTask(ctx, task);
   const awaitingAnswer = state.reason === 'approval' && task.current?.approval?.questions ? true : undefined;
-  recordFor(ctx, task, defined({ kind: 'status', ...state, message, awaitingAnswer }));
+  recordFor(ctx, task, defined({ kind: 'status', ...state, statusMemo: task.statusMemo, error, awaitingAnswer }));
   const kind = awaitingAnswer ? 'question' : noticeOf(state);
-  if (kind) notifyStatus(ctx, task, kind, message);
+  if (kind) notifyStatus(ctx, task, kind, error);
 }
 
-export function fail(ctx: TaskContext, task: TaskRecord, message: string): void {
-  setStatus(ctx, task, { status: 'stopped', reason: 'error' }, message);
+export function fail(ctx: TaskContext, task: TaskRecord, error: Diagnostic): void {
+  setStatus(ctx, task, { status: 'stopped', reason: 'error' }, error);
 }
 
-function notifyStatus(ctx: TaskContext, task: TaskRecord, kind: StatusNotice, message: string | undefined): void {
+function notifyStatus(ctx: TaskContext, task: TaskRecord, kind: StatusNotice, error?: Diagnostic): void {
   const { id, workflow, title } = task;
   const node = task.current?.nodeName ?? '';
   const tool = task.current?.approval?.tool;
   const sending = (async () => {
     const read = await ctx.readDefinition(workflow);
-    const content = ctx
-      .text()
-      .notification(kind, { workflow: read.ok ? read.definition.name : workflow, node, task: title, message, tool });
-    ctx.notify({ kind, ...content, taskId: id, workflow });
+    ctx.notify(
+      defined({
+        kind,
+        taskId: id,
+        workflow,
+        workflowName: read.ok ? read.definition.name : workflow,
+        node,
+        task: title,
+        tool,
+        error,
+      }),
+    );
   })();
   ctx.track(sending).catch((error: unknown) => ctx.log(`Could not send the notification for task ${id}.`, error));
 }
 
 export function requireTask(ctx: TaskContext, id: string): TaskRecord {
   const task = ctx.tasks.get(id);
-  if (!task) throw new EngineError('NOT_FOUND', `Task not found: ${id}`);
+  if (!task) throw new CoreError('NOT_FOUND', diagnostic('TASK_NOT_FOUND', `Task not found: ${id}`, { task: id }));
   return task;
 }

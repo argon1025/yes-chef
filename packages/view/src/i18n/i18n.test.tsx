@@ -1,6 +1,11 @@
 import { Preferences } from '../app/Preferences';
 import { renderHook, waitFor } from '@testing-library/react';
-import type { Language, NodeType, TriggerOn } from '@yes-chef/core/api';
+import type {
+  Diagnostic,
+  Language,
+  NodeType,
+  TriggerOn,
+} from '@yes-chef/core/api';
 import type { ReactNode } from 'react';
 import { describe, expect, it } from 'vitest';
 import { ApiRequestError, type TaskAction } from '../api/client';
@@ -10,15 +15,9 @@ import { TASK_REASONS, TASK_STATUSES } from '../test/statuses';
 import { stubFetch } from '../test/fetch';
 import { withClient } from '../test/query';
 import { config } from '../test/records';
+import { enDiagnostics, koDiagnostics } from './diagnostics';
 import { ko, type TextKey } from './ko';
-import {
-  LANGUAGES,
-  createT,
-  errorText,
-  issueText,
-  useLanguage,
-  useT,
-} from './index';
+import { LANGUAGES, createT, errorText, useLanguage, useT } from './index';
 
 describe('createT', () => {
   it.each(LANGUAGES)(
@@ -27,12 +26,6 @@ describe('createT', () => {
       const t = createT(code);
       const slots = (text: string) => (text.match(/\{\w+\}/g) ?? []).sort();
       for (const key of Object.keys(ko) as TextKey[]) {
-        // Korean forwards the engine message. English uses the message for the error or issue code.
-        if (
-          ko[key] === '{message}' &&
-          (key.startsWith('error.') || key.startsWith('issue.'))
-        )
-          continue;
         expect(slots(t(key)), key).toEqual(slots(ko[key]));
       }
     },
@@ -115,123 +108,205 @@ describe('createT', () => {
   });
 });
 
-describe('issueText', () => {
-  const cycle = { code: 'cycle', message: '순환 연결은 쓸 수 없습니다.' };
+describe('diagnostics', () => {
+  const ko = createT('ko');
+  const en = createT('en');
 
-  it('uses the original description from the workflow engine', () => {
-    expect(issueText(createT('ko'), cycle)).toBe(cycle.message);
+  it('uses the same parameters for both locales', () => {
+    const slots = (text: string) => (text.match(/\{\w+\}/g) ?? []).sort();
+    for (const code of Object.keys(
+      enDiagnostics,
+    ) as (keyof typeof enDiagnostics)[]) {
+      expect(slots(koDiagnostics[code]), code).toEqual(
+        slots(enDiagnostics[code]),
+      );
+    }
   });
 
-  it('translates selection errors for list agent and session to the field', () => {
+  it('uses codes independently of wording and field locations', () => {
+    const cycle = {
+      code: 'cycle',
+      message: 'Workflows cannot contain cycles.',
+    };
+    expect(ko(cycle)).toBe('워크플로에 순환 연결을 만들 수 없습니다.');
+    expect(en(cycle)).toBe('The workflow cannot contain a cycle.');
     const issue = {
-      code: 'shape',
-      trigger: 'daily',
-      path: ['from', 'agent', 'model'],
-      message: 'triggers[1].from.agent.model: 모델을 선택하세요.',
+      code: 'select-model',
+      message: 'triggers[1].from.agent.model: Select a model.',
     };
-    expect(issueText(createT('ko'), issue)).toBe('모델을 선택하세요.');
-    expect(issueText(createT('en'), issue)).toBe('Select a model.');
-    expect(
-      issueText(createT('ko'), {
-        code: 'shape',
-        node: 'n1',
-        path: ['session', 'from'],
-        message: 'nodes[0].session.from: 세션을 재사용할 노드를 선택하세요.',
-      }),
-    ).toBe('세션을 재사용할 노드를 선택하세요.');
-    const custom = {
+    expect(ko(issue)).toBe('모델을 선택하세요.');
+    expect(en(issue)).toBe('Select a model.');
+    const plugin = {
       code: 'shape',
-      node: 'p1',
       path: ['inputs', 'model'],
-      message: '플러그인 입력 형식 오류',
+      message: 'Invalid input.',
     };
-    expect(issueText(createT('ko'), custom)).toBe(custom.message);
+    expect(ko(plugin)).toContain(plugin.message);
   });
 
-  it('uses a code-selected phrase in English', () => {
-    expect(issueText(createT('en'), cycle)).toBe(
-      'The workflow cannot contain a cycle.',
+  it.each([
+    'brand-new',
+    'toString',
+    'constructor',
+    '__proto__',
+    'OUTPUT_SCHEMA',
+  ])(
+    'keeps the original message for unknown codes and incomplete parameters (%s)',
+    (code) => {
+      const diagnostic = { code, message: 'Original {message}.' };
+      expect(ko(diagnostic)).toBe(diagnostic.message);
+      expect(en(diagnostic)).toBe(diagnostic.message);
+    },
+  );
+
+  it.each([
+    [
+      'ko',
+      '요청에 실패했습니다.',
+      '“릴리스 채널” 프로필에서 필수 항목을 입력하세요.',
+    ],
+    [
+      'en',
+      'The request failed.',
+      'Complete the required fields in the “릴리스 채널” profile.',
+    ],
+  ] as const)(
+    'shows provider reasons only when present and keeps internal keys out of %s',
+    (locale, summary, instruction) => {
+      const t = createT(locale);
+      const turn = (detail: string) =>
+        t({ code: 'TURN_FAILED', message: 'Failed.', params: { detail } });
+      expect(turn('Service unavailable')).toBe(
+        summary + ' (Service unavailable)',
+      );
+      expect(turn('   ')).toBe(summary);
+      expect(turn('Invalid {reason}')).toBe(summary + ' (Invalid {reason})');
+      expect(
+        t({
+          code: 'PROFILE_SECRET_MISSING',
+          message: 'Missing secrets for profile_1: token, password',
+          params: {
+            id: 'profile_1',
+            name: '릴리스 채널',
+            keys: ['token', 'password'],
+          },
+        }),
+      ).toBe(instruction);
+    },
+  );
+
+  it('shows run names and localized field constraints instead of IDs and raw JSON pointers', () => {
+    const error: Diagnostic = {
+      code: 'OUTPUT_SCHEMA',
+      message: '/canShip must be boolean',
+      params: {
+        node: 'review',
+        nodeName: '배포 점검',
+        detail: [
+          {
+            code: 'value-type',
+            message: '/canShip must be boolean',
+            params: { path: ['canShip'], types: ['boolean'] },
+          },
+        ],
+      },
+    };
+    expect(ko(error)).toBe(
+      '‘배포 점검’ 노드의 결과가 정의된 스키마와 일치하지 않습니다. (canShip 값은 참 또는 거짓이어야 합니다.)',
+    );
+    expect(en(error)).toBe(
+      'The result of “배포 점검” does not match its output schema. (canShip must be true or false.)',
     );
   });
 
-  it('returns English code from workflow engine', () => {
-    // This code handles validation and trigger type checks in packages/core/src/workflow. Additional code is
-    // appended here along with the two dictionaries.
-    const codes = [
-      'condition-branch-missing',
-      'cron',
-      'cron-input',
-      'cycle',
-      'duplicate-id',
-      'edge-count',
-      'edge-unknown-node',
-      'edge-when',
-      'fixed-items',
-      'no-trigger',
-      'plugin-input-missing',
-      'plugin-input-unknown',
-      'profile-mismatch',
-      'profile-missing',
-      'profile-secret-missing',
-      'profile-unused',
-      'ref-maybe-missing',
-      'ref-never-before',
-      'ref-no-result',
-      'ref-syntax',
-      'ref-unknown-builtin',
-      'ref-unknown-node',
-      'ref-unknown-property',
-      'reserved-id',
-      'session-from',
-      'shape',
-      'start-missing',
-      'template-not-text',
-      'trigger-fields',
-      'trigger-input-missing',
-      'trigger-input-ref',
-      'trigger-input-unknown',
-      'trigger-params',
-      'unknown-agent',
-      'unknown-plugin',
-      'unreachable',
-    ];
-    const t = createT('en');
-
-    const untranslated = codes.filter(
-      (code) =>
-        issueText(t, { code, message: '한국어 설명' }) === '한국어 설명',
+  it('distinguishes the root, literal keys, array indices, and alternative types across nested failures', () => {
+    const error: Diagnostic = {
+      code: 'INPUT_SCHEMA',
+      message: 'Bad input.',
+      params: {
+        detail: [
+          {
+            code: 'value-type',
+            message: 'Bad input.',
+            params: {
+              path: ['items', 1, 'is.ready'],
+              types: ['integer', 'string'],
+            },
+          },
+          {
+            code: 'value-min-length',
+            message: 'Bad input.',
+            params: { path: ['0'], limit: 2 },
+          },
+          {
+            code: 'value-required',
+            message: 'Missing field.',
+            params: { path: ['summary'] },
+          },
+          {
+            code: 'value-type',
+            message: 'Invalid type.',
+            params: { path: [], types: ['object'] },
+          },
+        ],
+      },
+    };
+    expect(ko(error)).toContain(
+      'items[1]["is.ready"] 값은 정수 또는 문자열이어야 합니다. ["0"]에 2자 이상 입력하세요.',
     );
-
-    expect(untranslated).toEqual([]);
+    expect(en(error)).toContain(
+      'summary is required. The root must be an object.',
+    );
   });
 
-  it('keeps original description from workflow engine', () => {
-    const issue = { code: 'brand-new', message: '새로 생긴 문제입니다.' };
-
-    expect(issueText(createT('en'), issue)).toBe('새로 생긴 문제입니다.');
+  it('renders nested failures without interpreting interpolated text', () => {
+    const cause = {
+      code: 'REF_NOT_RUN',
+      message: 'Not run.',
+      params: { node: '{message}', ref: 'a.x' },
+    };
+    const detail = {
+      code: 'INPUT_BINDING',
+      message: 'Input error.',
+      params: { field: '{cause}', cause },
+    };
+    const error = {
+      code: 'ITEMS_INPUT',
+      message: 'Two failures.',
+      params: { failures: [detail, { code: 'EXTERNAL', message: '{field}' }] },
+    };
+    expect(ko(error)).toBe(
+      '입력 “{cause}”에 문제가 있습니다. “{message}” 노드가 실행되지 않아 “a.x” 값을 읽을 수 없습니다.\n{field}',
+    );
+    expect(en(error)).toBe('Two failures.');
   });
 });
 
 describe('errorText', () => {
   const conflict = new ApiRequestError({
     code: 'CONFLICT',
-    message: '이미 진행한 작업입니다.',
+    reason: 'RUN_NOT_ACTIVE',
+    params: { run: 'run-1' },
+    message: 'Node run run-1 is no longer active.',
     status: 409,
   });
 
-  it('keeps custom language from workflow engine', () => {
-    expect(errorText(createT('ko'), conflict)).toBe('이미 진행한 작업입니다.');
+  it('uses the precise reason and parameters from the workflow engine', () => {
+    expect(errorText(createT('ko'), conflict)).toBe(
+      '노드 실행이 이미 종료됐습니다. run-1',
+    );
   });
 
-  it('returns code-selected phrase in English', () => {
+  it('returns the precise English diagnostic without replacing it by a generic status', () => {
     expect(errorText(createT('en'), conflict)).toBe(
-      'The current state does not allow this action.',
+      'Node run run-1 is no longer active.',
     );
   });
 
   it('keeps connection failure if no reach to workflow engine', () => {
     const unavailable = new ApiRequestError({
       code: 'UNAVAILABLE',
+      reason: 'UNAVAILABLE',
       message: 'x',
       status: 0,
     });

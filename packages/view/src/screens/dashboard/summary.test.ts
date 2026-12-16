@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { task } from '../../test/records';
+import { pollingRun, task } from '../../test/records';
 import { summarizeDashboard } from './summary';
 
 /**
@@ -13,12 +13,12 @@ const BEFORE_START = '2026-12-12T14:59:59.999Z';
 const NOW_ISO = new Date(NOW).toISOString();
 
 describe('summarizeDashboard', () => {
-  it('counts queued, running, waiting and attention-required tasks regardless of date', () => {
+  it('counts polling with the other running tasks regardless of date', () => {
     const summary = summarizeDashboard(
       [
         task({ id: 'a', status: 'running', updatedAt: BEFORE_START }),
         task({ id: 'b', status: 'queued' }),
-        task({ id: 'w', status: 'waiting' }),
+        task({ id: 'w', status: 'running', current: pollingRun() }),
         task({ id: 'c', status: 'action-required', reason: 'question' }),
         task({
           id: 'd',

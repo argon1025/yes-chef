@@ -13,7 +13,6 @@ describe('splits state', () => {
   it.each<[TaskStatus, 'active' | 'attention' | 'finished']>([
     ['queued', 'active'],
     ['running', 'active'],
-    ['waiting', 'active'],
     ['action-required', 'attention'],
     ['stopped', 'attention'],
     ['finished', 'finished'],

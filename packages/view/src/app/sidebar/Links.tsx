@@ -3,7 +3,7 @@ import { useChats } from '../../api';
 import { useT } from '../../i18n';
 import { Link, type LinkProps } from '../../router';
 import { workflowTitle } from '../../workflow';
-import { CHAT_STATUS_TONE, STATUS_TONE, stateLabel, stateTone, stateCaption, isBusy } from '../../status';
+import { CHAT_STATUS_TONE, STATUS_TONE, stateDetail, stateLabel, stateTone, stateCaption, isBusy } from '../../status';
 import { WorkflowIcon } from '../../workflow/WorkflowIcon';
 import { type Tone, Icons } from '../../ui';
 
@@ -59,7 +59,7 @@ export function WorkflowLink({ workflow, current, active = 0, ...link }: Workflo
       className="w-side-row"
       aria-current={current ? 'page' : undefined}
       aria-label={label}
-      title={error !== undefined ? t('nav.unreadableTitle', { error }) : name}
+      title={error !== undefined ? t(error) : name}
     >
       {error !== undefined ? (
         <Icons.TriangleAlert size={13} className="shrink-0 text-w-red" />
@@ -85,7 +85,7 @@ export function TaskLink({ task, workflow }: { task: TaskRecord; workflow?: stri
       className={search ? 'w-side-row' : 'w-side-row w-side-sub'}
       data-tone={stateTone(task)}
       aria-label={search ? t('nav.searchTask', { title, status, workflow }) : t('nav.taskRow', { title, status })}
-      title={search ? status : [title, status, task.message].filter(Boolean).join('\n')}
+      title={search ? status : [title, status, stateDetail(t, task)].filter(Boolean).join('\n')}
     >
       <i className="w-dot" />
       <span className="min-w-0 flex-1 truncate">{title}</span>

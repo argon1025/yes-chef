@@ -2,7 +2,7 @@ import { createMarketReader } from './market.js';
 import { changePackage, origin, recoverPackage } from './package-files.js';
 import { SerialQueue } from '../serial.js';
 import { isAbsent, entryNames } from '../files.js';
-import { errorMessage } from '../errors.js';
+import { CoreError, diagnostic, errorMessage } from '../errors.js';
 import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -14,8 +14,8 @@ import { nlsFile, parseNls } from './nls.js';
 import { resolveIcon, resolveInside, readIcon } from './paths.js';
 import {
   CORE_PLUGIN_ID,
-  MarketError,
   type PluginMarket,
+  type MarketStore,
   type Found,
   type LoadedPlugin,
   type IconPart,
@@ -27,6 +27,7 @@ interface PluginRepoOptions {
   builtinDir: string | null;
   userDir: string;
   markets?: readonly PluginMarket[];
+  marketStore?: MarketStore;
   log?: (message: string, error?: unknown) => void;
 }
 
@@ -214,7 +215,7 @@ export function createPluginRepo(options: PluginRepoOptions): PluginRepo {
   const get = (id: string) => entries.get(id)?.plugin ?? null;
   return {
     manager: {
-      ...createMarketReader(options.markets ?? []),
+      ...createMarketReader(options.markets ?? [], options.marketStore),
       replace: (id, pack, check) =>
         queue.run('plugins', async () => {
           const old = get(id);
@@ -224,15 +225,20 @@ export function createPluginRepo(options: PluginRepoOptions): PluginRepo {
             old?.builtin ||
             (old && (!old.market || (pack && old.market !== pack.market)))
           ) {
-            throw new MarketError(
-              'Cannot modify a built-in plugin, a manually installed plugin or a plugin from another marketplace.',
+            throw new CoreError(
+              'CONFLICT',
+              diagnostic(
+                'PLUGIN_IMMUTABLE',
+                'Cannot modify a built-in plugin, a manually installed plugin or a plugin from another marketplace.',
+              ),
             );
           }
           if (!pack) check(null);
           const root = path.join(userDir, id);
           const entry = await changePackage(root, old?.market, pack, async (dir) => {
             const candidate = await readPlugin({ id, dir }, false, log);
-            if (candidate.plugin.error) throw new MarketError(candidate.plugin.error);
+            if (candidate.plugin.error)
+              throw new CoreError('CONFLICT', diagnostic('PLUGIN_LOAD_FAILED', candidate.plugin.error, { plugin: id }));
             check(candidate.plugin);
             const target = path.join(root, PACKAGE_DIR);
             for (const [key, file] of candidate.icons)

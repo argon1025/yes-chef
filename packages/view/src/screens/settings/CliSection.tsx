@@ -36,7 +36,7 @@ export function CliSection() {
             </p>
           ) : null}
           {link.isError || status.data.error ? (
-            <Alert>{link.isError ? errorText(t, link.error) : status.data.error}</Alert>
+            <Alert>{link.isError ? errorText(t, link.error) : status.data.error && t(status.data.error)}</Alert>
           ) : null}
           {/* When rechecking, if a value is missing, read it from the result of the connection attempt. */}
           {link.data?.manual && !status.data.linked ? <ManualCommand command={link.data.manual} /> : null}

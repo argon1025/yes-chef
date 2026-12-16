@@ -674,6 +674,61 @@ function preToolHookOf(options: Options): HookCallback {
 }
 
 describe('before tool usage hook', () => {
+  it('does not grant task discovery to list collectors', async () => {
+    const t = setup();
+    t.start({ env: { YES_CHEF_RUN_KIND: 'list' } });
+    const hook = preToolHookOf(t.options);
+    for (const command of ['yes-chef help done', 'yes-chef done']) {
+      expect(await runHook(hook, preToolInput(command))).toMatchObject({
+        hookSpecificOutput: { permissionDecision: 'allow' },
+      });
+    }
+    for (const command of [
+      'yes-chef context',
+      'yes-chef help context',
+      'yes-chef task',
+      'yes-chef ask',
+    ]) {
+      expect(await runHook(hook, preToolInput(command))).toEqual({});
+    }
+  });
+
+  it('allows only standalone node help and context reads for the main agent', async () => {
+    const t = setup();
+    t.start();
+    const hook = preToolHookOf(t.options);
+    for (const command of [
+      'yes-chef help',
+      'yes-chef help done',
+      'yes-chef -h',
+      'yes-chef --help',
+      'yes-chef context',
+      'yes-chef context --map',
+      'yes-chef context --output',
+    ]) {
+      expect(await runHook(hook, preToolInput(command))).toMatchObject({
+        hookSpecificOutput: { permissionDecision: 'allow' },
+      });
+      expect(
+        await runHook(hook, preToolInput(command, { agent_id: 'sub-1' })),
+      ).toEqual({});
+    }
+    for (const command of [
+      'yes-chef task',
+      'yes-chef task --result plan',
+      'yes-chef help workflow',
+      'yes-chef context --map --output',
+      'yes-chef context --unknown',
+      'yes-chef context | cat',
+      'yes-chef help > file',
+      'yes-chef context\necho more',
+      'yes-chef context && echo more',
+      'yes-chef help $(echo task)',
+    ]) {
+      expect(await runHook(hook, preToolInput(command))).toEqual({});
+    }
+  });
+
   it('allows declarative command without approval prompting', async () => {
     const t = setup();
     t.start();

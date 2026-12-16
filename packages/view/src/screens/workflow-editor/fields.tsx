@@ -9,7 +9,7 @@ import {
 } from '../../forms';
 import type { PluginInfo, WorkflowDefinition, AgentSettings } from '@yes-chef/core/api';
 import { useId, useState, type ComponentProps, type ReactNode } from 'react';
-import { issueText, useT, type Translate } from '../../i18n';
+import { useT, type Translate } from '../../i18n';
 import type { useAgents } from '../../api';
 import { Button, ChoiceCardGroup, IconButton, Input, Select, Icons, cx } from '../../ui';
 import { NodeIcon } from '../../graph/NodeIcon';
@@ -28,7 +28,10 @@ export interface PanelProps extends CatalogProps {
   onClose(): void;
 }
 
+export const fieldId = (field: string) => 'editor-field-' + field.replace(/[%\s]/g, encodeURIComponent);
+
 export interface FieldNote {
+  id?: string;
   error?: string;
   warning?: string;
 }
@@ -40,12 +43,13 @@ export function noteAt(
   field: string,
 ): FieldNote {
   const found = at(located, owner, field);
+  if (!found.length) return {};
   const text = (severity: string) =>
     found
       .filter((item) => item.severity === severity)
-      .map((item) => item.display ?? issueText(t, item.issue))
+      .map((item) => t(item.issue))
       .join(' ') || undefined;
-  return { error: text('error'), warning: text('warning') };
+  return { id: fieldId(field), error: text('error'), warning: text('warning') };
 }
 
 export function withWarning(hint: ReactNode, warning: string | undefined): ReactNode {
@@ -53,7 +57,7 @@ export function withWarning(hint: ReactNode, warning: string | undefined): React
   return (
     <>
       {hint ? <span className="block">{hint}</span> : null}
-      <span className="block text-w-amber">{warning}</span>
+      <span className="vf-warning block text-w-amber">{warning}</span>
     </>
   );
 }
@@ -69,7 +73,7 @@ export function ValueControl({ note, required, hint, ...field }: ValueControlPro
 }
 
 export function feedback(note?: FieldNote, hint?: ReactNode) {
-  return { error: note?.error, hint: withWarning(hint, note?.warning) };
+  return { id: note?.id, error: note?.error, hint: withWarning(hint, note?.warning) };
 }
 
 interface ProfileFieldProps {
@@ -175,6 +179,7 @@ export function NameHeader({
           <input
             className="min-w-0 flex-1 truncate bg-transparent text-w-md font-semibold outline-none placeholder:text-w-fg"
             aria-label={label}
+            id={note?.id}
             value={name}
             title={title}
             placeholder={placeholder}
@@ -298,7 +303,7 @@ export function Problems({ label, problems }: { label: string; problems: readonl
     <ul aria-label={label} className="flex flex-col gap-1">
       {problems.map((item, index) => (
         <li key={index} className={item.severity === 'error' ? 'w-field-error' : 'w-hint text-w-amber'}>
-          {item.display ?? issueText(t, item.issue)}
+          {t(item.issue)}
         </li>
       ))}
     </ul>

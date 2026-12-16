@@ -1,3 +1,4 @@
+import type { Diagnostic } from '../errors.js';
 /**
  * Format of the workflow definition file (`workflows/{id}/workflow.json`). References to nodes, triggers, and
  * connections are all internal IDs.
@@ -125,12 +126,33 @@ export interface ConditionNode extends NodeBase {
   right?: JsonValue;
 }
 
-export type NodeDefinition = AgentNode | ConditionNode | PluginNode;
+export interface UserInputNode extends NodeBase {
+  type: 'user-input';
+  question: string | TemplateBinding;
+  initial?: string | TemplateBinding;
+  /** When present, the answer must be one of these choices. */
+  options?: string[];
+}
+
+export interface SwitchNode extends NodeBase {
+  type: 'switch';
+  left: string;
+  cases: { id: string; value: string | number }[];
+}
+
+export interface EndNode extends NodeBase {
+  type: 'end';
+  outcome: 'done' | 'failed';
+  memo?: string | TemplateBinding;
+}
+
+export type NodeDefinition = AgentNode | ConditionNode | PluginNode | UserInputNode | SwitchNode | EndNode;
 
 export interface EdgeDefinition {
   from: string;
   to: string;
-  when?: boolean;
+  /** Conditions use booleans. Switches use a case ID or "default". */
+  when?: boolean | string;
 }
 
 export const TRIGGER_KINDS = ['manual', 'cron', 'cli'] as const;
@@ -172,14 +194,12 @@ export interface ListItem {
   data: JsonValue;
 }
 
-export interface Issue {
+export interface Issue extends Diagnostic {
   /**
    * If a node or trigger exists, use that item. otherwise, use the defined root. Preserve dots and spaces within
    * the property name.
    */
   path?: string[];
-  code: string;
-  message: string;
   node?: string;
   trigger?: string;
 }
@@ -206,14 +226,14 @@ export interface ProfileRef {
   id: string;
   plugin: string;
   type: string;
-  /** Names of missing required secrets. Omit when all required secrets are present. */
-  missingSecrets?: string[];
+  /** The same diagnostic that would stop execution with this profile. */
+  problem?: Diagnostic;
 }
 
 export interface ValidateContext {
   agents: string[];
   /** Validate against the last query result without calling the adapter on save. */
-  agentInfo?: ReadonlyMap<string, { name: string; models: readonly { id: string }[]; error?: string }>;
+  agentInfo?: ReadonlyMap<string, { name: string; models: readonly { id: string }[]; error?: Diagnostic }>;
   pluginNodes: PluginNodeShape[];
   pluginSources: PluginSourceShape[];
   profiles: ProfileRef[];
@@ -221,8 +241,9 @@ export interface ValidateContext {
   checkTrigger(trigger: TriggerDefinition, definition: WorkflowDefinition, context: ValidateContext): RuleIssue[];
 }
 
-export interface RuleIssue extends Pick<Issue, 'code' | 'message' | 'path'> {
+export interface RuleIssue extends Diagnostic {
   level: 'error' | 'warning';
+  path?: string[];
 }
 
 export type ValidateWorkflow = (input: unknown, context: ValidateContext) => ValidationResult;

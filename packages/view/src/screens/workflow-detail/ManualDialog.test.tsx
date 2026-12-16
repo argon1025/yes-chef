@@ -258,6 +258,7 @@ describe('ManualDialog', () => {
         {
           error: {
             code: 'INVALID',
+            reason: 'TEST_ERROR',
             message:
               'The input does not match the workflow input schema: pr is missing',
           },

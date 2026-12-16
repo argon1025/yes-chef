@@ -524,7 +524,14 @@ describe('workflow request', () => {
     ];
     stubFetch({
       'PUT /api/workflows/w': json(
-        { error: { code: 'INVALID', message: 'Incorrect', issues } },
+        {
+          error: {
+            code: 'INVALID',
+            reason: 'TEST_ERROR',
+            message: 'Incorrect',
+            issues,
+          },
+        },
         422,
       ),
     });
@@ -614,7 +621,9 @@ describe('workflow request', () => {
 
 describe('plugin request', () => {
   it('returns a separate list of plugins for each selected language', async () => {
-    const requests = stubFetch({ 'GET /api/plugins': pluginList() });
+    const requests = stubFetch({
+      'GET /api/plugins?language=en': pluginList(),
+    });
     client.setQueryData(queryKeys.config, config({ language: 'en' }));
 
     const { result } = render(() => usePlugins());
@@ -625,23 +634,31 @@ describe('plugin request', () => {
     );
     expect(client.getQueryData(queryKeys.pluginList('ko'))).toBeUndefined();
     // Settings are only read once and are not re-fetched.
-    expect(requests.map(({ url }) => url)).toEqual(['/api/plugins']);
+    expect(requests.map(({ url }) => url)).toEqual([
+      '/api/plugins?language=en',
+    ]);
   });
 
   it('keeps fetching the list of plugins for the new language when language changes', async () => {
     const english = [corePlugin({ name: "Chef's Tools" })];
     const korean = [corePlugin()];
-    let answer = english;
-    const requests = stubFetch({ 'GET /api/plugins': () => json(answer) });
+    const labels = Promise.withResolvers<Response>();
+    const requests = stubFetch({
+      'GET /api/plugins?language=en': english,
+      'GET /api/plugins?language=ko': () => labels.promise,
+    });
     client.setQueryData(queryKeys.config, config({ language: 'en' }));
     const { result } = render(() => usePlugins());
     await waitFor(() => expect(result.current.data).toEqual(english));
 
-    answer = korean;
     act(() => {
       client.setQueryData(queryKeys.config, config({ language: 'ko' }));
     });
 
+    await waitFor(() => expect(result.current.isPlaceholderData).toBe(true));
+    expect(result.current.data).toEqual(english);
+    expect(client.getQueryData(queryKeys.pluginList('ko'))).toBeUndefined();
+    labels.resolve(json(korean));
     await waitFor(() => expect(result.current.data).toEqual(korean));
     expect(requests).toHaveLength(2);
     expect(client.getQueryData(queryKeys.pluginList('en'))).toEqual(english);
@@ -664,7 +681,7 @@ describe('plugin request', () => {
   it('ignores responses in the previous language during reload', async () => {
     const answer = Promise.withResolvers<Response>();
     const requests = stubFetch({
-      'POST /api/plugins/reload': () => answer.promise,
+      'POST /api/plugins/reload?language=ko': () => answer.promise,
     });
     const en = [corePlugin({ name: "Chef's Tools" })];
     client.setQueryData(queryKeys.config, config({ language: 'ko' }));
@@ -684,7 +701,9 @@ describe('plugin request', () => {
   it('keeps reloading the workflow with the newly read plugin list', async () => {
     // If the shape of nodes and triggers changes, the workflow validation
     // result also changes.
-    const requests = stubFetch({ 'POST /api/plugins/reload': pluginList() });
+    const requests = stubFetch({
+      'POST /api/plugins/reload?language=en': pluginList(),
+    });
     client.setQueryData(queryKeys.config, config({ language: 'en' }));
     client.setQueryData(queryKeys.profiles, []);
     client.setQueryData(queryKeys.pluginList('en'), []);
@@ -695,7 +714,6 @@ describe('plugin request', () => {
     await act(() => result.current.mutateAsync());
 
     expect(requests).toHaveLength(1);
-    // The server sends text in the setting language, so it includes the list of available languages.
     expect(client.getQueryData(queryKeys.pluginList('en'))).toEqual(
       pluginList(),
     );
@@ -873,7 +891,11 @@ describe('handles other requests', () => {
       const done: ListState =
         status === 'idle'
           ? { ...fetching, status, fetchedAt: '2026-12-14T09:00:00Z' }
-          : { ...fetching, status, error: 'timeout' };
+          : {
+              ...fetching,
+              status,
+              error: { code: 'PLUGIN_ERROR', message: 'timeout' },
+            };
       const { result } = render(() => useRefreshList());
       const pending = result.current.mutateAsync({
         workflow: 'w',

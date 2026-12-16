@@ -127,6 +127,7 @@ describe('cronKind', () => {
         {
           level: 'error',
           code: 'cron',
+          path: ['cron'],
           message: expect.any(String),
         },
       ]);
@@ -143,6 +144,7 @@ describe('cronKind', () => {
         {
           level: 'error',
           code: 'cron',
+          path: ['cron'],
           message: expect.stringContaining('unreadable expression'),
         },
       ]);
@@ -159,6 +161,16 @@ describe('cronKind', () => {
         {
           level: 'error',
           code: 'cron-input',
+          path: ['input'],
+          params: {
+            detail: [
+              {
+                code: 'value-type',
+                message: '/pr must be string',
+                params: { path: ['pr'], types: ['string'] },
+              },
+            ],
+          },
           message: expect.stringContaining('/pr'),
         },
       ]);
