@@ -2,6 +2,8 @@ import { isObjectSchema, schemaProperties, jsonText, sameJson } from '../../json
 import type { JsonSchema } from '@yes-chef/core/api';
 import { useId, useState } from 'react';
 import { useT } from '../../i18n';
+import { isFileSchema } from '@yes-chef/workflow';
+import { OutputField } from './OutputField';
 import { Alert, Button } from '../../ui';
 import type { FieldNote } from './fields';
 import SchemaStructure from './SchemaStructure';
@@ -17,10 +19,12 @@ export interface SchemaEditorProps {
   id?: string;
   note?: FieldNote;
   showExample?: boolean;
+  outputs?: boolean;
 }
 
 /** Shows an example of the shape. Not used as a value passed to a task or as a default in a schema. */
 export function schemaExample(schema: JsonSchema): unknown {
+  if (isFileSchema(schema)) return { id: 'file_…', name: 'Cover', path: 'cover.png' };
   if ('const' in schema) return schema.const;
   if (Array.isArray(schema.enum) && schema.enum.length) return schema.enum[0];
   if (Array.isArray(schema.examples) && schema.examples.length) return schema.examples[0];
@@ -49,6 +53,7 @@ export function SchemaEditor({
   onChange,
   id,
   showExample = true,
+  outputs = false,
   note = {},
 }: SchemaEditorProps) {
   const t = useT();
@@ -57,7 +62,11 @@ export function SchemaEditor({
   const [editing, setEditing] = useState(false);
   const [previous, setPrevious] = useState<JsonSchema>();
   const schema = value ?? previous ?? EMPTY;
-  const structured = value !== undefined || editing;
+  const structured = !!value || editing;
+  const select = (next?: JsonSchema) => {
+    if (value) setPrevious(value);
+    onChange(next);
+  };
   const option = isObjectSchema(schema)
     ? t('screen.editor.schemaEdit.object')
     : schema.type === 'array'
@@ -78,10 +87,7 @@ export function SchemaEditor({
             name={name}
             checked={!structured}
             id={!structured ? (id ?? note.id) : undefined}
-            onChange={() => {
-              setPrevious(value);
-              onChange(undefined);
-            }}
+            onChange={() => select()}
           />
           {textLabel}
         </label>
@@ -102,6 +108,9 @@ export function SchemaEditor({
           </Button>
         ) : null}
       </div>
+      {outputs && (!value || isObjectSchema(value)) && !isFileSchema(value) && (
+        <OutputField schema={value ?? EMPTY} onChange={onChange} />
+      )}
       {value ? (
         showExample && (
           <figure className="min-w-0 rounded-w border border-w-line bg-w-sunken px-3 py-2">
@@ -125,6 +134,7 @@ export function SchemaEditor({
           label={label}
           value={schema}
           isNew={!value}
+          outputs={outputs}
           onCancel={() => setEditing(false)}
           onApply={(next) => {
             setEditing(false);

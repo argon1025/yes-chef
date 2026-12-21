@@ -351,7 +351,7 @@ describe('Request bodies', () => {
     },
   );
 
-  it('accepts request without body', async () => {
+  it('requires an execution id before proceeding', async () => {
     const proceed = vi.fn(() => Promise.resolve(TASK));
     const { app } = setup({ proceed });
 
@@ -360,7 +360,8 @@ describe('Request bodies', () => {
       headers: LOCAL,
     });
 
-    expect(response.status).toBe(200);
+    expect(response.status).toBe(400);
+    expect(proceed).not.toHaveBeenCalled();
   });
 });
 
@@ -370,6 +371,7 @@ describe('Configuration and listings', () => {
     language: 'ko',
     theme: 'dark',
     workflowGroups: [],
+    workflowOrder: [],
     a2ui: true,
     maxConcurrentAgents: 3,
   };
@@ -883,12 +885,14 @@ describe('task', () => {
     const { post } = setup({ sendMessage });
 
     const response = await post('/api/tasks/t1/message', {
+      run: 'r1',
       text: 'Fix the tests too',
       display: 'Repair',
     });
 
     expect(sendMessage).toHaveBeenCalledWith(
       't1',
+      'r1',
       'Fix the tests too',
       'Repair',
     );
@@ -900,10 +904,13 @@ describe('task', () => {
     const sendMessage = vi.fn(() => Promise.resolve(TASK));
     const { post } = setup({ sendMessage });
 
-    const response = await post('/api/tasks/t1/message', { text: 'Continue' });
+    const response = await post('/api/tasks/t1/message', {
+      run: 'r1',
+      text: 'Continue',
+    });
 
     expect(response.status).toBe(200);
-    expect(sendMessage).toHaveBeenCalledWith('t1', 'Continue', undefined);
+    expect(sendMessage).toHaveBeenCalledWith('t1', 'r1', 'Continue', undefined);
   });
 
   it.each([[{}], [{ text: 1 }], [{ text: 'Continue', display: 1 }]])(
@@ -965,16 +972,21 @@ describe('task', () => {
     },
   );
 
-  it('binds a user input to the current run', async () => {
-    const submitInput = vi.fn(() => Promise.resolve(TASK));
-    const { post } = setup({ submitInput });
+  it('isolates review decisions and submitted values by run and endpoint', async () => {
+    const submitComposition = vi.fn(() => Promise.resolve(TASK));
+    const submitReview = vi.fn(() => Promise.resolve(TASK));
+    const { post } = setup({ submitComposition, submitReview });
+    const value = { run: 'r1', draft: { value: 'yes' } };
+    const decision = { run: 'r2', action: 'finish' };
+    expect((await post('/api/tasks/t1/compose', value)).status).toBe(200);
+    expect((await post('/api/tasks/t1/review', decision)).status).toBe(200);
+    expect(submitComposition).toHaveBeenCalledWith('t1', 'r1', value.draft);
+    expect(submitReview).toHaveBeenCalledWith('t1', 'r2', { action: 'finish' });
+    expect((await post('/api/tasks/t1/review', value)).status).toBe(400);
+    expect((await post('/api/tasks/t1/compose', decision)).status).toBe(400);
     expect(
-      (await post('/api/tasks/t1/input', { run: 'r1', value: 'yes' })).status,
-    ).toBe(200);
-    expect(submitInput).toHaveBeenCalledWith('t1', 'r1', 'yes');
-    expect((await post('/api/tasks/t1/input', { value: 'late' })).status).toBe(
-      400,
-    );
+      (await post('/api/tasks/t1/compose', { draft: value.draft })).status,
+    ).toBe(400);
   });
 
   it.each(['interrupt', 'close'] as const)(
@@ -996,9 +1008,15 @@ describe('task', () => {
       const control = vi.fn(() => Promise.resolve(TASK));
       const { post } = setup({ [action]: control });
 
-      const response = await post(`/api/tasks/t1/${action}`);
+      const response = await post(
+        `/api/tasks/t1/${action}`,
+        action === 'proceed' ? { run: 'r1' } : undefined,
+      );
 
-      expect(control).toHaveBeenCalledWith('t1');
+      expect(control).toHaveBeenCalledWith(
+        't1',
+        ...(action === 'proceed' ? ['r1'] : []),
+      );
       expect(response.status).toBe(200);
       expect(await response.json()).toEqual(TASK);
     },
@@ -1146,6 +1164,32 @@ describe('CLI inside node', () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual(result);
   });
+
+  it('reads one completed round of the active node', async () => {
+    const value = [
+      {
+        runID: 'previous',
+        node: 'content',
+        round: { loop: 'compose', number: 2 },
+        result: null,
+      },
+    ];
+    const getRunHistory = vi.fn(() => value);
+    const { get } = setup({ getRunHistory });
+    const response = await get('/api/runs/r1/rounds/2');
+    expect(getRunHistory).toHaveBeenCalledWith('r1', 2);
+    expect(await response.json()).toEqual(value);
+  });
+
+  it.each(['0', '-1', '1.5', 'abc', '01', '9007199254740992'])(
+    'rejects invalid round %s before reading the task',
+    async (round) => {
+      const getRunHistory = vi.fn();
+      const { get } = setup({ getRunHistory });
+      expect((await get('/api/runs/r1/rounds/' + round)).status).toBe(400);
+      expect(getRunHistory).not.toHaveBeenCalled();
+    },
+  );
 
   it('GET /api/runs/:run/task returns the task of node execution', async () => {
     const getTaskByRunId = vi.fn(() => TASK_DETAIL);
@@ -1409,6 +1453,23 @@ describe('keeps workflow', () => {
 
     expect(response.status).toBe(400);
     expect(updateWorkflow).not.toHaveBeenCalled();
+  });
+
+  it('requires an explicit, nonempty task selection to delete workflow history', async () => {
+    const deleteTaskHistory = vi.fn(() => Promise.resolve());
+    const { post } = setup({ deleteTaskHistory });
+    const path = '/api/workflows/pr-review/history/delete';
+    for (const body of [
+      {},
+      { taskIds: [] },
+      { taskIds: [''] },
+      { taskIds: [42] },
+    ]) {
+      expect((await post(path, body)).status).toBe(400);
+    }
+    expect(deleteTaskHistory).not.toHaveBeenCalled();
+    expect((await post(path, { taskIds: ['a', 'b'] })).status).toBe(204);
+    expect(deleteTaskHistory).toHaveBeenCalledWith('pr-review', ['a', 'b']);
   });
 
   it('DELETE /api/workflows/:id deletes the workflow and returns 204', async () => {

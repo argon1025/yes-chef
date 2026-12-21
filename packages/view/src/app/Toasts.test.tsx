@@ -76,7 +76,7 @@ describe('Toasts', () => {
     );
 
     await waitFor(() =>
-      expect(window.location.hash).toBe('#/workflows/pr-review?task=t1'),
+      expect(window.location.hash).toBe('#/workflows/pr-review/tasks/t1'),
     );
     expect(useNotifications.getState().items).toEqual([]);
   });

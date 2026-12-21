@@ -6,6 +6,20 @@ import { queryKeys as keys } from './keys';
 import * as read from './queries';
 import * as sync from './sync';
 
+export function useFileText(url: string) {
+  return useQuery({
+    queryKey: ['file-preview', url],
+    gcTime: 0,
+    staleTime: Infinity,
+    retry: false,
+    queryFn: async ({ signal }) => {
+      const response = await fetch(url, { signal, headers: { Range: 'bytes=0-65535' } });
+      if (!response.ok) throw new Error('Preview unavailable.');
+      return response.text();
+    },
+  });
+}
+
 export const useHealth = () => useQuery({ queryKey: keys.health, queryFn: api.getHealth, staleTime: 0 });
 export const useConfig = () => useQuery(read.configQuery);
 export const useAgents = () => useQuery({ queryKey: keys.agents, queryFn: api.listAgents });
@@ -97,6 +111,15 @@ export const useSaveWorkflow = (existingId?: string) =>
     savedWorkflow,
   );
 export const useValidateWorkflow = () => useMutation({ mutationFn: api.validateWorkflow });
+export function useDeleteTaskHistory() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: api.deleteTaskHistory,
+    onSuccess: (_, { taskIds }) => sync.removeTasks(client, taskIds),
+    onError: () => sync.invalidate(client, keys.tasks.lists, keys.workflows.list),
+  });
+}
+
 export const useDeleteWorkflow = () =>
   useWrite(
     api.deleteWorkflow,
@@ -117,7 +140,10 @@ export const useCreateTask = () =>
     sync.applyTask,
   );
 export const useSendMessage = () =>
-  useWrite(({ id, ...message }: WithId<Api.MessageRequest>) => api.sendMessage(id, message), sync.applyTask);
+  useWrite(
+    ({ id, ...message }: WithId<Api.MessageRequest & { run: string }>) => api.sendMessage(id, message),
+    sync.applyTask,
+  );
 export const useAnswerApproval = () =>
   useWrite(
     ({ id, approval, ...reply }: Approval) => api.answerApproval(id, { id: approval, ...reply }),
@@ -125,12 +151,19 @@ export const useAnswerApproval = () =>
   );
 export const useTaskAction = () =>
   useWrite(
-    ({ id, action, memo }: WithId<{ action: api.TaskAction; memo?: string }>) => api.runTaskAction(id, action, memo),
+    ({ id, action, memo, run }: WithId<{ action: api.TaskAction; memo?: string; run?: string }>) =>
+      api.runTaskAction(id, action, memo, run),
     sync.applyTask,
   );
-export const useSubmitInput = () =>
+export const useSubmitComposition = () =>
   useWrite(
-    ({ id, run, value }: WithId<{ run: string; value: string }>) => api.submitInput(id, run, value),
+    ({ id, run, draft }: WithId<{ run: string; draft: Api.Draft }>) => api.submitComposition(id, run, draft),
+    sync.applyTask,
+  );
+export const useSubmitReview = () =>
+  useWrite(
+    ({ id, run, decision }: WithId<{ run: string; decision: Api.ReviewDecision }>) =>
+      api.submitReview(id, run, decision),
     sync.applyTask,
   );
 

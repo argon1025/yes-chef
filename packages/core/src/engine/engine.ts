@@ -1,20 +1,20 @@
 import { CoreError, diagnostic } from '../errors.js';
 import type { TaskDetail } from './contracts.js';
 import type { TaskRecord } from '../records.js';
-import { answerApproval, requireActiveRun } from './agent-run.js';
-import { getRunContext } from './run-context.js';
+import { answerApproval, requireActiveRun } from './tasks/agent.js';
+import { getRunContext, getRunHistory } from './tasks/context.js';
 import { createChats } from './chats.js';
 import { createRuntime } from './runtime.js';
 import { Semaphore } from './semaphore.js';
-import { stopLive, requireTask, type Live } from './task-state.js';
-import { callTrigger, fireSchedule } from './create-task.js';
+import { stopLive, requireTask, type Live } from './tasks/state.js';
+import { callTrigger, fireSchedule } from './tasks/create.js';
 import type { DeclareCommand } from './turn.js';
-import { declareTask } from './declare.js';
-import { latestResults } from './history.js';
-import * as human from './human.js';
+import { declareTask } from './tasks/declare.js';
+import { activeRuns, latestResults } from './tasks/journal.js';
+import * as human from './tasks/actions.js';
 import { createLists } from './lists.js';
 import { createPlugins } from './plugins.js';
-import { recover } from './recovery.js';
+import { recover } from './tasks/recovery.js';
 import type { Engine, EngineDeps } from './ports.js';
 import { createWorkflows } from './workflows.js';
 
@@ -44,7 +44,7 @@ export function createEngine(deps: EngineDeps): Engine {
   );
   const services = { ...execution, ...definitions, lists: deps.lists };
   const ctx = {
-    ...services,
+    ...execution,
     tasks,
     track,
     pluginNode: plugins.pluginNode,
@@ -52,13 +52,14 @@ export function createEngine(deps: EngineDeps): Engine {
     slots: new Semaphore(() => getConfig().maxConcurrentAgents),
     live: new Map<string, Live>(),
   };
+  const triggers = { ...ctx, ...definitions, lists: deps.lists };
   const lists = createLists(
     { ...services, listTasks: () => tasks.list(), pluginSource: plugins.pluginSource },
-    (workflow, trigger, selection) => callTrigger(ctx, workflow, { caller: 'schedule', trigger, selection }),
+    (workflow, trigger, selection) => callTrigger(triggers, workflow, { caller: 'schedule', trigger, selection }),
   );
   const cron = deps.createCron((key) => {
     if (signal.aborted) return;
-    void track(fireSchedule(ctx, lists.prepare, key)).catch((error: unknown) =>
+    void track(fireSchedule(triggers, lists.prepare, key)).catch((error: unknown) =>
       log(`Could not process Cron job ${key}.`, error),
     );
   });
@@ -97,7 +98,7 @@ export function createEngine(deps: EngineDeps): Engine {
   function detail(taskId: string): TaskDetail {
     const task = requireTask(ctx, taskId);
     const runs = tasks.runs(taskId);
-    return { task, results: latestResults(runs), runs };
+    return { task, results: latestResults(activeRuns(runs)), runs };
   }
 
   return {
@@ -145,13 +146,30 @@ export function createEngine(deps: EngineDeps): Engine {
         )
         .reverse();
     },
-    getTask: detail,
+    getTask: (id) => ({ ...detail(id), definition: tasks.plan(id) }),
+    getTaskFile(id, run, fileID) {
+      const file = tasks.resultFile(id, run, fileID);
+      const unavailable = () =>
+        new CoreError('NOT_FOUND', diagnostic('FILE_UNAVAILABLE', 'This output file is unavailable.'));
+      if (!file) throw unavailable();
+      return {
+        file,
+        async open(range) {
+          try {
+            return await tasks.openFile(id, file, range);
+          } catch {
+            throw unavailable();
+          }
+        },
+      };
+    },
 
     // Calling CLI inside a node is only valid for agent nodes. Plugin nodes use `ctx.task` to handle the task.
     getTaskByRunId: (run) => detail(requireActiveRun(ctx, run).taskId),
     getRunContext: (run, view) => getRunContext(ctx, run, view),
+    getRunHistory: (run, round) => getRunHistory(ctx, run, round),
     getRunResult(run, node) {
-      const result = latestResults(tasks.runs(requireActiveRun(ctx, run).taskId))[node];
+      const result = detail(requireActiveRun(ctx, run).taskId).results[node];
       if (!result)
         throw new CoreError(
           'NOT_FOUND',
@@ -165,15 +183,17 @@ export function createEngine(deps: EngineDeps): Engine {
       const events = await tasks.events(id, after);
       return limit === undefined ? events : events.slice(0, limit);
     },
-    createTask: (workflow, request) => callTrigger(ctx, workflow, { ...request, caller: 'ui' }),
-    triggerByCli: (workflow, input) => callTrigger(ctx, workflow, { caller: 'cli', input }),
+    createTask: (workflow, request) => callTrigger(triggers, workflow, { ...request, caller: 'ui' }),
+    triggerByCli: (workflow, input) => callTrigger(triggers, workflow, { caller: 'cli', input }),
 
-    sendMessage: (task, text, display) => act(task, (record) => human.sendMessage(ctx, record, text, display)),
+    sendMessage: (task, run, text, display) =>
+      act(task, (record) => human.sendMessage(ctx, record, run, text, display)),
     answerApproval: (task, approval, reply) => act(task, (record) => answerApproval(ctx, record, approval, reply)),
-    proceed: (task) => act(task, (record) => human.proceed(ctx, record)),
+    proceed: (task, run) => act(task, (record) => human.proceed(ctx, record, run)),
     rerun: (task) => act(task, (record) => human.rerun(ctx, record)),
     close: (task, memo) => act(task, (record) => human.close(ctx, record, memo)),
-    submitInput: (task, run, value) => act(task, (record) => human.submitInput(ctx, record, run, value)),
+    submitComposition: (task, run, draft) => act(task, (record) => human.submitComposition(ctx, record, run, draft)),
+    submitReview: (task, run, decision) => act(task, (record) => human.submitReview(ctx, record, run, decision)),
     resume: (task) => act(task, (record) => human.resume(ctx, record)),
     interrupt: (task, memo) => act(task, (record) => human.interrupt(ctx, record, memo)),
     declareDone: (run, raw) => declare(run, { state: 'done', raw }),

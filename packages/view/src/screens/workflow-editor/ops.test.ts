@@ -1,3 +1,4 @@
+import { fileSchema } from '@yes-chef/workflow';
 import { createT } from '../../i18n';
 import { describe, expect, it } from 'vitest';
 import { agent, definitionOf } from '../../graph/fixtures';
@@ -61,7 +62,7 @@ describe('newNodeId', () => {
     const random = sequence(char(10), char(3), char(5), char(9), char(33));
 
     expect(newNodeId([], 'agent', random)).toBe('agent_kdfj7kdf');
-    expect(newNodeId([], 'condition', sequence(char(0)))).toBe('cond_aaaaaaaa');
+    expect(newNodeId([], 'switch', sequence(char(0)))).toBe('switch_aaaaaaaa');
     expect(newNodeId([], 'plugin', sequence(char(35)))).toBe('plugin_99999999');
   });
 
@@ -86,7 +87,7 @@ describe('newNodeId', () => {
   });
 
   it("keeps input that doesn't match the ID rule", () => {
-    for (const type of ['agent', 'condition', 'plugin'] as const) {
+    for (const type of ['agent', 'switch', 'plugin'] as const) {
       const id = newNodeId([], type);
       expect(id).toMatch(ID_RULE);
       expect(id).not.toBe('input');
@@ -137,13 +138,12 @@ describe('newNode', () => {
       name: '메시지 전송',
       use: 'telegram/send-message',
     });
-    expect(newNode({ type: 'condition' }, base, t)).toEqual({
-      id: expect.stringMatching(/^cond_[a-z0-9]{8}$/),
-      type: 'condition',
-      name: '조건 1',
+    expect(newNode({ type: 'switch' }, base, t)).toEqual({
+      id: expect.stringMatching(/^switch_[a-z0-9]{8}$/),
+      type: 'switch',
+      name: '분기 1',
       left: 'input',
-      op: 'eq',
-      right: '',
+      cases: [{ id: 'case1', value: '' }],
     });
   });
 });
@@ -391,4 +391,22 @@ it('keeps switch connections on value changes and removes only the deleted case 
     cases: route.cases.slice(1),
   });
   expect(removed.edges.map((edge) => edge.when)).toEqual(['two', 'default']);
+});
+
+it('keeps the input schema independent of upstream edits', () => {
+  const source = {
+    ...agent('source'),
+    output: { type: 'array', items: fileSchema() },
+  };
+  const input = {
+    id: 'choose',
+    name: 'Compose',
+    type: 'compose' as const,
+    question: 'Choose',
+    output: { type: 'object', properties: { cover: fileSchema() } },
+  };
+  const def = definitionOf({ nodes: [source, input] });
+  expect(replaceNode(def, { ...source, output: undefined }).nodes[1]).toBe(
+    input,
+  );
 });

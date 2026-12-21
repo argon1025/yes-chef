@@ -99,6 +99,21 @@ describe('updates the settings', () => {
     });
   });
 
+  it('persists sidebar order and folder colors independently of workflow membership', async () => {
+    const store = await createConfigStore(file);
+    expect(store.get().workflowOrder).toEqual([]);
+    const workflowGroups = [
+      { name: 'Reviews', color: 'violet', workflows: ['docs', 'pr'] },
+    ];
+    const workflowOrder = ['pr', 'docs', 'weekly'];
+    await store.update({ workflowGroups });
+    await store.update({ workflowOrder });
+    expect((await createConfigStore(file)).get()).toMatchObject({
+      workflowOrder,
+      workflowGroups,
+    });
+  });
+
   it('workgroup is optional and empty groups are saved', async () => {
     const store = await createConfigStore(file);
     expect(store.get().workflowGroups).toEqual([]);
@@ -192,6 +207,12 @@ describe('updates the settings', () => {
     ['unsupported language', { language: 'xx' }],
     ['empty theme ID', { theme: ' ' }],
     ['non-string theme ID', { theme: false }],
+    ['duplicate workflow order', { workflowOrder: ['a', 'a'] }],
+    ['blank workflow order item', { workflowOrder: [' '] }],
+    [
+      'invalid folder color',
+      { workflowGroups: [{ name: 'Tools', workflows: [], color: 1 }] },
+    ],
     ['empty group name', { workflowGroups: [{ name: ' ', workflows: [] }] }],
     [
       'duplicate group name',

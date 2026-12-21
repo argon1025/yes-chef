@@ -3,6 +3,7 @@ import { lazy, useState } from 'react';
 import { isObjectSchema, jsonText, parseJsonText, sameJson } from '../../json';
 import { useT } from '../../i18n';
 import { Button, RenderGuard, Textarea } from '../../ui';
+import { OutputField } from './OutputField';
 import { Dialog } from '../../ui/Dialog';
 
 const SchemaFields = lazy(() => import('./SchemaFields'));
@@ -11,6 +12,7 @@ interface Props {
   label: string;
   value: JsonSchema;
   isNew: boolean;
+  outputs?: boolean;
   onApply(value: JsonSchema): void;
   onCancel(): void;
 }
@@ -19,7 +21,7 @@ interface Props {
  * Nested properties and constraints are edited on wider screens. The original schema is preserved before
  * application.
  */
-export default function SchemaStructure({ label, value, onApply, onCancel, isNew }: Props) {
+export default function SchemaStructure({ label, value, onApply, onCancel, isNew, outputs }: Props) {
   const t = useT();
   const [raw, setRaw] = useState<string | null>(() => (isObjectSchema(value) ? null : jsonText(value)));
   const [{ steps, index }, setHistory] = useState({ steps: [value], index: 0 });
@@ -90,6 +92,11 @@ export default function SchemaStructure({ label, value, onApply, onCancel, isNew
       ) : (
         <RenderGuard message={t('screen.editor.schemaEdit.fallback')}>
           <SchemaFields value={current} onChange={change} />
+          {outputs && (
+            <div className="mt-3">
+              <OutputField schema={current} onChange={change} />
+            </div>
+          )}
         </RenderGuard>
       )}
     </Dialog>

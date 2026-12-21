@@ -16,6 +16,7 @@ interface TimelineRowsProps<E extends TimelineEvent> {
   render(event: E): ReactNode;
   onAction?: SurfaceAction;
   locked?: boolean;
+  plain?: boolean;
 }
 const ignore: SurfaceAction = () => {};
 
@@ -25,10 +26,11 @@ export function TimelineRows<E extends TimelineEvent>({
   render,
   onAction = ignore,
   locked = true,
+  plain,
 }: TimelineRowsProps<E>) {
   if (!rows.length) return null;
   return (
-    <ol className="td-tl">
+    <ol className="td-tl" data-plain={plain || undefined}>
       {rows.map((row) =>
         row.type === 'event' ? (
           <Fragment key={row.key}>{render(row.event)}</Fragment>

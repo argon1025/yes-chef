@@ -1,7 +1,7 @@
 /** Workflow builders for tests only. */
 import type {
   AgentNode,
-  ConditionNode,
+  SwitchNode,
   EdgeDefinition,
   PluginNode,
   WorkflowDefinition,
@@ -24,15 +24,14 @@ export function agent(id: string, patch: Partial<AgentNode> = {}): AgentNode {
 
 export function condition(
   id: string,
-  patch: Partial<ConditionNode> = {},
-): ConditionNode {
+  patch: Partial<SwitchNode> = {},
+): SwitchNode {
   return {
     id,
-    type: 'condition',
+    type: 'switch',
     name: id,
     left: 'input',
-    op: 'eq',
-    right: 'me',
+    cases: [{ id: 'match', value: true }],
     ...patch,
   };
 }
@@ -45,14 +44,12 @@ export function plugin(
   return { id, type: 'plugin', name: id, use: 'chef-core/notify', ...patch };
 }
 
-/** Connections specified in the format `"n1>n2"`, `"c>n3:true"`. */
+/** Connections specified in the format `"n1>n2"`, `"c>n3:match"`. */
 export function edges(...specs: string[]): EdgeDefinition[] {
   return specs.map((spec) => {
     const [path = '', when] = spec.split(':');
     const [from = '', to = ''] = path.split('>');
-    return when === undefined
-      ? { from, to }
-      : { from, to, when: when === 'true' };
+    return when === undefined ? { from, to } : { from, to, when };
   });
 }
 

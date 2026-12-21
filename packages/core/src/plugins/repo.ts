@@ -6,7 +6,7 @@ import { CoreError, diagnostic, errorMessage } from '../errors.js';
 import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { ID_PATTERN, splitUse } from '../identifiers.js';
+import { ID_PATTERN, splitUse } from '@yes-chef/workflow';
 import { readDefinition, type PluginDefinition } from './definition.js';
 import { checkApiVersion, MANIFEST_FILE, parseManifest } from './manifest.js';
 import { LANGUAGES } from '../languages.js';

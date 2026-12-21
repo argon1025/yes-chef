@@ -1,6 +1,6 @@
 import { type ReactNode, useId, useRef, useLayoutEffect } from 'react';
 import { useT } from '../i18n';
-import { Alert, Button, IconButton, Input, Select, Textarea, Icons } from '../ui';
+import { Alert, Button, IconButton, Input, MarkdownField, Select, Textarea, Icons } from '../ui';
 import { readItems, type ArrayItems } from './schema';
 
 /**
@@ -12,6 +12,7 @@ export function ArrayField({
   items,
   rows,
   onChange,
+  renderPreview,
   hideLabel = false,
   hint,
   error,
@@ -22,6 +23,7 @@ export function ArrayField({
   items: ArrayItems;
   rows: string[] | undefined;
   onChange(rows: string[] | undefined): void;
+  renderPreview?(text: string): ReactNode;
   hideLabel?: boolean;
   hint?: ReactNode;
   disabled?: boolean;
@@ -67,6 +69,8 @@ export function ArrayField({
                   </option>
                 ))}
               </Select>
+            ) : items.type === 'string' && renderPreview ? (
+              <MarkdownField {...common} rows={2} onChange={change} renderPreview={renderPreview} />
             ) : items.type === 'object' || items.type === 'string' ? (
               <Textarea
                 {...common}

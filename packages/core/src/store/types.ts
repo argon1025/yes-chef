@@ -1,6 +1,9 @@
 import type {
   EventStamp,
   TaskRecord,
+  TaskPlan,
+  ResultFile,
+  StoredFile,
   ChatRecord,
   RunRecord,
   TaskEventInput,
@@ -22,11 +25,17 @@ export interface JournalStore<R, Input> {
 }
 
 export interface TaskStore extends JournalStore<TaskRecord, TaskEventInput> {
+  create(record: TaskRecord, plan?: TaskPlan): Promise<void>;
+  plan(id: string): TaskPlan | undefined;
+  resultFile(id: string, run: string, fileID: string): ResultFile | undefined;
+  saveFile(id: string, path: string): Promise<StoredFile>;
+  openFile(id: string, file: ResultFile, range?: { start: number; end: number }): Promise<ReadableStream<Uint8Array>>;
   prepareShared(workflow: string): Promise<string>;
   runs(id: string): RunRecord[];
   appendRun(id: string, run: RunRecord): Promise<void>;
   /** Update the summary only in memory and save it together in the next save operation. */
   setLast(id: string, last: TaskLast): void;
+  removeTask(id: string): Promise<void>;
   removeWorkflow(workflow: string): Promise<void>;
 }
 

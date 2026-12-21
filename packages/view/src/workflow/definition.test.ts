@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { ancestors, canReach, INPUT_REF } from './definition';
+import { ancestors, INPUT_REF } from '@yes-chef/workflow';
 import { agent, condition, definitionOf, edges } from '../graph/fixtures';
 
 const diamond = definitionOf({
   nodes: [agent('a'), condition('c'), agent('t'), agent('f'), agent('m')],
-  edges: edges('a>c', 'c>t:true', 'c>f:false', 't>m', 'f>m'),
+  edges: edges('a>c', 'c>t:match', 'c>f:default', 't>m', 'f>m'),
 });
 
 describe('moved constant from core', () => {
@@ -33,13 +33,13 @@ describe('ancestors', () => {
   });
 });
 
-describe('canReach', () => {
+describe('forward reachability through ancestor sets', () => {
   it('returns true when reaching through a connection', () => {
-    expect(canReach(diamond, 'a', 'm')).toBe(true);
-    expect(canReach(diamond, 't', 'f')).toBe(false);
+    expect(ancestors(diamond, 'm').has('a')).toBe(true);
+    expect(ancestors(diamond, 'f').has('t')).toBe(false);
   });
 
   it('returns true only when there is a path back to itself', () => {
-    expect(canReach(diamond, 'a', 'a')).toBe(false);
+    expect(ancestors(diamond, 'a').has('a')).toBe(false);
   });
 });

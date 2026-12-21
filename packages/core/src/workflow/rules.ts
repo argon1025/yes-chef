@@ -1,8 +1,8 @@
 import { isObject, type JsonSchema } from '../json.js';
 import { propertySchema } from '../json-schema.js';
-import { splitUse } from '../identifiers.js';
-import { propertyKey } from './refs.js';
-import type { AgentSettings, PluginNodeShape, PluginSourceShape, RuleIssue, ValidateContext } from './types.js';
+import { splitUse, type AgentSettings } from '@yes-chef/workflow';
+import { propertyKey } from '@yes-chef/workflow';
+import type { PluginNodeShape, PluginSourceShape, RuleIssue, ValidateContext } from './types.js';
 
 export const error = (code: string, message: string, path?: string[], params?: RuleIssue['params']): RuleIssue => ({
   level: 'error',

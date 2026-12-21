@@ -1,5 +1,5 @@
 import { CoreError, diagnostic, type Diagnostic } from '../errors.js';
-import { splitUse } from '../identifiers.js';
+import { splitUse } from '@yes-chef/workflow';
 import { sameValue } from '../json.js';
 import type { LoadedPlugin } from '../plugins/types.js';
 import type { ProfileInfo } from '../profiles/types.js';

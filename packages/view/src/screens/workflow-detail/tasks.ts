@@ -1,8 +1,7 @@
-/** Open tasks displayed per node in workflow details. */
 import type { TaskRecord } from '@yes-chef/core/api';
 import { byRecent, isFinished } from '../../tasks/model';
+import { START_BLOCK_ID } from '../../workflow';
 
-/** First confirm user response and reason for termination, then list running and pending tasks. */
 function priority(task: TaskRecord) {
   if (task.status === 'action-required') return 0;
   if (task.status === 'stopped') return 1;
@@ -10,18 +9,26 @@ function priority(task: TaskRecord) {
   return 3;
 }
 
-/** Even if the current node is missing or deleted from definition, the task remains in the bottom task panel. */
-export function groupByNode(tasks: readonly TaskRecord[]) {
-  const groups = new Map<string, TaskRecord[]>();
-  for (const task of tasks) {
-    const node = task.current?.node;
-    if (node === undefined || isFinished(task)) continue;
-    const list = groups.get(node);
-    if (list) list.push(task);
-    else groups.set(node, [task]);
+export interface WorkflowActivity {
+  open: TaskRecord[];
+  finished: TaskRecord[];
+  byNode: Map<string, TaskRecord[]>;
+}
+
+/** The graph and both lists use the same order, counts and assignment to nodes. */
+export function groupWorkflowTasks(tasks: readonly TaskRecord[]): WorkflowActivity {
+  const open: TaskRecord[] = [];
+  const finished: TaskRecord[] = [];
+  const byNode = new Map<string, TaskRecord[]>();
+  for (const task of tasks) (isFinished(task) ? finished : open).push(task);
+  open.sort((a, b) => priority(a) - priority(b) || byRecent(a, b));
+  finished.sort(byRecent);
+  for (const task of open) {
+    const node = task.current?.node ?? (task.status === 'queued' ? START_BLOCK_ID : undefined);
+    if (node === undefined) continue;
+    const rows = byNode.get(node);
+    if (rows) rows.push(task);
+    else byNode.set(node, [task]);
   }
-  for (const list of groups.values()) {
-    list.sort((a, b) => priority(a) - priority(b) || byRecent(a, b));
-  }
-  return groups;
+  return { open, finished, byNode };
 }

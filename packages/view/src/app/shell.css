@@ -19,10 +19,3 @@
 .w-main > :first-child {
   animation: w-appear var(--w-enter);
 }
-
-.w-app:has(> .w-main > [data-expanded-screen]) > .w-side {
-  display: none;
-}
-.w-main:has(> [data-expanded-screen]) {
-  margin-left: 8px;
-}

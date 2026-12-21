@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseTemplate } from './template';
+import { parseTemplate } from '@yes-chef/workflow';
 
 // Refer to the parseTemplate case in core `packages/core/src/workflow/refs.test.ts`.
 describe('parseTemplate', () => {

@@ -138,9 +138,9 @@ describe('path', () => {
     ],
     [
       'POST /api/tasks/:id/message',
-      () => api.sendMessage('t', { text: 'Yes', display: 'OK' }),
+      () => api.sendMessage('t', { run: 'r', text: 'Yes', display: 'OK' }),
       'POST /api/tasks/t/message',
-      { text: 'Yes', display: 'OK' },
+      { run: 'r', text: 'Yes', display: 'OK' },
     ],
     [
       'POST /api/tasks/:id/approval',
@@ -150,9 +150,9 @@ describe('path', () => {
     ],
     [
       'POST /api/tasks/:id/proceed',
-      () => api.runTaskAction('t', 'proceed'),
+      () => api.runTaskAction('t', 'proceed', undefined, 'r'),
       'POST /api/tasks/t/proceed',
-      undefined,
+      { run: 'r' },
     ],
     [
       'POST /api/tasks/:id/rerun',
@@ -299,10 +299,10 @@ describe('path', () => {
   });
 
   it('only requests with body get JSON header added', async () => {
-    stubFetch({ 'PUT /api/config': {}, 'POST /api/tasks/t/proceed': {} });
+    stubFetch({ 'PUT /api/config': {}, 'POST /api/tasks/t/rerun': {} });
 
     await api.updateConfig({ a2ui: false });
-    await api.runTaskAction('t', 'proceed');
+    await api.runTaskAction('t', 'rerun');
 
     const calls = vi.mocked(fetch).mock.calls;
     expect(calls[0]?.[1]?.headers).toEqual({

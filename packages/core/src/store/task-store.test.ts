@@ -5,11 +5,14 @@ import {
   readFile,
   rm,
   stat,
+  symlink,
+  rename,
   writeFile,
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { parseDefinition } from '../workflow/schema.js';
 import { createTaskStore } from './task-store.js';
 import type { RunRecord, TaskEvent, TaskRecord } from '../records.js';
 
@@ -27,7 +30,7 @@ afterEach(async () => {
 });
 
 function open(now?: () => Date) {
-  return createTaskStore({ workflowsDir, now });
+  return createTaskStore({ parseDefinition, workflowsDir, now });
 }
 
 /** Reads from a new repository as if the app were restarted. */
@@ -113,6 +116,19 @@ async function readLines(file: string): Promise<unknown[]> {
     .filter((line) => line !== '')
     .map((line) => JSON.parse(line) as unknown);
 }
+
+it('refuses to remove a task through a replaced tasks folder', async () => {
+  await seed(task('selected', { status: 'finished', reason: 'closed' }));
+  const store = await reopen();
+  const moved = join(home, 'elsewhere');
+  await rename(tasksDir(), moved);
+  await symlink(moved, tasksDir(), 'junction');
+  await expect(store.removeTask('selected')).rejects.toThrow(
+    'linked task directory',
+  );
+  expect(await readdir(moved)).toEqual(['selected']);
+  expect(store.get('selected')).toBeDefined();
+});
 
 describe('load', () => {
   it('returns no task if work folder does not exist', async () => {

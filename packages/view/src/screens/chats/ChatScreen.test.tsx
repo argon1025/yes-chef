@@ -396,6 +396,29 @@ describe('workflow assistant: input field', () => {
     ).not.toBeInTheDocument();
   });
 
+  it('sends Markdown source from preview and opens a fresh editor after sending', async () => {
+    setup({
+      hash: '#/chats/c-1',
+      handlers: { 'POST /api/chats/c-1/message': chat() },
+    });
+    const input = await screen.findByRole('textbox', { name: '메시지' });
+    await userEvent.type(input, 'Review{Shift>}{Enter}{/Shift}Changes');
+    await userEvent.keyboard('{Control>}a{/Control}');
+    await userEvent.click(
+      screen.getByRole('button', { name: '글머리 기호 목록' }),
+    );
+    await userEvent.click(screen.getByRole('button', { name: '미리보기' }));
+    const preview = screen.getByRole('region', { name: '미리보기' });
+    expect(within(preview).getAllByRole('listitem')).toHaveLength(2);
+    expect(sent('POST', '/api/chats/c-1/message')).toEqual([]);
+    await userEvent.click(sendButton());
+    await waitFor(() => expect(input).toHaveFocus());
+    expect(input).toHaveValue('');
+    expect(sent('POST', '/api/chats/c-1/message')[0]?.body).toEqual({
+      text: '- Review\n- Changes',
+    });
+  });
+
   it('keeps the original model fixed and only sends updated permission mode', async () => {
     setup({
       hash: '#/chats/c-1',
@@ -467,6 +490,60 @@ describe('workflow assistant: input field', () => {
         screen.queryByRole('list', { name: '대상 워크플로' }),
       ).not.toBeInTheDocument(),
     );
+  });
+
+  it('shows a pending follow-up across tool calls and clears it when the turn ends', async () => {
+    setup({
+      hash: '#/chats/c-1',
+      chats: [chat({ status: 'running' })],
+      events: {
+        'c-1': [
+          chatEvent(1, { kind: 'user', text: 'First' }),
+          chatEvent(2, {
+            kind: 'text',
+            parts: [{ type: 'text', text: 'Working' }],
+          }),
+          chatEvent(3, { kind: 'user', text: 'Second' }),
+          chatEvent(4, {
+            kind: 'tool',
+            name: 'Read',
+            input: {},
+            startsSubagent: false,
+          }),
+        ],
+      },
+    });
+    const waiting = await screen.findByText(
+      '메시지 전송됨 · 에이전트 응답 대기 중',
+    );
+    expect(waiting).toBeVisible();
+    act(() =>
+      applyStreamEvent(client, {
+        type: 'chat-event',
+        chatId: 'c-1',
+        event: chatEvent(5, { kind: 'turn-end', ok: true }),
+      }),
+    );
+    await waitFor(() => expect(waiting).not.toBeInTheDocument());
+  });
+
+  it('keeps the next draft if the previous message arrives late', async () => {
+    const response = Promise.withResolvers<ChatRecord>();
+    setup({
+      hash: '#/chats/c-1',
+      chats: [chat({ status: 'running' })],
+      handlers: { 'POST /api/chats/c-1/message': () => response.promise },
+    });
+    const input = await screen.findByRole('textbox', { name: '메시지' });
+    await userEvent.type(input, 'Review{Enter}');
+    expect(sendButton()).toBeDisabled();
+    await userEvent.clear(input);
+    await userEvent.type(input, 'Check tests too');
+    response.resolve(
+      chat({ status: 'running', updatedAt: '2026-12-11T00:00:05.000Z' }),
+    );
+    await waitFor(() => expect(sendButton()).toBeEnabled());
+    expect(input).toHaveValue('Check tests too');
   });
 
   it('returns response even if sending is possible and stops if response is pending or approval is awaited', async () => {
@@ -810,6 +887,61 @@ describe('workflow assistant: record', () => {
 });
 
 describe('workflow assistant: tool usage approval', () => {
+  it('replaces the composer with the question card and restores the unsent draft after answering', async () => {
+    setup({
+      hash: '#/chats/c-1',
+      chats: [chat({ status: 'running' })],
+      handlers: {
+        'POST /api/chats/c-1/approval': chat({
+          status: 'running',
+          updatedAt: '2026-12-11T00:00:05.000Z',
+        }),
+      },
+    });
+    const field = await screen.findByRole('textbox', { name: '메시지' });
+    await userEvent.type(field, 'Check the tests too');
+    act(() =>
+      applyStreamEvent(client, {
+        type: 'chat',
+        chat: chat({
+          status: 'approval',
+          updatedAt: '2026-12-11T00:00:02.000Z',
+          approval: {
+            id: 'q3',
+            tool: 'AskUserQuestion',
+            questions: [
+              {
+                header: 'Model',
+                question: 'Which model?',
+                options: [],
+                allowCustom: true,
+              },
+            ],
+          },
+        }),
+      }),
+    );
+    const card = within(
+      await screen.findByRole('region', { name: '에이전트 질문' }),
+    );
+    expect(
+      screen.queryByRole('textbox', { name: '메시지' }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: '보내기' }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '중단' })).toBeEnabled();
+    await userEvent.type(card.getByRole('textbox'), 'Use Sonnet');
+    await userEvent.click(card.getByRole('button', { name: '답변 보내기' }));
+    expect(await screen.findByRole('textbox', { name: '메시지' })).toHaveValue(
+      'Check the tests too',
+    );
+    expect(sent('POST', '/api/chats/c-1/approval').map((r) => r.body)).toEqual([
+      { id: 'q3', answers: [['Use Sonnet']] },
+    ]);
+    expect(sent('POST', '/api/chats/c-1/message')).toHaveLength(0);
+  });
+
   it('AskUserQuestion sends a single or multiple selection and direct input without an allow button', async () => {
     const options = [
       { label: 'opus', description: 'Long task' },
@@ -858,6 +990,9 @@ describe('workflow assistant: tool usage approval', () => {
     );
     expect(screen.getAllByText('Which model?')).toHaveLength(1);
     expect(
+      screen.queryByRole('textbox', { name: '메시지' }),
+    ).not.toBeInTheDocument();
+    expect(
       card.queryByRole('button', { name: '허용' }),
     ).not.toBeInTheDocument();
     const submit = card.getByRole('button', { name: '답변 보내기' });
@@ -888,6 +1023,9 @@ describe('workflow assistant: tool usage approval', () => {
     );
     expect(await screen.findByText('opus, sonnet')).toBeInTheDocument();
     expect(screen.getByText('답변 완료')).toBeInTheDocument();
+    expect(
+      await screen.findByText('메시지 전송됨 · 에이전트 응답 대기 중'),
+    ).toBeVisible();
   });
   it('waits for approval and presents an approval card for allow or deny', async () => {
     setup({
@@ -918,6 +1056,7 @@ describe('workflow assistant: tool usage approval', () => {
 
     const card = await screen.findByRole('region', { name: '도구 사용 승인' });
     expect(within(card).getByText(/"command": "ls"/)).toBeInTheDocument();
+    expect(box()).toBeEnabled();
 
     await userEvent.click(within(card).getByRole('button', { name: '허용' }));
 

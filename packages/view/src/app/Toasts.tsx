@@ -1,7 +1,7 @@
 import type { Notification } from '@yes-chef/core/api';
 import { useEffect } from 'react';
 import { notificationText, useT } from '../i18n';
-import { navigate, type Route } from '../router';
+import { navigate, taskRoute, type Route } from '../router';
 import { REASON_TONE } from '../status';
 import { IconButton, type Tone, Icons } from '../ui';
 import { useNotifications, type InAppNotification } from './notifications';
@@ -32,7 +32,7 @@ export const NOTIFICATION_TONE: Record<Notification['kind'], Tone> = {
 function targetOf(item: InAppNotification): Route | null {
   if (item.chatId) return { name: 'chat', id: item.chatId };
   if (!item.taskId || !item.workflow) return null;
-  return { name: 'workflow', id: item.workflow, task: item.taskId };
+  return taskRoute({ workflow: item.workflow, id: item.taskId });
 }
 
 /** On-screen notification. Appears in the bottom-right corner and disappears briefly afterward. */

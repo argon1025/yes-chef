@@ -3,7 +3,8 @@
  */
 import type { PluginInfo, WorkflowDefinition } from '@yes-chef/core/api';
 import type { Translate } from '../i18n';
-import { ancestors, nodeName, type NodeChoice } from '../workflow';
+import { WorkflowGraph } from '@yes-chef/workflow';
+import { connectionTargets, nodeName, type NodeChoice } from '../workflow';
 
 export interface ChoiceItem {
   key: string;
@@ -23,24 +24,20 @@ interface ChoiceGroup {
 }
 
 export function connectionChoices(definition: WorkflowDefinition, from: string, t: Translate): ChoiceItem[] {
-  const excluded = ancestors(definition, from);
-  excluded.add(from);
-  return definition.nodes
-    .filter((node) => !excluded.has(node.id))
-    .map((node) => ({
-      key: node.id,
-      name: nodeName(node),
-      description: node.type === 'plugin' ? node.use : t(`nodeType.${node.type}`),
-      choice: node.type === 'plugin' ? { type: node.type, use: node.use, title: nodeName(node) } : { type: node.type },
-      connectTo: node.id,
-    }));
+  return connectionTargets(new WorkflowGraph(definition), from).map(({ node, label }) => ({
+    key: node.id,
+    name: label,
+    description: node.type === 'plugin' ? node.use : t(`nodeType.${node.type}`),
+    choice: node.type === 'plugin' ? { type: node.type, use: node.use, title: nodeName(node) } : { type: node.type },
+    connectTo: node.id,
+  }));
 }
 
 export function nodeChoices(plugins: readonly PluginInfo[], t: Translate): ChoiceGroup[] {
   const basic: ChoiceGroup = {
     key: 'basic',
     label: t('graph.picker.basic'),
-    items: (['agent', 'condition', 'user-input', 'switch', 'end'] as const).map((type) => ({
+    items: (['agent', 'review', 'compose', 'switch', 'end'] as const).map((type) => ({
       key: type,
       choice: { type },
       name: t(`nodeType.${type}`),

@@ -24,6 +24,8 @@ export function propertySchema(schema: JsonSchema | undefined, name: string): Js
   return isRecord(property) ? property : undefined;
 }
 
+export const isMultiline = (schema?: JsonSchema) => schema?.['x-multiline'] === true && schema.format !== 'password';
+
 export function inputTitle(schema: JsonSchema | undefined, name: string) {
   const title = propertySchema(schema, name)?.title;
   return typeof title === 'string' && title.trim() ? title.trim() : name;

@@ -3,8 +3,9 @@ import type { JsonSchema, TriggerDefinition } from '@yes-chef/core/api';
 import { useId, useMemo, useState, type FormEvent } from 'react';
 import { useCreateTask } from '../../api';
 import { errorText, useT } from '../../i18n';
-import { Alert, Switch, Textarea } from '../../ui';
+import { Alert, MarkdownField, Switch, Textarea } from '../../ui';
 import { Dialog } from '../../ui/Dialog';
+import { renderMarkdownPreview } from '../../ui/MarkdownText';
 import {
   WHOLE_INPUT,
   initialDraft,
@@ -37,6 +38,10 @@ export function ManualDialog({ workflowId, trigger, schema, onClose }: ManualDia
   const [problems, setProblems] = useState<Record<string, InputProblem>>({});
   const create = useCreateTask();
   const formId = useId();
+  const changeText = (text: string) => {
+    setProblems({});
+    setDraft((old) => ({ ...old, text }));
+  };
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -69,6 +74,7 @@ export function ManualDialog({ workflowId, trigger, schema, onClose }: ManualDia
         <DraftControl
           key={name}
           {...props}
+          renderPreview={renderMarkdownPreview}
           label={required ? t('field.required', { label: title }) : title}
           error={problemText(name)}
         />
@@ -105,19 +111,25 @@ export function ManualDialog({ workflowId, trigger, schema, onClose }: ManualDia
       <form id={formId} noValidate className="flex flex-col gap-3.5" onSubmit={submit}>
         {form.kind === 'fields' ? (
           form.fields.map(renderField)
+        ) : form.kind === 'text' ? (
+          <MarkdownField
+            renderPreview={renderMarkdownPreview}
+            label={t('screen.detail.input.text')}
+            hint={t('screen.detail.input.textHint')}
+            error={problemText(WHOLE_INPUT)}
+            rows={6}
+            value={draft.text}
+            onChange={changeText}
+          />
         ) : (
           <Textarea
-            label={t(form.kind === 'text' ? 'screen.detail.input.text' : 'screen.detail.input.json')}
-            hint={t(form.kind === 'text' ? 'screen.detail.input.textHint' : 'screen.detail.input.jsonHint')}
+            label={t('screen.detail.input.json')}
+            hint={t('screen.detail.input.jsonHint')}
             error={problemText(WHOLE_INPUT)}
-            rows={form.kind === 'text' ? 5 : 8}
-            spellCheck={form.kind === 'text'}
+            rows={8}
+            spellCheck={false}
             value={draft.text}
-            onChange={(event) => {
-              const text = event.target.value;
-              setProblems({});
-              setDraft((old) => ({ ...old, text }));
-            }}
+            onChange={(event) => changeText(event.target.value)}
           />
         )}
         {form.kind === 'json' && schema ? (

@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { nodeById, WorkflowGraph } from './graph.js';
-import type { NodeDefinition, WorkflowDefinition } from './types.js';
+import {
+  nodeById,
+  WorkflowGraph,
+  type NodeDefinition,
+  type WorkflowDefinition,
+} from '@yes-chef/workflow';
 
 /**
  * Defines a connection list. Creates an agent node for each ID from the connection, and creates a condition node
@@ -14,7 +18,13 @@ function flow(
   const ids = new Set([start, ...edges.flatMap(([from, to]) => [from, to])]);
   const nodes = [...ids].map((id): NodeDefinition =>
     conditions.includes(id)
-      ? { id, type: 'condition', name: id, left: 'input', op: 'eq', right: 1 }
+      ? {
+          id,
+          type: 'switch',
+          name: id,
+          left: 'input',
+          cases: [{ id: 'match', op: 'eq', value: 1 }],
+        }
       : {
           id,
           type: 'agent',
@@ -31,7 +41,9 @@ function flow(
     start,
     nodes,
     edges: edges.map(([from, to, when]) =>
-      when === undefined ? { from, to } : { from, to, when },
+      when === undefined
+        ? { from, to }
+        : { from, to, when: when ? 'match' : 'default' },
     ),
   };
 }
@@ -54,7 +66,7 @@ describe('nodeById', () => {
   it('returns node with matching id', () => {
     expect(nodeById(diamond, 'n2')).toMatchObject({
       id: 'n2',
-      type: 'condition',
+      type: 'switch',
     });
   });
 
@@ -84,8 +96,8 @@ describe('nodeLabel', () => {
 describe('outgoing', () => {
   it('returns outgoing connections from the node', () => {
     expect(new WorkflowGraph(diamond).outgoing('n2')).toEqual([
-      { from: 'n2', to: 'n3', when: true },
-      { from: 'n2', to: 'n4', when: false },
+      { from: 'n2', to: 'n3', when: 'match' },
+      { from: 'n2', to: 'n4', when: 'default' },
     ]);
   });
 
@@ -96,19 +108,19 @@ describe('outgoing', () => {
 
 describe('nextNodeId', () => {
   it('returns the end of the only connection when not a condition node', () => {
-    expect(new WorkflowGraph(diamond).next('n1')).toBe('n2');
+    expect(new WorkflowGraph(diamond).route('n1')?.to).toBe('n2');
   });
 
-  it('returns null if condition node and judgment and when are the same connection', () => {
-    expect(new WorkflowGraph(diamond).next('n2', true)).toBe('n3');
-    expect(new WorkflowGraph(diamond).next('n2', false)).toBe('n4');
+  it('returns undefined if condition node and judgment and when are the same connection', () => {
+    expect(new WorkflowGraph(diamond).route('n2', 'match')?.to).toBe('n3');
+    expect(new WorkflowGraph(diamond).route('n2', 'default')?.to).toBe('n4');
   });
 
-  it('keeps null if no outgoing connection', () => {
-    expect(new WorkflowGraph(diamond).next('n4')).toBeNull();
+  it('returns undefined if no outgoing connection', () => {
+    expect(new WorkflowGraph(diamond).route('n4')?.to).toBeUndefined();
   });
 
-  it('keeps null if no connection to the branch in condition node', () => {
+  it('returns undefined if no connection to the branch in condition node', () => {
     const oneBranch = flow(
       'a',
       [
@@ -118,15 +130,17 @@ describe('nextNodeId', () => {
       ['b'],
     );
 
-    expect(new WorkflowGraph(oneBranch).next('b', false)).toBeNull();
+    expect(
+      new WorkflowGraph(oneBranch).route('b', 'default')?.to,
+    ).toBeUndefined();
   });
 
-  it('keeps null if condition node and judgment is not passed', () => {
-    expect(new WorkflowGraph(diamond).next('n2')).toBeNull();
+  it('returns undefined if condition node and judgment is not passed', () => {
+    expect(new WorkflowGraph(diamond).route('n2')?.to).toBeUndefined();
   });
 
-  it('returns null if node does not exist', () => {
-    expect(new WorkflowGraph(diamond).next('n9')).toBeNull();
+  it('returns undefined if node does not exist', () => {
+    expect(new WorkflowGraph(diamond).route('n9')?.to).toBeUndefined();
   });
 });
 

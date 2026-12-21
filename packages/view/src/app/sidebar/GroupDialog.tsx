@@ -1,7 +1,7 @@
 import type { WorkflowGroup } from '@yes-chef/core/api';
 import { useId, useState } from 'react';
 import { useT } from '../../i18n';
-import { WorkflowIcon } from '../../workflow/WorkflowIcon';
+import { WorkflowIcon, folderColor, IconColors } from '../../workflow/WorkflowIcon';
 import { Alert, Button, Input, Icons } from '../../ui';
 import { Dialog } from '../../ui/Dialog';
 import { workflowTitle } from '../../workflow';
@@ -13,7 +13,7 @@ interface Props {
   pending: boolean;
   error?: string;
   onClose(): void;
-  onSave(action: GroupAction, name: string): void;
+  onSave(action: GroupAction, name: string, color?: string): void;
 }
 
 export function GroupDialog({ action, groups, pending, error, onClose, onSave }: Props) {
@@ -22,9 +22,15 @@ export function GroupDialog({ action, groups, pending, error, onClose, onSave }:
   const editing = action.kind === 'edit';
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState(editing ? action.name : '');
+  const saved = editing ? groups.find((group) => group.name === action.name)?.color : undefined;
+  const [color, setColor] = useState(saved);
   const trimmed = name.trim();
   const duplicate = groups.some((group) => group.name === trimmed && (!editing || group.name !== action.name));
-  const disabled = pending || !trimmed || duplicate || (editing && action.name === trimmed);
+  const disabled =
+    pending ||
+    !trimmed ||
+    duplicate ||
+    (editing && action.name === trimmed && folderColor(color) === folderColor(saved));
   const failure = error && <Alert className="mt-2">{error}</Alert>;
 
   if (action.kind === 'move' && !creating) {
@@ -36,7 +42,7 @@ export function GroupDialog({ action, groups, pending, error, onClose, onSave }:
           <WorkflowIcon icon={workflow.icon} />
           <span className="truncate font-medium">{workflowTitle(workflow)}</span>
         </div>
-        {[...groups.map((group) => group.name), ''].map((target) => (
+        {[...groups, { name: '', color: undefined }].map(({ name: target, color }) => (
           <button
             key={target}
             type="button"
@@ -45,7 +51,11 @@ export function GroupDialog({ action, groups, pending, error, onClose, onSave }:
             aria-pressed={target === current}
             onClick={() => (target === current ? onClose() : onSave(action, target))}
           >
-            {target ? <Icons.Folder /> : <Icons.Layers />}
+            {target ? (
+              <Icons.Folder className="text-(--tone)" data-tone={folderColor(color)} fill="currentColor" />
+            ) : (
+              <Icons.Layers />
+            )}
             <span className="min-w-0 flex-1 truncate text-left">{target || t('groups.none')}</span>
             {target === current && <Icons.Check className="text-w-green" />}
           </button>
@@ -80,7 +90,7 @@ export function GroupDialog({ action, groups, pending, error, onClose, onSave }:
         onSubmit={(event) => {
           event.preventDefault();
           if (disabled) return;
-          onSave(editing ? action : { kind: 'create', workflow: action.workflow }, trimmed);
+          onSave(editing ? action : { kind: 'create', workflow: action.workflow }, trimmed, color);
         }}
       >
         <Input
@@ -99,6 +109,9 @@ export function GroupDialog({ action, groups, pending, error, onClose, onSave }:
                 : t('groups.help')
           }
         />
+        <div className="mt-4">
+          <IconColors color={folderColor(color)} onChange={setColor} />
+        </div>
       </form>
       {failure}
     </Dialog>

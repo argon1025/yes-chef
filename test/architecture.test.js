@@ -217,9 +217,16 @@ test('enforces package boundaries and adapter dependencies', () => {
     assert.equal(file.split('/')[1], target.split('/')[1], at);
   for (const { file, name, type, at } of external) {
     const pkg = file.split('/')[1];
+    assert.notEqual(
+      pkg,
+      'workflow',
+      `Workflow rules must run without external dependencies: ${at}`,
+    );
     if (name.startsWith('@yes-chef/')) {
       if (file.startsWith(view)) assert.notEqual(area(file), 'ui', at);
-      if (name === '@yes-chef/core') assert.equal(pkg, 'desktop', at);
+      if (name === '@yes-chef/workflow')
+        assert.ok(['core', 'view'].includes(pkg), at);
+      else if (name === '@yes-chef/core') assert.equal(pkg, 'desktop', at);
       else
         assert.ok(pkg !== 'core' && name === '@yes-chef/core/api' && type, at);
     }
@@ -484,7 +491,6 @@ test('prevents shared UI from using screen-specific translation keys', () => {
     editor: 'workflow-editor',
     detail: 'workflow-detail',
     chat: 'chats',
-    task: 'task-dialog',
   };
   for (const { file, text, line } of strings) {
     const section = /^screen\.(\w+)\./.exec(text)?.[1];
@@ -505,7 +511,11 @@ function dependencies(graph, roots, blocked, blockedExternal) {
     if (seen.has(file)) return;
     seen.add(file);
     for (const { file: origin, name, type, at } of external) {
-      if (origin === file && (!type || graph === all) && blockedExternal(name))
+      if (
+        origin === file &&
+        (!type || graph === all) &&
+        blockedExternal(name, type)
+      )
         violations.add([...chain, at].join(' → '));
     }
     for (const child of graph.get(file) ?? []) {
@@ -538,7 +548,8 @@ test('keeps engine and workflow validation from indirectly loading file, schedul
       /^(agents\/[^/]+\/|store\/|system\/|files$|http\/|plugins\/repo|profiles\/store|workflow\/repo|config\/config-store|triggers\/scheduler)/.test(
         source(file),
       ),
-    (name) => !['node:crypto', 'node:path', 'ajv'].includes(name),
+    (name) =>
+      !['node:crypto', 'node:path', 'ajv', '@yes-chef/workflow'].includes(name),
   );
 });
 
@@ -554,7 +565,7 @@ test('keeps HTTP, engine public contracts, and extension contracts disconnected 
       !/^(api-types|engine\/contracts|agents\/adapter|plugins\/contract|(?:config|nodes|plugins|profiles|system|workflow)\/types|records|languages|json|errors)$/.test(
         source(file),
       ),
-    () => true,
+    (name, type) => name !== '@yes-chef/workflow' || !type,
   );
 });
 
@@ -566,10 +577,7 @@ test('keeps assistant conversation, trigger list, agent turn, and plugin metadat
       /^engine\/(chats|lists|turn|plugins|runtime|workflows)$/.test(
         source(file),
       ),
-    (file) =>
-      /^engine\/(task-state|agent-run|create-task|human|node-runner|plugin-node|declare|engine)$/.test(
-        source(file),
-      ),
+    (file) => /^engine\/(tasks\/|engine$)/.test(source(file)),
     () => false,
   );
 });

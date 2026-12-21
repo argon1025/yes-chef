@@ -100,17 +100,22 @@ export abstract class Journal<
   }
 
   async create(record: R) {
+    return this.createEntry(record);
+  }
+
+  protected async createEntry(record: R, initialize?: (dir: string) => Promise<Data>) {
     const { id } = record;
     assertFolderName(`${this.label} ID`, id);
     if (this.entries.has(id)) throw new Error(`${this.label} already exists: ${id}`);
     const dir = this.dirOf(record);
-    const entry = { dir, record: structuredClone(record), data: undefined, dirty: true, torn: false };
+    const entry: Entry<R, Data> = { dir, record: structuredClone(record), data: undefined, dirty: true, torn: false };
     this.entries.set(id, entry);
     try {
       await this.writes.run(id, async () => {
         await mkdir(dirname(dir), { recursive: true });
         await mkdir(dir); // Prevents mixing between existing folders and new records by failing on such overlap.
         await mkdir(join(dir, 'workspace'));
+        entry.data = await initialize?.(dir);
         await this.write(entry);
       });
     } catch (error) {

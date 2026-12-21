@@ -6,17 +6,72 @@
 .wd-canvas {
   @apply relative min-h-[240px] flex-1;
 }
-.wd-expand {
-  @apply absolute z-5 border border-w-line-2 bg-w-raised text-w-fg-2;
-  inset: 14px 14px auto auto;
-  box-shadow: var(--w-shadow-sm);
+.wd-summary {
+  @apply mr-1 flex shrink-0 items-center gap-1.5 border-r border-w-line-2 pr-3;
 }
-.wd-expand:hover {
-  background: var(--color-w-raised-2);
+.w-detail-path .wd-summary {
+  @apply mr-0 border-none pr-0;
+}
+.wd-page-link {
+  @apply inline-flex h-8 shrink-0 items-center gap-2.5 rounded-w border border-w-line-2 bg-w-raised px-2.5 text-[13px] font-medium whitespace-nowrap text-w-fg-2 hover:bg-w-hover hover:text-w-fg;
+}
+.wd-page-label {
+  @apply text-w-fg;
+}
+.wd-count {
+  @apply min-w-4 rounded-[5px] bg-w-hover px-1 text-center text-[12px] font-semibold tabular-nums;
+}
+.wd-counts {
+  @apply flex items-center gap-x-2.5 gap-y-1 text-w-sm font-medium tabular-nums;
+}
+.wd-status {
+  @apply inline-flex items-center gap-1 whitespace-nowrap text-(--tone);
+}
+.wd-status b {
+  @apply font-medium;
+}
+.wd-show-all {
+  @apply flex h-7 w-full items-center justify-center rounded-[7px] px-2 text-w-sm font-medium text-w-fg-2 hover:bg-w-hover hover:text-w-fg;
+}
+div:has(> header > div > .wd-summary) {
+  container-type: inline-size;
+}
+@container (width < 800px) {
+  .wd-page-link {
+    @apply gap-1.5 px-1.5;
+  }
+  .wd-summary {
+    @apply mr-0 pr-1;
+  }
+  .wd-page-label:has(+ .wd-counts) {
+    @apply sr-only;
+  }
+}
+@container (width < 620px) {
+  header:has(> div > .wd-summary) {
+    @apply h-auto flex-wrap gap-y-1 px-3 py-2;
+  }
+  header > div:has(> .wd-summary) {
+    @apply contents;
+  }
+  header > div > .wd-summary {
+    @apply order-last w-full border-none pr-0;
+  }
+  header > div > .wd-summary .wd-page-link:first-child {
+    @apply flex-1 justify-center;
+  }
+}
+@container (width < 465px) {
+  .wd-history-label {
+    @apply sr-only;
+  }
+  .wd-counts {
+    @apply gap-x-1.5;
+  }
 }
 
 .wd-activity {
-  @apply w-[280px] rounded-[11px] border border-w-line-2 p-1 text-[13px] leading-[18px];
+  @apply w-full rounded-[11px] border border-w-line-2 p-1 text-[13px] leading-[18px];
   background: --alpha(var(--color-w-raised) / 95%);
   box-shadow: var(--w-shadow-sm);
 }

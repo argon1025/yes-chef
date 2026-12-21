@@ -7,7 +7,7 @@ import { navigationTo, notificationRoute, watchingChat } from './route.js';
 describe('notificationRoute', () => {
   it('returns workflow and task detail address when both workflow and task exist', () => {
     expect(notificationRoute({ workflow: 'pr-review', taskId: 't1' })).toBe(
-      '#/workflows/pr-review?task=t1',
+      '#/workflows/pr-review/tasks/t1',
     );
   });
 
@@ -25,7 +25,8 @@ describe('notificationRoute', () => {
   it('encodes special characters in ID to read the same workflow and task on screen', () => {
     const hash = notificationRoute({ workflow: 'a b/c?', taskId: 'x&y=#1' })!;
     expect(parseRoute(hash)).toEqual({
-      name: 'workflow',
+      name: 'task',
+      list: 'tasks',
       id: 'a b/c?',
       task: 'x&y=#1',
     });
@@ -74,10 +75,10 @@ describe('navigationTo', () => {
 
   it('keeps app screen open and only updates hash without reloading', () => {
     expect(
-      navigationTo('#/workflows/w?task=t', `${app}/#/settings`, app),
+      navigationTo('#/workflows/w/tasks/t', `${app}/#/settings`, app),
     ).toEqual({
       kind: 'hash',
-      script: 'location.hash = "#/workflows/w?task=t"',
+      script: 'location.hash = "#/workflows/w/tasks/t"',
     });
   });
 

@@ -1,7 +1,7 @@
 import { Background, ConnectionLineType, Panel, ReactFlow, ReactFlowProvider, type Connection } from '@xyflow/react';
 import '@xyflow/react/dist/base.css';
 import type { NodeDefinition, WorkflowDefinition } from '@yes-chef/core/api';
-import { useId, useImperativeHandle, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from 'react';
+import { useId, useImperativeHandle, useRef, useState, type KeyboardEvent, type Ref } from 'react';
 import { useT, type TextKey } from '../i18n';
 import { own } from '../json';
 import { useTheme } from '../theme';
@@ -14,7 +14,7 @@ import { connectionChoices } from './choices';
 import { branchOf, nodeKind, type FlowEdge, type FlowNode } from './flow';
 import './graph.css';
 import { GraphEdge } from './GraphEdge';
-import { AddContext, BelowContext, GraphNode, outputKey } from './GraphNode';
+import { AddContext, BelowContext, GraphNode, outputKey, type RenderBelow } from './GraphNode';
 import { nodeRects, NODE_WIDTH, roundPoint } from './layout';
 import { NodePicker } from './NodePicker';
 import { placeAfter } from './place';
@@ -25,7 +25,7 @@ export interface WorkflowGraphHandle {
 
 export interface WorkflowGraphProps extends CanvasProps {
   /** Node border color can be set based on the data-signal (blue, amber, red) of the element directly below it */
-  renderBelow?(node: NodeDefinition): ReactNode;
+  renderBelow?: RenderBelow;
   createNode?(choice: workflow.NodeChoice, definition: WorkflowDefinition): NodeDefinition;
   className?: string;
   ref?: Ref<WorkflowGraphHandle>;
@@ -113,7 +113,7 @@ function FlowGraph(props: WorkflowGraphProps) {
     const size = { width: NODE_WIDTH, height: cardHeight(card) };
     const point = placeAfter({
       source,
-      when: typeof output.when === 'boolean' ? output.when : undefined,
+      when: output.when === undefined ? undefined : output.when !== 'default',
       size,
       others: [...boxes.values()],
     });
@@ -183,7 +183,7 @@ function FlowGraph(props: WorkflowGraphProps) {
             forceColorMode={scheme}
           >
             <Background gap={16} size={1} />
-            <FlowControls fit={FIT_VIEW} />
+            <FlowControls fit={FIT_VIEW} onAutoFitChange={canvas.setAutoFit} />
             {editable && definition.nodes.length > 0 ? (
               <Panel position="top-right">
                 <Button title={t('graph.arrangeHint')} onClick={canvas.arrange}>
@@ -279,13 +279,14 @@ function NodeList({ definition, selected = null, onSelect, renderBelow, marks, c
       >
         {t('start.title')}
       </button>
+      {renderBelow?.({ id: workflow.START_BLOCK_ID, name: t('start.title') })}
       <ul aria-label={t('graph.list')} className="flex flex-col gap-2">
         {definition.nodes.map((node) => (
           <li key={node.id} data-mark={own(marks, node.id)}>
             <button type="button" aria-pressed={node.id === selected} onClick={() => onSelect?.(node.id)}>
               {workflow.nodeName(node)}
             </button>
-            {renderBelow?.(node)}
+            {renderBelow?.({ id: node.id, name: workflow.nodeName(node) })}
           </li>
         ))}
       </ul>

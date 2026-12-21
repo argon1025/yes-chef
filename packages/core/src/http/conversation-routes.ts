@@ -1,17 +1,19 @@
+import { compositionBody, reviewBody } from './input.js';
 import type { Context, Hono } from 'hono';
 import { z } from 'zod';
 import type { HumanAction, TaskStatus } from '../api-types.js';
 import type { ConversationApi } from '../engine/types.js';
 import { defined } from '../json.js';
 import { body, flag, text } from './body.js';
+import { registerFileRoutes } from './file-routes.js';
 import { BadRequest } from './errors.js';
 
 const status = z
   .enum(['queued', 'running', 'action-required', 'stopped', 'finished'] satisfies TaskStatus[])
   .optional();
-const actions = ['proceed', 'rerun', 'resume'] as const satisfies readonly HumanAction[];
+const actions = ['rerun', 'resume'] as const satisfies readonly HumanAction[];
 const note = z.strictObject({ memo: text.optional() });
-const message = z.object({ text, display: text.optional() });
+const message = z.object({ run: text, text, display: text.optional() });
 const chatMessage = z.strictObject({
   text,
   permission: text.optional(),
@@ -34,6 +36,7 @@ function after(c: Context) {
 }
 
 export function registerConversationRoutes(app: Hono, engine: ConversationApi) {
+  registerFileRoutes(app, engine);
   app.get('/api/tasks', (c) => {
     const raw = c.req.query('status');
     const parsed = status.safeParse(raw);
@@ -48,12 +51,19 @@ export function registerConversationRoutes(app: Hono, engine: ConversationApi) {
     return c.json(await engine.getTaskEvents(c.req.param('id'), cursor, ...(limit ? [Number(limit)] : [])));
   });
   app.post('/api/tasks/:id/message', async (c) => {
-    const { text, display } = await body(c, message);
-    return c.json(await engine.sendMessage(c.req.param('id'), text, display));
+    const { run, text, display } = await body(c, message);
+    return c.json(await engine.sendMessage(c.req.param('id'), run, text, display));
   });
-  app.post('/api/tasks/:id/input', async (c) => {
-    const { run, value } = await body(c, z.strictObject({ run: text, value: text }));
-    return c.json(await engine.submitInput(c.req.param('id'), run, value));
+  app.post('/api/tasks/:id/proceed', async (c) =>
+    c.json(await engine.proceed(c.req.param('id'), (await body(c, z.strictObject({ run: text }))).run)),
+  );
+  app.post('/api/tasks/:id/compose', async (c) => {
+    const { run, draft } = await body(c, compositionBody);
+    return c.json(await engine.submitComposition(c.req.param('id'), run, draft));
+  });
+  app.post('/api/tasks/:id/review', async (c) => {
+    const { run, ...decision } = await body(c, reviewBody);
+    return c.json(await engine.submitReview(c.req.param('id'), run, decision));
   });
   for (const action of ['interrupt', 'close'] as const) {
     app.post(`/api/tasks/:id/${action}`, async (c) => {
@@ -97,6 +107,13 @@ export function registerConversationRoutes(app: Hono, engine: ConversationApi) {
     return c.json(await engine.getRunContext(c.req.param('run'), view));
   });
   app.get('/api/runs/:run/results/:node', (c) => c.json(engine.getRunResult(c.req.param('run'), c.req.param('node'))));
+  app.get('/api/runs/:run/history', (c) => c.json(engine.getRunHistory(c.req.param('run'))));
+  app.get('/api/runs/:run/rounds/:round', (c) => {
+    const { run, round } = c.req.param();
+    if (!/^[1-9]\d*$/.test(round) || !Number.isSafeInteger(Number(round)))
+      throw new BadRequest('round must be a positive integer.');
+    return c.json(engine.getRunHistory(run, Number(round)));
+  });
   app.post('/api/runs/:run/done', async (c) =>
     c.json(await engine.declareDone(c.req.param('run'), (await body(c, done)).result)),
   );

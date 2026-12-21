@@ -16,12 +16,13 @@ describe('useRoute', () => {
     const { result } = renderHook(() => useRoute());
     expect(result.current).toEqual({ name: 'home' });
 
-    navigate({ name: 'workflow', id: 'pr-review', task: 't1' });
+    navigate({ name: 'task', list: 'tasks', id: 'pr-review', task: 't1' });
 
     // Hash change events are handled on the next tick, similar to a browser.
     await waitFor(() =>
       expect(result.current).toEqual({
-        name: 'workflow',
+        name: 'task',
+        list: 'tasks',
         id: 'pr-review',
         task: 't1',
       }),
@@ -46,15 +47,17 @@ describe('navigate', () => {
     expect(window.location.hash).toBe('#/workflows/pr-review/edit');
   });
 
-  it('navigates to address showing task conversation in dashboard', async () => {
+  it('opens the filtered task list using its own address', async () => {
     const { result } = renderHook(() => useRoute());
-
-    navigate({ name: 'home', task: 't1' });
-
-    expect(window.location.hash).toBe('#/?task=t1');
-    await waitFor(() =>
-      expect(result.current).toEqual({ name: 'home', task: 't1' }),
-    );
+    const to = {
+      name: 'workflow-tasks',
+      id: 'test',
+      list: 'tasks',
+      node: '@entry',
+    } as const;
+    navigate(to);
+    expect(window.location.hash).toBe('#/workflows/test/tasks?node=%40entry');
+    await waitFor(() => expect(result.current).toEqual(to));
   });
 
   it('encodes ID when navigating to plugin details', async () => {

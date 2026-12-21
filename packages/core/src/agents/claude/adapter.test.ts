@@ -705,6 +705,7 @@ describe('before tool usage hook', () => {
       'yes-chef context',
       'yes-chef context --map',
       'yes-chef context --output',
+      'yes-chef task --round 2',
     ]) {
       expect(await runHook(hook, preToolInput(command))).toMatchObject({
         hookSpecificOutput: { permissionDecision: 'allow' },
@@ -716,6 +717,9 @@ describe('before tool usage hook', () => {
     for (const command of [
       'yes-chef task',
       'yes-chef task --result plan',
+      'yes-chef task --round 0',
+      'yes-chef task --round 1;echo bad',
+      'yes-chef task --round 2 extra',
       'yes-chef help workflow',
       'yes-chef context --map --output',
       'yes-chef context --unknown',
@@ -866,11 +870,100 @@ describe('handles stop hook', () => {
 });
 
 describe('AgentRun', () => {
+  async function acknowledgeFirstMessage(t: ReturnType<typeof setup>) {
+    await tick();
+    t.output.push(
+      sdk({
+        type: 'assistant',
+        parent_tool_use_id: null,
+        user_message_uuids: [t.received[0]!.uuid],
+        message: { content: [] },
+      }),
+    );
+    await tick();
+  }
+
+  it('serializes early inputs when results have no message IDs', async () => {
+    const t = setup();
+    const run = t.start();
+    const result = sdk({ type: 'result', subtype: 'success', is_error: false });
+    run.send('Initial');
+    run.send('First');
+    run.send('Second');
+    await tick();
+    expect(t.received).toHaveLength(1);
+    for (const next of ['First', 'Second']) {
+      t.output.push(result);
+      await tick();
+      expect(t.received.at(-1)!.message.content).toBe(next);
+      expect(t.events.at(-1)).toEqual({ type: 'turn-continued' });
+    }
+    t.output.push(result);
+    await tick();
+    expect(t.events.at(-1)).toEqual({ type: 'turn-end', ok: true });
+  });
+
+  it('keeps the process alive until a result covers the last queued message', async () => {
+    const t = setup();
+    const run = t.start();
+    run.send('Initial');
+    run.send('First follow-up');
+    run.send('Second follow-up');
+    await acknowledgeFirstMessage(t);
+    const ids = t.received.map((message) => message.uuid);
+    const result = { type: 'result', subtype: 'success', is_error: false };
+    t.output.push(
+      sdk({
+        ...result,
+        user_message_uuid: ids[0],
+        user_message_uuids: [ids[0]],
+      }),
+    );
+    await tick();
+    expect(t.events).toEqual([{ type: 'turn-continued' }]);
+    t.output.push(
+      sdk({
+        ...result,
+        user_message_uuid: ids[1],
+        user_message_uuids: ids.slice(1),
+        total_cost_usd: 2,
+      }),
+    );
+    await tick();
+    expect(t.events).toEqual([
+      { type: 'turn-continued' },
+      { type: 'turn-end', ok: true, sessionCostUsd: 2 },
+    ]);
+    expect(t.received).toHaveLength(3);
+  });
+
+  it('does not wait for queued messages after a failed result', async () => {
+    const t = setup();
+    const run = t.start();
+    run.send('Initial');
+    run.send('Next');
+    await tick();
+    t.output.push(
+      sdk({
+        type: 'result',
+        subtype: 'success',
+        is_error: true,
+        result: 'Failed',
+        user_message_uuid: t.received[0]!.uuid,
+      }),
+    );
+    await tick();
+    expect(t.events).toEqual([
+      { type: 'turn-end', ok: false, message: 'Failed' },
+    ]);
+  });
+
   it('appends sent text to user message in same process', async () => {
     const t = setup();
     const run = t.start();
 
     run.send('Start the node');
+    await acknowledgeFirstMessage(t);
     run.send('second');
     await tick();
 

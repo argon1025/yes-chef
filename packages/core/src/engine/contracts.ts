@@ -7,15 +7,8 @@ import type { AppConfig } from '../config/types.js';
 import type { Notification } from '../nodes/types.js';
 import type { PluginMeta, ProfileDetailDef } from '../plugins/types.js';
 import type { ChatEvent, ChatRecord, RunRecord, TaskEvent, TaskLast, TaskRecord } from '../records.js';
-import type {
-  Issue,
-  ListItem,
-  TriggerDefinition,
-  PluginNodeShape,
-  PluginSourceShape,
-  WorkflowDefinition,
-  WorkflowUi,
-} from '../workflow/types.js';
+import type { ListItem, TriggerDefinition, WorkflowDefinition, WorkflowUi } from '@yes-chef/workflow';
+import type { Issue, PluginNodeShape, PluginSourceShape } from '../workflow/types.js';
 import type { JsonSchema, JsonValue } from '../json.js';
 
 export type {
@@ -48,6 +41,9 @@ export type {
   TaskGroup,
   CurrentRun,
   RunRecord,
+  ResultFile,
+  CompositionRequest,
+  ReviewRequest,
   TaskProgress,
   TaskLast,
   TaskRecord,
@@ -76,8 +72,18 @@ export type {
   AgentSettings,
   PluginNode,
   ConditionOp,
-  ConditionNode,
-  UserInputNode,
+  BranchCase,
+  ComposeNode,
+  ReviewNode,
+  Draft,
+  ValueRef,
+  ReviewDecision,
+  Location,
+  RoundInput,
+  FeedbackTarget,
+  Round,
+  HistoryEntry,
+  SessionPolicy,
   SwitchNode,
   EndNode,
   NodeDefinition,
@@ -89,12 +95,8 @@ export type {
   AgentSource,
   TriggerDefinition,
   ListItem,
-  Issue,
-  ValidationResult,
-  PluginNodeShape,
-  PluginSourceShape,
-  ProfileRef,
-} from '../workflow/types.js';
+} from '@yes-chef/workflow';
+export type { Issue, ValidationResult, PluginNodeShape, PluginSourceShape, ProfileRef } from '../workflow/types.js';
 
 export interface PluginFolder {
   path: string;
@@ -167,6 +169,7 @@ export interface CreateTaskRequest {
 }
 
 export interface TaskDetail {
+  definition?: WorkflowDefinition;
   task: TaskRecord;
   results: Record<string, { name: string; result: JsonValue }>;
   runs: RunRecord[];
@@ -177,7 +180,7 @@ export type RunContextView = 'summary' | 'map' | 'output';
 export interface RunSummary {
   workflow: { id: string; name: string };
   task: Pick<TaskRecord, 'id' | 'title' | 'status' | 'reason' | 'progress'> & { trigger: TriggerDefinition['on'] };
-  node: { id: string; name: string; sessionFrom?: string; pauseAfter: boolean; previous?: string; next: string[] };
+  node: { id: string; name: string; round: number; sessionFrom?: string; previous?: string; next: string[] };
   paths: { workspace: string; shared: string };
 }
 
@@ -186,7 +189,7 @@ export interface RunMap {
   current: string;
   /** Completed node IDs in execution order. A re-run can repeat a node. */
   completed: string[];
-  nodes: { id: string; name: string; type: RunRecord['type']; pauseAfter?: boolean }[];
+  nodes: { id: string; name: string; type: RunRecord['type'] }[];
   edges: WorkflowDefinition['edges'];
 }
 
@@ -229,6 +232,7 @@ export type StreamEvent =
    */
   | { type: 'task-event'; taskId: string; event: TaskEvent; last?: TaskLast }
   | { type: 'workflows' }
+  | { type: 'tasks-deleted'; taskIds: string[] }
   | { type: 'list'; workflow: string; trigger: string; list: ListState }
   | { type: 'notification'; notification: Notification }
   | { type: 'config'; config: AppConfig }

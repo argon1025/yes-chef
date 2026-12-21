@@ -11,7 +11,7 @@ import {
 import { mergeEnv, type Env } from '../env.js';
 import { itemEvent } from './events.js';
 import { createModelList } from './models.js';
-import { CodexServer } from './server.js';
+import { CodexRequestError, CodexServer, RPC_TIMEOUT_MS } from './server.js';
 import { cliTool, handleRequest, type Cli } from './tools.js';
 
 const DEFAULT_MODE = 'workspace-write';
@@ -47,6 +47,9 @@ function start(cli: Cli, env: Env, options: StartOptions, handlers: Handlers): A
   let closed = false;
   let threadId: string | undefined;
   let active: { id?: string } | undefined;
+  let pendingInputs = 0;
+  let completed = false;
+  let releaseSteer: (() => void) | undefined;
   let compacting: PromiseWithResolvers<void> | undefined;
   let tokens: number | undefined;
   let preTokens: number | undefined;
@@ -67,6 +70,7 @@ function start(cli: Cli, env: Env, options: StartOptions, handlers: Handlers): A
   function close() {
     if (closed) return;
     closed = true;
+    releaseSteer?.();
     compacting?.resolve();
     server.close();
   }
@@ -129,6 +133,9 @@ function start(cli: Cli, env: Env, options: StartOptions, handlers: Handlers): A
         if (compacting) {
           compacting.resolve();
           compacting = undefined;
+        } else if (pendingInputs) {
+          completed = true;
+          releaseSteer?.();
         } else emit({ type: 'turn-end', ok: true });
         return;
       }
@@ -154,17 +161,50 @@ function start(cli: Cli, env: Env, options: StartOptions, handlers: Handlers): A
     }
   }
 
+  // The rejection may precede turn/completed. Only retry an explicitly refused input
+  // after a successful completion, never after a timeout or an interrupted turn.
+  function waitForSteerCompletion(error: unknown) {
+    if (!(error instanceof CodexRequestError) || error.code !== -32600 || error.message !== 'no active turn to steer')
+      throw error;
+    if (completed || closed) return;
+    return new Promise<void>((resolve) => {
+      const timeout = setTimeout(() => fail(error), RPC_TIMEOUT_MS);
+      releaseSteer = () => {
+        clearTimeout(timeout);
+        releaseSteer = undefined;
+        resolve();
+      };
+    });
+  }
+
   // Additional messages sent before receiving the start response are passed in order during the same turn.
   let queue = open().catch(fail);
   return {
     send(text) {
+      // Count synchronously: completion can arrive before this queued callback or the steer response.
+      pendingInputs++;
       queue = queue
         .then(async () => {
           if (closed) return;
           const input = [{ type: 'text', text, text_elements: [] }];
           if (active?.id) {
-            await server.call('turn/steer', { threadId, input, expectedTurnId: active.id });
-            return;
+            try {
+              await server.call('turn/steer', { threadId, input, expectedTurnId: active.id });
+              pendingInputs--;
+              if (completed && !pendingInputs) {
+                completed = false;
+                emit({ type: 'turn-end', ok: true });
+              }
+              return;
+            } catch (error) {
+              await waitForSteerCompletion(error);
+              if (closed) return;
+            }
+          }
+          pendingInputs--;
+          if (completed) {
+            completed = false;
+            emit({ type: 'turn-continued' });
           }
           // Even if both response and completion notification arrive through the same buffer, the terminated turn
           // ID does not get revived.

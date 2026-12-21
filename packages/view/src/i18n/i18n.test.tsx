@@ -32,24 +32,16 @@ describe('createT', () => {
   );
 
   it.each([
-    ['ko', '실행 중', '진행 중', '확인 필요', '열린 작업', '작업 히스토리'],
-    [
-      'en',
-      'Running',
-      'Active',
-      'Needs attention',
-      'Open tasks',
-      'Task history',
-    ],
+    ['ko', '실행 중', '확인 필요', '진행 중인 작업', '히스토리'],
+    ['en', 'Running', 'Needs attention', 'In progress', 'History'],
   ] as const)(
-    'distinguishes task state, aggregation, and list name in %s',
-    (language, running, active, attention, open, history) => {
+    'distinguishes task status and the two workflow lists in %s',
+    (language, running, attention, open, history) => {
       const t = createT(language);
       expect(t('status.running')).toBe(running);
-      expect(t('screen.dashboard.active')).toBe(active);
-      expect(t('screen.dashboard.attention')).toBe(attention);
-      expect(t('tasks.running')).toBe(open);
-      expect(t('tasks.history')).toBe(history);
+      expect(t('tasks.attention')).toBe(attention);
+      expect(t('tasks.activeList')).toBe(open);
+      expect(t('tasks.historyList')).toBe(history);
     },
   );
 
@@ -74,7 +66,7 @@ describe('createT', () => {
 
   it.each(LANGUAGES)('includes the shared UI vocabulary for %s', (language) => {
     const t = createT(language);
-    const nodeTypes: NodeType[] = ['agent', 'condition', 'plugin'];
+    const nodeTypes: NodeType[] = ['agent', 'switch', 'plugin'];
     // The screen shows triggers triggered by start mode (`on`), and only lists with direct triggers are shown
     // separately in list selection.
     const triggerTypes: (TriggerOn | 'list')[] = [
@@ -128,8 +120,8 @@ describe('diagnostics', () => {
       code: 'cycle',
       message: 'Workflows cannot contain cycles.',
     };
-    expect(ko(cycle)).toBe('워크플로에 순환 연결을 만들 수 없습니다.');
-    expect(en(cycle)).toBe('The workflow cannot contain a cycle.');
+    expect(ko(cycle)).toBe('다음 노드 연결로 순환 경로를 만들 수 없습니다.');
+    expect(en(cycle)).toBe('A forward path cannot contain a cycle.');
     const issue = {
       code: 'select-model',
       message: 'triggers[1].from.agent.model: Select a model.',

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { createT } from '../i18n';
 import { pluginList } from '../test/records';
-import { nodeChoices } from './choices';
+import { agent, condition, definitionOf, edges } from './fixtures';
+import { connectionChoices, nodeChoices } from './choices';
 import { filterChoices } from '../ui/filter';
 
 const t = createT('ko');
@@ -9,10 +10,27 @@ const groups = nodeChoices(pluginList(), t);
 const names = (list: ReturnType<typeof nodeChoices>) =>
   list.map((group) => [group.label, group.items.map((item) => item.name)]);
 
+it('keeps earlier steps out of normal connection choices', () => {
+  const def = definitionOf({
+    nodes: [
+      agent('Make'),
+      { id: 'choose', type: 'compose', question: 'Decide', name: 'Choose' },
+      condition('check'),
+      agent('Send'),
+    ],
+    edges: [
+      ...edges('Make>choose', 'choose>check', 'check>Send:match'),
+      { from: 'choose', to: 'Make', repeat: { session: 'new' } },
+    ],
+  });
+  expect(
+    connectionChoices(def, 'choose', t).map((item) => item.connectTo),
+  ).toEqual(['check', 'Send']);
+});
 describe('nodeChoices', () => {
   it('lists built-ins before plugin groups', () => {
     expect(names(groups)).toEqual([
-      ['기본', ['에이전트', '조건', '사용자 입력', '다중 분기', '종료']],
+      ['기본', ['에이전트', '회차 검토', '결과 구성', '분기', '종료']],
       ['셰프의 도구', ['알림 보내기']],
       ['Telegram', ['메시지 전송']],
     ]);
@@ -23,8 +41,8 @@ describe('nodeChoices', () => {
       groups.flatMap((group) => group.items.map((item) => item.choice)),
     ).toEqual([
       { type: 'agent' },
-      { type: 'condition' },
-      { type: 'user-input' },
+      { type: 'review' },
+      { type: 'compose' },
       { type: 'switch' },
       { type: 'end' },
       { type: 'plugin', use: 'chef-core/notify', title: '알림 보내기' },
@@ -35,8 +53,8 @@ describe('nodeChoices', () => {
   it('adds a one-line description for each item', () => {
     expect(groups[0]?.items.map((item) => item.description)).toEqual([
       '에이전트가 프롬프트에 따라 작업을 실행합니다.',
-      '값을 비교해 결과에 따라 참 또는 거짓 분기로 진행합니다.',
-      '사용자가 직접 입력하거나 선택지 하나를 고를 때까지 기다립니다.',
+      '결과를 확인하고 피드백을 보내거나 다음 단계로 넘어갑니다.',
+      '이전 결과를 선택하거나 직접 입력해 다음 단계에 전달합니다.',
       '값이 일치하는 경로 하나를 따라갑니다. 일치하는 값이 없으면 기본 경로로 진행합니다.',
       '작업을 정상 종료하거나 실패로 마칩니다. 메모를 남길 수 있습니다.',
     ]);
@@ -57,7 +75,7 @@ describe('nodeChoices', () => {
 
   it('keeps only the default bundle if no plugin is received or if the node does not exist', () => {
     expect(names(nodeChoices([], t))).toEqual([
-      ['기본', ['에이전트', '조건', '사용자 입력', '다중 분기', '종료']],
+      ['기본', ['에이전트', '회차 검토', '결과 구성', '분기', '종료']],
     ]);
   });
 });
@@ -78,8 +96,8 @@ describe('filterChoices', () => {
   });
 
   it('retains only items that contain all the specified words', () => {
-    expect(names(filterChoices(groups, '참 비교'))).toEqual([
-      ['기본', ['조건']],
+    expect(names(filterChoices(groups, '일치 경로'))).toEqual([
+      ['기본', ['분기']],
     ]);
   });
 

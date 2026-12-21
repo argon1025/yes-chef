@@ -13,7 +13,7 @@ const at = (minute: number) =>
   `2026-12-11T00:${String(minute).padStart(2, '0')}:00.000Z`;
 
 describe('summarizeTasks', () => {
-  it('counts running and queued tasks as active globally and per workflow', () => {
+  it('counts running and queued tasks as active per workflow', () => {
     const summary = summarizeTasks([
       task({ id: 'a', workflow: 'dev', status: 'running' }),
       task({ id: 'b', workflow: 'dev', status: 'queued' }),
@@ -28,9 +28,8 @@ describe('summarizeTasks', () => {
       task({ id: 'e', workflow: 'dev', status: 'finished', reason: 'closed' }),
     ]);
 
-    expect(summary.active).toBe(4);
-    expect(summary.byWorkflow.get('dev')?.active).toBe(2);
-    expect(summary.byWorkflow.get('review')).toEqual({
+    expect(summary.get('dev')?.active).toBe(2);
+    expect(summary.get('review')).toEqual({
       active: 2,
       attention: [],
     });
@@ -46,11 +45,10 @@ describe('summarizeTasks', () => {
   ])('%o task requires confirmation', (state) => {
     const summary = summarizeTasks([task({ workflow: 'dev', ...state })]);
 
-    expect(summary.byWorkflow.get('dev')).toEqual({
+    expect(summary.get('dev')).toEqual({
       active: 0,
       attention: [task({ workflow: 'dev', ...state })],
     });
-    expect(summary.active).toBe(0);
   });
 
   it('tasks requiring confirmation are ordered by most recent change', () => {
@@ -70,15 +68,16 @@ describe('summarizeTasks', () => {
       }),
     ]);
 
-    expect(
-      summary.byWorkflow.get('pr-review')?.attention.map(({ id }) => id),
-    ).toEqual(['new', 'mid', 'old']);
+    expect(summary.get('pr-review')?.attention.map(({ id }) => id)).toEqual([
+      'new',
+      'mid',
+      'old',
+    ]);
   });
 
   it('omits workflows with only completed tasks', () => {
     expect(
-      summarizeTasks([task({ status: 'finished', reason: 'done' })]).byWorkflow
-        .size,
+      summarizeTasks([task({ status: 'finished', reason: 'done' })]).size,
     ).toBe(0);
   });
 });

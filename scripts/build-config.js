@@ -2,7 +2,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { argv } from 'node:process';
 import { URL } from 'node:url';
 import { nodeCli } from '../packages/core/src/agents/node-cli.ts';
-import { ID_PATTERN } from '../packages/core/src/identifiers.ts';
+import { ID_PATTERN } from '../packages/workflow/src/identifiers.ts';
 import { parseMarkets } from '../packages/core/src/plugins/market-config.ts';
 import { parseEnv } from 'node:util';
 

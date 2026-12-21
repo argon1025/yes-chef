@@ -332,6 +332,7 @@ describe('startCore', () => {
     await core!.engine.idle();
     expect((await readdir(dir)).sort()).toEqual([
       'events.jsonl',
+      'plan.json',
       'task.json',
       'workspace',
     ]);

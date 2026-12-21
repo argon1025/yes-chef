@@ -3,7 +3,7 @@ import type {
   ItemSource,
   ListItem,
   TriggerDefinition,
-} from '../workflow/types.js';
+} from '@yes-chef/workflow';
 import { CoreError } from '../errors.js';
 import {
   fixedItems,

@@ -1,13 +1,18 @@
 import type { Translate } from '../i18n';
 import type { HumanAction as TaskAction, NodeType, TaskRecord } from '@yes-chef/core/api';
 
-export function taskActions({ status, reason }: Pick<TaskRecord, 'status' | 'reason'>): TaskAction[] {
+export function taskActions({
+  status,
+  reason,
+  current,
+}: Pick<TaskRecord, 'status' | 'reason'> & Partial<Pick<TaskRecord, 'current'>>): TaskAction[] {
   switch (status) {
     case 'queued':
     case 'running':
       return ['interrupt', 'close'];
     case 'action-required':
       if (reason === 'approval') return ['interrupt', 'close'];
+      if (current?.composition || current?.review) return ['close'];
       if (reason === 'review') return ['proceed', 'rerun', 'close'];
       return ['rerun', 'close'];
     case 'stopped':
@@ -33,7 +38,7 @@ type MessageBlock =
   | { reason: 'not-agent'; type: NodeType };
 
 export function messageBlock(task: Pick<TaskRecord, 'status' | 'current' | 'reason'>): MessageBlock | null {
-  if (task.status === 'finished') return { reason: 'finished' };
+  if (task.status === 'finished' || task.current?.done) return { reason: 'finished' };
   if (task.status === 'queued') return { reason: 'queued' };
   if (!task.current) return { reason: 'no-node' };
   if (task.current.type !== 'agent') {

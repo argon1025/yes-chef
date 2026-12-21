@@ -23,8 +23,8 @@ export function nextId(taken: Iterable<string>, prefix: string): string {
 
 const NODE_ID_PREFIX: Record<Api.NodeType, string> = {
   agent: 'agent',
-  condition: 'cond',
-  'user-input': 'ask',
+  compose: 'compose',
+  review: 'review',
   switch: 'switch',
   end: 'end',
   plugin: 'plugin',
@@ -69,11 +69,11 @@ export function newNode(choice: NodeChoice, base: Api.WorkflowDefinition, t: Tra
   if (type === 'plugin') return { id, type, name: choice.title, use: choice.use };
   const number = base.nodes.filter((node) => node.type === type).length + 1;
   const name = t('screen.editor.newNodeName', { type: t(`nodeType.${type}`), number });
-  if (type === 'user-input') return { id, type, name, question: '' };
+  if (type === 'compose' || type === 'review')
+    return { id, type, name, question: t(type === 'review' ? 'review.default' : 'compose.default') };
   if (type === 'end') return { id, type, name, outcome: 'done' };
   if (type === 'switch') return { id, type, name, left: INPUT_REF, cases: [{ id: 'case1', value: '' }] };
-  if (type === 'agent') return { id, type, name, agent: '', model: '', prompt: '' };
-  return { id, type, name, left: INPUT_REF, op: 'eq', right: '' };
+  return { id, type, name, agent: '', model: '', prompt: '' };
 }
 
 export function duplicateNode(node: Api.NodeDefinition, base: Api.WorkflowDefinition, t: Translate) {

@@ -26,6 +26,7 @@ interface PickerProps<T extends PickerItem> extends PickerOptions {
   empty: string;
   groups: PickerGroup<T>[];
   icon?(item: T): ReactNode;
+  renderName?(item: T): ReactNode;
   onPick(item: T): void;
   optionClass?: string;
 }
@@ -81,8 +82,14 @@ export function Picker<T extends PickerItem>({ groups, onPick, onClose, ignore, 
       >
         {ui.icon?.(item)}
         <span className="flex min-w-0 flex-1 flex-col">
-          <span className="yc-picker-name truncate text-[13px] leading-[18px] font-medium text-w-fg" title={item.name}>
-            {item.name}
+          <span
+            className={cx(
+              'yc-picker-name text-[13px] leading-[18px] font-medium text-w-fg',
+              ui.renderName ? 'wrap-anywhere' : 'truncate',
+            )}
+            title={ui.renderName ? undefined : item.name}
+          >
+            {ui.renderName?.(item) ?? item.name}
           </span>
           {item.description && (
             <span

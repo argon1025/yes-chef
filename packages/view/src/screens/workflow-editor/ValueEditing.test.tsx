@@ -36,6 +36,9 @@ const builtinLabels = [
   '워크플로 이름',
   '현재 노드 이름',
   '시작 방식',
+  '회차 입력',
+  '회차 번호',
+  '실행 이력',
 ];
 
 /**
@@ -59,11 +62,10 @@ const definition: WorkflowDefinition = workflowDefinition({
     },
     {
       id: 'cond_mine',
-      type: 'condition',
+      type: 'switch',
       name: 'Is it mine',
       left: 'agent_review.mine',
-      op: 'eq',
-      right: true,
+      cases: [{ id: 'match', op: 'eq', value: true }],
     },
     {
       id: 'plugin_send',
@@ -95,8 +97,8 @@ const definition: WorkflowDefinition = workflowDefinition({
   ],
   edges: [
     { from: 'agent_review', to: 'cond_mine' },
-    { from: 'cond_mine', to: 'plugin_send', when: true },
-    { from: 'cond_mine', to: 'plugin_notify', when: false },
+    { from: 'cond_mine', to: 'plugin_send', when: 'match' },
+    { from: 'cond_mine', to: 'plugin_notify', when: 'default' },
     { from: 'plugin_send', to: 'plugin_notify' },
     { from: 'plugin_notify', to: 'agent_check' },
   ],
@@ -155,12 +157,12 @@ describe('connects editor value', () => {
     const form = within(panel());
 
     const text = form.getByRole('textbox', { name: '텍스트 (필수)' });
-    expect(text).toHaveTextContent('Result: Review 결과 · summary (ghost · x)');
-    expect(chipsIn(text)).toEqual(['Review 결과 · summary', 'ghost · x']);
-    expect(text.querySelector('[data-problem]')).toHaveTextContent('ghost · x');
+    expect(text).toHaveTextContent('Result: {Review.summary} ({ghost.x})');
+    expect(chipsIn(text)).toEqual(['{Review.summary}', '{ghost.x}']);
+    expect(text.querySelector('[data-problem]')).toHaveTextContent('{ghost.x}');
     // There's a chip showing inputs not in the schema, along with a button to remove them.
     const legacy = form.getByRole('group', { name: 'legacy' });
-    expect(chipsIn(legacy)).toEqual(['Is it mine 결과 · 전체']);
+    expect(chipsIn(legacy)).toEqual(['{Is it mine.전체}']);
 
     // If only opened and not saved, the input values remain unchanged.
     await userEvent.click(screen.getByRole('button', { name: '저장' }));
@@ -210,7 +212,10 @@ describe('connects editor value', () => {
     const text = within(panel()).getByRole('textbox', {
       name: '텍스트 (필수)',
     });
-    expect(chipsIn(text)).toEqual(['Code review 결과 · summary', 'ghost · x']);
+    expect(chipsIn(text)).toEqual(['{Code review.summary}', '{ghost.x}']);
+    const ref = text.querySelector('[data-ref="agent_review.summary"]');
+    expect(ref).toHaveAttribute('contenteditable', 'false');
+    expect(ref?.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
     await waitFor(() => {
       const last = requests
         .filter((request) => request.url === '/api/workflows/validate')
@@ -306,7 +311,7 @@ describe('connects editor value', () => {
       screen.getByRole('button', { name: /^오류, Is it mine: 참조한 노드가/ }),
     );
     const left = within(panel()).getByRole('group', { name: '비교할 값' });
-    expect(left).toHaveTextContent('Review 결과 · mine');
+    expect(left).toHaveTextContent('{Review.mine}');
     expect(left).toHaveTextContent(
       '이 노드보다 먼저 실행될 수 없습니다. Review.mine',
     );
@@ -362,9 +367,9 @@ describe('connects editor value', () => {
     await pickNode('확인');
     const form = within(panel());
     const prompt = form.getByRole('textbox', { name: '프롬프트' });
-    expect(prompt).toHaveTextContent('Check Review 결과 · summary');
+    expect(prompt).toHaveTextContent('Check {Review.summary}');
     expect(prompt).not.toHaveTextContent('agent_review');
-    expect(chipsIn(prompt)).toEqual(['Review 결과 · summary']);
+    expect(chipsIn(prompt)).toEqual(['{Review.summary}']);
 
     await userEvent.click(
       form.getByRole('button', { name: '프롬프트에 변수 삽입' }),
@@ -397,10 +402,7 @@ describe('connects editor value', () => {
       within(list).getByRole('option', { name: 'Report 결과 · messageId' }),
     );
 
-    expect(chipsIn(prompt)).toEqual([
-      'Review 결과 · summary',
-      'Report 결과 · messageId',
-    ]);
+    expect(chipsIn(prompt)).toEqual(['{Review.summary}', '{Report.messageId}']);
     await waitFor(() => {
       const last = requests
         .filter((request) => request.url === '/api/workflows/validate')

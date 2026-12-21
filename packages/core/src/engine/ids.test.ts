@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ID_PATTERN } from '../identifiers.js';
+import { ID_PATTERN } from '@yes-chef/workflow';
 import { randomId } from './ids.js';
 
 describe('randomId', () => {

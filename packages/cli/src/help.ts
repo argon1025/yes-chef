@@ -17,7 +17,12 @@ const app: Entry[] = [
   },
   { usage: 'workflows', summary: 'List workflows.' },
   { usage: 'workflow <id>', summary: 'Read a definition, errors and warnings.' },
-  { usage: 'workflow schema', summary: 'Show the workflow JSON Schema.' },
+  {
+    usage: 'workflow schema',
+    summary: 'Show the workflow JSON Schema.',
+    detail:
+      'Define output schemas on agent and compose nodes. A review node needs one normal exit and one repeat edge to an earlier step. It produces no value. Each pass must satisfy the same schema. Use compose to build a new value from any completed nodes or rounds, with or without review. Mark individual file objects as in the example, including array items.',
+  },
   {
     usage: 'workflow validate < workflow.json',
     summary: 'Check a definition without saving or running.',
@@ -28,7 +33,7 @@ const app: Entry[] = [
     usage: 'workflow save [<id>] < workflow.json',
     summary: 'Create or replace a workflow.',
     detail:
-      'Check with yes-chef workflow validate first. Send only the full definition on stdin. Saving an existing ID replaces it immediately. Running tasks use the latest definition for output checks and transitions. Resuming keeps the current node’s agent, model and permissions. Rerunning starts it with the new settings.',
+      'Check with yes-chef workflow validate first. Send only the full definition on stdin. Omit the ID to create a workflow. Supplying an ID replaces that existing workflow for new tasks. Resuming or rerunning a node uses the workflow saved at task creation.',
   },
   { usage: 'plugins', summary: 'Installed nodes, sources and profile schemas.' },
   { usage: 'profiles', summary: 'Saved profiles with secret names only.' },

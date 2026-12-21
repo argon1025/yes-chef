@@ -2,7 +2,7 @@ import { own, setProperty, sameJson } from '../json';
 import type { Diagnostic, JsonObject, JsonSchema, JsonValue } from '@yes-chef/core/api';
 import { useId, useMemo, useState, type ReactNode } from 'react';
 import { useT } from '../i18n';
-import { Alert, Input, Select, Switch, Textarea } from '../ui';
+import { Alert, Input, MarkdownField, Select, Switch, Textarea } from '../ui';
 import { ArrayField } from './ArrayField';
 import { ProblemContext, useProblem, useProblems } from './problems';
 import { needsDraft, canEditItems, draftOf, readDraft, schemaFields, type Control, type Draft } from './schema';
@@ -131,6 +131,7 @@ function FieldEditor({ value, onChange, onProblemChange, emptyError, ...field }:
 
 interface DraftProps extends Props {
   value: Draft;
+  renderPreview?(text: string): ReactNode;
   onChange(value: Draft): void;
 }
 
@@ -140,6 +141,7 @@ export function DraftControl({
   items,
   value,
   onChange,
+  renderPreview,
   secretSaved,
   selectBoolean,
   rows,
@@ -151,6 +153,7 @@ export function DraftControl({
     return (
       <ArrayField
         {...common}
+        renderPreview={renderPreview}
         error={error}
         items={items}
         rows={Array.isArray(value) ? value : undefined}
@@ -203,5 +206,6 @@ export function DraftControl({
     );
   if (kind === 'number' || kind === 'integer')
     return <Input {...input} inputMode={kind === 'number' ? 'decimal' : 'numeric'} autoComplete="off" />;
+  if (renderPreview) return <MarkdownField {...input} rows={3} onChange={onChange} renderPreview={renderPreview} />;
   return <Input {...input} />;
 }

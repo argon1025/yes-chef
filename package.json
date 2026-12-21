@@ -1,7 +1,7 @@
 {
   "name": "yes-chef",
   "private": true,
-  "version": "0.0.2",
+  "version": "0.0.3",
   "license": "MIT",
   "type": "module",
   "repository": {
@@ -22,7 +22,7 @@
     "typecheck": "pnpm -r typecheck",
     "lint": "node scripts/build-config.js && eslint . && prettier --check .",
     "format": "prettier --write .",
-    "test:prompts": "pnpm --filter @yes-chef/cli test && pnpm --filter @yes-chef/core test src/prompts src/engine/run-context src/engine/history src/engine/node-runner src/engine/recovery src/engine/declare src/engine/agent-run src/engine/chats src/engine/lists src/engine/node-env src/http/app src/agents/claude src/agents/codex",
+    "test:prompts": "pnpm --filter @yes-chef/cli test && pnpm --filter @yes-chef/core test src/prompts src/engine/tasks src/engine/chats src/engine/lists src/engine/node-env src/http/app src/agents/claude src/agents/codex",
     "simulate:prompts": "pnpm --filter @yes-chef/cli build && pnpm --filter @yes-chef/core exec tsx src/test-support/prompt-scenarios.ts",
     "test:architecture": "node scripts/build-config.js && node --test test/*.test.js",
     "size": "node scripts/size.js"

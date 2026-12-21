@@ -13,7 +13,15 @@ import { useT } from '../../i18n';
 import { Link } from '../../router';
 import { formatCost } from '../../tasks/model';
 import { Button, EmptyState, QueryStatus, Icons } from '../../ui';
-import { ApprovalCard, type PendingApproval, buildChatTimeline, ConversationLog } from '../../conversation';
+import { renderMarkdownPreview } from '../../ui/MarkdownText';
+import {
+  MessageWait,
+  waitingSince,
+  ApprovalCard,
+  type PendingApproval,
+  buildChatTimeline,
+  ConversationLog,
+} from '../../conversation';
 import { ChatComposer, FixedAgent } from './ChatComposer';
 import { useTargets, type Targets } from './Targets';
 import { ChatRows } from './ChatRows';
@@ -48,6 +56,7 @@ function Conversation({ chat }: { chat: ChatRecord }) {
   const events = useChatEvents(chat.id);
   const workflows = useTargets();
   const approval = chat.status === 'approval' ? chat.approval : undefined;
+  const waiting = chat.status === 'running' && waitingSince(events.data);
   const rows = useMemo(
     () => buildChatTimeline(events.data ?? [], { approval: approval?.id ?? null }),
     [events.data, approval?.id],
@@ -68,13 +77,14 @@ function Conversation({ chat }: { chat: ChatRecord }) {
         ) : (
           <ChatRows rows={rows} workflows={workflows.items} />
         )}
-        {chat.status === 'running' ? (
+        {chat.status === 'running' && !waiting ? (
           <p className="w-shimmer mt-3.5 pl-8 text-[12.5px]" aria-hidden="true">
             {t('chatStatus.running')}
           </p>
         ) : null}
       </ConversationLog>
       <div className="ch-column flex shrink-0 flex-col gap-2.5 px-5 pb-3.5">
+        {waiting && <MessageWait since={waiting} />}
         {approval ? (
           // When a request changes, the reason for failing to respond to the previous request is discarded
           <ChatApproval key={approval.id} chatId={chat.id} approval={approval} />
@@ -118,7 +128,9 @@ function ExistingComposer({ chat, workflows }: { chat: ChatRecord; workflows: Ta
 
   return (
     <ChatComposer
+      renderPreview={renderMarkdownPreview}
       workflows={workflows}
+      questionPending={chat.status === 'approval' && !!chat.approval?.questions}
       agentField={<FixedAgent name={agent?.name ?? chat.agent} />}
       agent={agent}
       fixedModel

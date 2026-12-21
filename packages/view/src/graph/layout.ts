@@ -8,16 +8,15 @@ export function roundPoint({ x, y }: Point): Point {
   return { x: Math.round(x), y: Math.round(y) };
 }
 
-export const NODE_WIDTH = 280;
+export const NODE_WIDTH = 304;
 export const NODE_HEIGHT = 86;
 export const HANDLE_Y = 29;
-export const FALSE_HANDLE_Y = 72;
-export const COLUMN_GAP = 80;
+export const COLUMN_GAP = 72;
 export const ROW_GAP = 32;
 
 const DEFAULT_SIZE: Size = { width: NODE_WIDTH, height: NODE_HEIGHT };
 
-export const switchHandleY = (index: number) => 107 + 28 * index;
+export const switchHandleY = (index: number) => 108 + 28 * index;
 export function caseIndex(node: SwitchNode, id: string) {
   return id === 'default' ? node.cases.length : node.cases.findIndex((entry) => entry.id === id);
 }
@@ -35,10 +34,10 @@ export function layoutGraph(definition: WorkflowDefinition, sizes: Record<string
   const switches = new Map(definition.nodes.filter((n) => n.type === 'switch').map((n) => [n.id, n]));
   function rank({ from, when }: EdgeDefinition) {
     const node = switches.get(from);
-    return node && typeof when === 'string' ? caseIndex(node, when) : when === true ? 0 : when === undefined ? 1 : 2;
+    return node && typeof when === 'string' ? caseIndex(node, when) : 1;
   }
   const sorted = definition.edges
-    .filter((edge) => known.has(edge.from) && known.has(edge.to))
+    .filter((edge) => !edge.repeat && known.has(edge.from) && known.has(edge.to))
     .sort((a, b) => rank(a) - rank(b));
   const { order, depth, before } = layers(known.has(definition.start) ? [definition.start] : [], sorted);
   const columns: string[][] = [];
@@ -107,6 +106,14 @@ export function entryPositions(
   const gap = entries.length ? (entries.length - 1) * ROW_GAP : 0;
   const total = entries.reduce((sum, { id }) => sum + height(id), gap);
   let y = start.y - Math.round((total - height(entries[0]?.id ?? '')) / 2);
+  // Use the vertical span already occupied by the workflow before growing the graph around the entry point.
+  if (entries.length > 1) {
+    const bottom = Math.max(
+      start.y + height(START_BLOCK_ID),
+      ...definition.nodes.map(({ id }) => (own(positions, id)?.y ?? start.y) + height(id)),
+    );
+    y = Math.max(y, Math.min(start.y, bottom - total));
+  }
   const fixed = arrange
     ? []
     : [

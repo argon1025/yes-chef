@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { splitUse, useOf, USE_PATTERN } from './identifiers.js';
+import { splitUse, useOf, USE_PATTERN } from '@yes-chef/workflow';
 
 describe('splitUse', () => {
   it('splits by plugin ID and name', () => {

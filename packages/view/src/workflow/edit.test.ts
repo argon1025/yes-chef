@@ -5,23 +5,24 @@ import {
   connectNodes,
   edgeIds,
   removeElements,
+  setLoop,
   setNext,
 } from './edit';
 import { agent, condition, definitionOf, edges } from '../graph/fixtures';
 
 const chain = definitionOf({
   nodes: [agent('a'), condition('c'), agent('b')],
-  edges: edges('a>c', 'c>b:true'),
+  edges: edges('a>c', 'c>b:match'),
 });
 
 describe('edgeIds', () => {
   it('assigns unique IDs in order of definition for each connection', () => {
     const definition = definitionOf({
       nodes: [agent('a'), condition('c')],
-      edges: edges('a>c', 'c>a:true', 'a>c'),
+      edges: edges('a>c', 'c>a:match', 'a>c'),
     });
 
-    expect(edgeIds(definition)).toEqual(['a>c', 'c>a:true', 'a>c#2']);
+    expect(edgeIds(definition)).toEqual(['a>c', 'c>a:match', 'a>c#2']);
   });
 });
 
@@ -43,12 +44,17 @@ describe('connectNodes', () => {
     expect(definition.edges).toEqual([]);
   });
 
-  it('assigns true or false for each branch from a condition node', () => {
+  it('assigns a case ID or default for each branch from a condition node', () => {
     const added = definitionOf({
       nodes: [condition('c'), agent('x')],
     });
-    expect(connectNodes(added, { from: 'c', to: 'x', when: false })).toEqual({
-      definition: { ...added, edges: [{ from: 'c', to: 'x', when: false }] },
+    expect(
+      connectNodes(added, { from: 'c', to: 'x', when: 'default' }),
+    ).toEqual({
+      definition: {
+        ...added,
+        edges: [{ from: 'c', to: 'x', when: 'default' }],
+      },
     });
   });
 
@@ -58,8 +64,8 @@ describe('connectNodes', () => {
     });
   });
 
-  it('returns true or false output only once per branch', () => {
-    expect(connectNodes(chain, { from: 'c', to: 'b', when: true })).toEqual({
+  it('returns a case ID or default output only once per branch', () => {
+    expect(connectNodes(chain, { from: 'c', to: 'b', when: 'match' })).toEqual({
       problem: 'branch-used',
     });
   });
@@ -70,18 +76,32 @@ describe('connectNodes', () => {
     });
   });
 
-  it('keeps no cyclic connections', () => {
-    const open = definitionOf({
-      nodes: [agent('a'), condition('c'), agent('b')],
-      edges: edges('a>c', 'c>b:true'),
+  it('configures a review return without consuming the normal exit', () => {
+    const def = definitionOf({
+      nodes: [
+        agent('a'),
+        agent('b'),
+        { id: 'choose', type: 'review', name: 'Review', question: 'Summary?' },
+        agent('c'),
+      ],
+      edges: edges('a>b', 'b>choose', 'choose>c'),
     });
-
-    expect(connectNodes(open, { from: 'c', to: 'a', when: false })).toEqual({
-      problem: 'cycle',
-    });
-    expect(connectNodes(open, { from: 'b', to: 'b' })).toEqual({
-      problem: 'cycle',
-    });
+    expect(setLoop(def, 'choose', 'c')).toBe(def);
+    expect(setLoop(def, 'b', 'a')).toBe(def);
+    const loop = setLoop(def, 'choose', 'a', 'compact');
+    expect(loop.edges).toEqual([
+      ...def.edges,
+      { from: 'choose', to: 'a', repeat: { session: 'compact' } },
+    ]);
+    const moved = setLoop(loop, 'choose', 'b');
+    expect(moved.edges).toEqual([
+      ...def.edges,
+      { from: 'choose', to: 'b', repeat: { session: 'new' } },
+    ]);
+    expect(setLoop(moved, 'choose')).toEqual(def);
+    expect(
+      connectNodes(chain, { from: 'c', to: 'a', when: 'default' }),
+    ).toEqual({ problem: 'cycle' });
   });
 
   it('keeps redirecting to the first node from start block without additional connections', () => {
@@ -105,11 +125,11 @@ describe('connectNodes', () => {
     });
   });
 
-  it('keeps no true or false labels on outgoing connections from regular nodes', () => {
+  it('keeps no a case ID or default labels on outgoing connections from regular nodes', () => {
     const definition = definitionOf({ nodes: [agent('a'), agent('b')] });
 
     expect(
-      connectNodes(definition, { from: 'a', to: 'b', when: true }),
+      connectNodes(definition, { from: 'a', to: 'b', when: 'match' }),
     ).toEqual({
       definition: { ...definition, edges: [{ from: 'a', to: 'b' }] },
     });
@@ -130,12 +150,12 @@ describe('addAfter', () => {
     });
   });
 
-  it('returns true or false when transitioning from condition node branch', () => {
-    const result = addAfter(chain, agent('x'), { from: 'c', when: false });
+  it('returns a case ID or default when transitioning from condition node branch', () => {
+    const result = addAfter(chain, agent('x'), { from: 'c', when: 'default' });
 
     expect('definition' in result && result.definition.edges).toEqual([
       ...chain.edges,
-      { from: 'c', to: 'x', when: false },
+      { from: 'c', to: 'x', when: 'default' },
     ]);
   });
 
@@ -143,7 +163,7 @@ describe('addAfter', () => {
     expect(addAfter(chain, agent('x'), { from: 'a' })).toEqual({
       problem: 'output-used',
     });
-    expect(addAfter(chain, agent('x'), { from: 'c', when: true })).toEqual({
+    expect(addAfter(chain, agent('x'), { from: 'c', when: 'match' })).toEqual({
       problem: 'branch-used',
     });
   });
@@ -161,9 +181,11 @@ describe('addAfter', () => {
   });
 
   it('does not add a node with an existing ID', () => {
-    expect(addAfter(chain, agent('b'), { from: 'c', when: false })).toEqual({
-      problem: 'unknown-node',
-    });
+    expect(addAfter(chain, agent('b'), { from: 'c', when: 'default' })).toEqual(
+      {
+        problem: 'unknown-node',
+      },
+    );
   });
 });
 
@@ -180,18 +202,18 @@ describe('setNext', () => {
   });
 
   it('removes the output connection when a destination is cleared', () => {
-    expect(setNext(chain, { from: 'c', when: true, to: null })).toEqual({
+    expect(setNext(chain, { from: 'c', when: 'match', to: null })).toEqual({
       definition: { ...chain, edges: [{ from: 'a', to: 'c' }] },
     });
   });
 
   it('leaves connections from other branches untouched', () => {
-    const result = setNext(chain, { from: 'c', when: false, to: 'b' });
+    const result = setNext(chain, { from: 'c', when: 'default', to: 'b' });
 
     expect(result).toEqual({
       definition: {
         ...chain,
-        edges: [...chain.edges, { from: 'c', to: 'b', when: false }],
+        edges: [...chain.edges, { from: 'c', to: 'b', when: 'default' }],
       },
     });
   });
@@ -222,7 +244,7 @@ describe('removeElements', () => {
       ...chain,
       start: '',
       nodes: [condition('c'), agent('b')],
-      edges: edges('c>b:true'),
+      edges: edges('c>b:match'),
     });
   });
 
@@ -238,7 +260,7 @@ describe('removeElements', () => {
   });
 
   it('removes selected connection by ID', () => {
-    expect(removeElements(chain, { edges: ['c>b:true'] })).toEqual({
+    expect(removeElements(chain, { edges: ['c>b:match'] })).toEqual({
       ...chain,
       edges: [{ from: 'a', to: 'c' }],
     });
@@ -252,7 +274,7 @@ describe('removeElements', () => {
 it('uses a preceding user input as the switch source and reserves one connection per output', () => {
   const def = definitionOf({
     nodes: [
-      { id: 'ask', type: 'user-input', name: 'Review', question: 'Proceed?' },
+      { id: 'ask', type: 'compose', name: 'Review', question: 'Proceed?' },
       { id: 'finish', type: 'end', name: 'Finish', outcome: 'done' },
     ],
   });
@@ -270,7 +292,7 @@ it('uses a preceding user input as the switch source and reserves one connection
   if (!('definition' in added)) throw new Error(added.problem);
   expect(added.definition.nodes.at(-1)).toMatchObject({ left: 'ask' });
   const edge = { from: 'route', to: 'finish' };
-  expect(connectNodes(added.definition, { ...edge, when: true })).toEqual({
+  expect(connectNodes(added.definition, { ...edge, when: 'match' })).toEqual({
     problem: 'branch-missing',
   });
   const linked = connectNodes(added.definition, { ...edge, when: 'true' });

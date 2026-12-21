@@ -1,4 +1,4 @@
-import { ID_PATTERN } from '../identifiers.js';
+import { ID_PATTERN } from '@yes-chef/workflow';
 import { errorMessage } from '../errors.js';
 import { readOptional, entryNames, writeFileAtomic, jsonFile, prepareWorkflowShared } from '../files.js';
 import { parseJson } from '../json.js';
@@ -37,8 +37,7 @@ async function read(dir: string, id: string): Promise<StoredWorkflow | null> {
   }
 }
 
-// Tasks do not copy the definition. Every read goes to disk, so a running task follows edits from its next decision
-// on.
+// Only new tasks read the editable definition. Running tasks use their own saved plan.
 export function createWorkflowRepo(dir: string): WorkflowRepo {
   return {
     async list() {

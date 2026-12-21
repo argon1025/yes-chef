@@ -65,7 +65,7 @@ describe('refOptions', () => {
     nearest: false,
   });
 
-  it('all default variables can be selected as strings in first node and batch operation', () => {
+  it('exposes typed round and history values alongside the string builtins', () => {
     for (const language of ['ko', 'en'] as const) {
       const sources = refOptions(
         { ...definition, taskMode: 'batch' },
@@ -76,7 +76,15 @@ describe('refOptions', () => {
       const group = sources.find((source) => source.id === '$')!;
       expect(group.options.map((item) => item.ref)).toEqual(BUILTIN_REFS);
       for (const { ref, type, label, detail } of group.options) {
-        expect(type).toBe('string');
+        expect(type).toBe(
+          ref === '$history'
+            ? 'array'
+            : ref === '$round.number'
+              ? 'integer'
+              : ref === '$round.input'
+                ? undefined
+                : 'string',
+        );
         expect(label).not.toContain('$');
         expect(detail).not.toContain('builtin.');
         expect(isKnownRef(sources, ref)).toBe(true);

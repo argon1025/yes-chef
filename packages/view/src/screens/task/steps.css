@@ -1,0 +1,256 @@
+@reference '../../index.css';
+/* List of runs and input/output per task */
+.td-steps {
+  @apply min-h-0 overflow-auto overscroll-contain px-2.5 pt-0.5 pb-3.5;
+}
+.td-step,
+.td-control {
+  @apply w-full min-w-0 items-center gap-x-2.5 rounded-[9px] border border-transparent text-left text-[13px] leading-[18px];
+  transition:
+    background var(--w-motion),
+    border-color var(--w-motion);
+}
+.td-steps li + li {
+  margin-top: 2px;
+}
+.td-steps li + li .td-step::before {
+  @apply pointer-events-none absolute -top-2.5 left-[19.5px] h-4 w-px bg-w-line-2;
+  content: '';
+}
+.td-step-mark {
+  @apply grid size-5 shrink-0 place-items-center self-center rounded-full text-(--tone);
+  background: --alpha(var(--tone) / 10%);
+}
+.td-control small {
+  @apply min-w-0 text-[12px] leading-[17px] font-normal wrap-anywhere break-keep text-w-fg-3;
+  @apply col-start-2 col-end-auto;
+}
+.td-step:hover,
+.td-control:hover:enabled {
+  background-color: var(--color-w-hover);
+}
+.td-step {
+  @apply flex min-h-9 px-2.5 py-1.5 font-medium text-w-fg-2;
+}
+.td-step[aria-current] {
+  @apply bg-w-press text-w-fg;
+}
+.w-detail-body :is(.td-step, .td-control, summary):focus-visible {
+  outline: 2px solid var(--color-w-blue);
+  outline-offset: -2px;
+}
+.td-control {
+  @apply grid grid-cols-[16px_minmax(0,1fr)] gap-y-0.5 px-[11px] py-2 font-[550];
+}
+.td-control:is([data-action='proceed'], [data-action='resume']) {
+  @apply bg-w-primary text-w-on-primary enabled:hover:bg-w-primary-hover;
+}
+.td-control:is([data-action='proceed'], [data-action='resume']) small {
+  @apply text-inherit opacity-80;
+}
+.td-control[data-action='close'] {
+  @apply text-w-red enabled:hover:bg-w-red/8;
+}
+.td-step-log {
+  @apply grid grid-cols-1 gap-3.5 pt-6;
+  animation: w-appear var(--w-enter);
+}
+.td-run-title {
+  @apply mb-1 flex min-w-0 items-center gap-2.5;
+}
+.td-run-title h3 {
+  @apply text-[18px] font-semibold tracking-tight;
+}
+.td-run-meta {
+  @apply ml-auto max-w-[45%] truncate text-w-sm text-w-fg-3;
+}
+.td-round {
+  @apply shrink-0 rounded-full bg-w-press px-2 py-0.5 text-w-sm font-medium text-w-fg-2;
+}
+.td-log-fold > summary,
+.td-io summary {
+  @apply flex cursor-pointer list-none items-center gap-2 font-medium;
+}
+.td-io summary svg {
+  @apply shrink-0;
+}
+.td-log-fold > summary::-webkit-details-marker,
+.td-io summary::-webkit-details-marker {
+  display: none;
+}
+.td-log-fold > summary {
+  @apply w-fit rounded-w p-1 hover:text-w-fg;
+}
+.td-log-fold > ol {
+  @apply mt-3;
+}
+.td-activity {
+  @apply px-1 text-w-fg-2;
+}
+.td-activity > summary {
+  @apply text-[13px] hover:bg-w-hover;
+}
+.td-io {
+  --accent: var(--color-w-green);
+  @apply relative min-w-0 rounded-w-lg border border-w-line-2 bg-w-raised;
+  box-shadow: 0 1px 2px #00000006;
+}
+.td-io[data-kind='input'] {
+  --accent: var(--color-w-blue);
+}
+.td-io[data-kind='failed'] {
+  --accent: var(--color-w-red);
+}
+.td-io > details > summary {
+  @apply min-h-[42px] rounded-[inherit] pl-4 text-[13px] text-(--accent);
+  background-color: --alpha(var(--accent) / 5%);
+  transition: background var(--w-motion);
+}
+.td-io > details {
+  border-radius: inherit;
+}
+.td-io > details[open] > summary {
+  @apply rounded-b-none border-b border-w-line;
+}
+.td-io > details > summary:hover {
+  background-color: --alpha(var(--accent) / 9%);
+}
+.td-io > details > summary strong {
+  @apply shrink-0;
+}
+.td-io-note {
+  @apply flex min-w-0 items-center gap-1.5 border-l border-w-line-2 pl-2.5 text-[12px] font-medium wrap-anywhere text-w-fg-2;
+}
+.td-io-content {
+  @apply grid min-w-0 grid-cols-1 gap-3 p-4 text-[14px] leading-[1.65] wrap-anywhere;
+}
+.td-io-content :is(pre, code) {
+  @apply text-[13px];
+}
+.td-io[data-kind='input'] .md p {
+  white-space: pre-wrap;
+}
+.td-route-value {
+  @apply min-w-0 text-[14px] leading-[1.65] wrap-anywhere whitespace-pre-wrap;
+  font-family: inherit;
+}
+.td-raw-value {
+  @apply min-w-0 border-t border-w-line pt-2.5;
+}
+.td-raw-value:first-child {
+  @apply border-t-0 pt-0;
+}
+.td-raw-value > summary {
+  @apply w-fit rounded-w text-[12px] text-w-fg-2 hover:text-w-blue;
+}
+.td-raw-value[open] > summary {
+  @apply mb-2;
+}
+.td-fields > div {
+  @apply grid min-w-0 grid-cols-[minmax(0,24%)_minmax(0,1fr)] items-baseline gap-3 border-b border-w-line py-2 first:pt-0 last:border-0 last:pb-0;
+}
+.td-fields dt {
+  @apply font-w-mono text-[12px] text-w-fg-3;
+}
+.td-fields dd {
+  @apply whitespace-pre-wrap;
+}
+.td-route-heading {
+  @apply flex items-center gap-1.5 border-t border-w-line pt-3 text-[13px] font-semibold text-w-fg-2;
+}
+.td-routes {
+  @apply grid gap-1;
+}
+.td-routes li {
+  @apply grid min-w-0 grid-cols-[16px_minmax(0,1fr)_14px_minmax(0,1fr)] items-center gap-2 rounded-w px-3 py-2 text-[13px] text-w-fg-3;
+}
+.td-routes li[data-selected] {
+  @apply bg-w-green/8 font-medium text-w-fg;
+}
+.td-routes li[data-selected] svg {
+  @apply text-w-green;
+}
+.td-routes button {
+  @apply flex w-fit min-w-0 cursor-pointer items-center gap-1 rounded-w text-left font-semibold hover:underline;
+}
+.td-routes button svg {
+  @apply shrink-0;
+}
+.td-gallery {
+  @apply grid grid-cols-[repeat(auto-fill,minmax(min(100%,144px),1fr))] gap-2;
+  counter-reset: file;
+}
+.td-thumbnail {
+  @apply relative grid h-26 w-full min-w-0 grid-cols-1 grid-rows-1 place-items-center overflow-hidden bg-w-sunken;
+}
+.td-thumbnail video {
+  @apply bg-black;
+}
+.td-file-placeholder {
+  @apply flex size-full flex-col items-center justify-center gap-1.5 bg-(--tone)/6 text-[11px] font-bold tracking-wider text-(--tone) uppercase;
+}
+.td-gallery li {
+  counter-increment: file;
+}
+.td-gallery li::before {
+  content: counter(file);
+  @apply pointer-events-none absolute top-1.5 left-1.5 z-1 grid h-5 min-w-5 place-items-center rounded-md bg-black/55 px-1 text-[11px] font-semibold text-white;
+}
+.td-gallery li:only-child::before {
+  display: none;
+}
+.td-answer label:has(input[type='radio']:checked) {
+  @apply border-w-blue/50 bg-w-blue/5 text-w-blue;
+}
+.td-answer input[type='radio'] {
+  @apply accent-w-blue;
+}
+
+@media (max-width: 600px) {
+  .td-run-meta {
+    display: none;
+  }
+  .td-gallery {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 118px), 1fr));
+  }
+  .td-io-note {
+    @apply block truncate;
+  }
+  .td-io-content {
+    @apply p-3;
+  }
+  .td-fields > div {
+    @apply grid-cols-1 gap-1;
+  }
+}
+.td-actions {
+  @apply grid grid-cols-2 gap-1 px-3 pt-3 pb-2;
+}
+.td-control:is([data-action='proceed'], [data-action='resume']) {
+  @apply col-span-full;
+}
+.td-control:not([data-action='proceed'], [data-action='resume']) {
+  @apply flex justify-center px-1 py-1.5;
+}
+.td-control:not([data-action='proceed'], [data-action='resume']) small {
+  @apply sr-only;
+}
+.td-action-error {
+  @apply col-span-full;
+}
+
+/* Keep both the reading column and the composer at 700px, excluding the gutters. */
+:is(.td-step-log, .td-step-dock, .td-past, .td-previous-reply) {
+  @apply mx-auto w-full max-w-[740px];
+}
+
+.td-step-dock {
+  @apply pt-2 pb-3;
+}
+.w-detail[data-narrow]
+  :is(.td-step-log, .td-step-dock, .td-past, .td-previous-reply) {
+  @apply px-3;
+}
+.w-detail[data-narrow] .td-past {
+  @apply flex-wrap;
+}

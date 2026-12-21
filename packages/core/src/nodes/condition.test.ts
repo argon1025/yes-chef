@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type { ConditionNode, ConditionOp } from '../workflow/types.js';
+import type { SwitchNode, ConditionOp } from '@yes-chef/workflow';
 import type { JsonValue } from '../json.js';
 import type { NodeResult, ValueLookup } from './bindings.js';
-import { evaluateCondition, judgeCondition } from './condition.js';
+import { evaluateCondition, selectBranch } from './condition.js';
 
 /** Returns a judgment if a match is found. otherwise, returns `undefined`. */
 function check(
@@ -260,7 +260,7 @@ describe('evaluateCondition', () => {
   });
 });
 
-describe('judgeCondition', () => {
+describe('selectBranch', () => {
   /**
    * n1 is an object result, n2 is a text result, n3 is a skipped execution, m1 is a node that does not produce
    * results.
@@ -280,13 +280,12 @@ describe('judgeCondition', () => {
     left: string,
     op: ConditionOp,
     right?: JsonValue,
-  ): ConditionNode => ({
+  ): SwitchNode => ({
     id: 'c1',
-    type: 'condition',
+    type: 'switch',
     name: 'Condition',
     left,
-    op,
-    ...(right !== undefined && { right }),
+    cases: [{ id: 'match', op, ...(right !== undefined && { value: right }) }],
   });
 
   it("uses previous node's a.b property and nested trigger property as condition", () => {
@@ -295,55 +294,56 @@ describe('judgeCondition', () => {
       input: { issue: { done: false } },
       result: () => ({ status: 'done', value: { a: { b: 12 } } }),
     };
-    expect(judgeCondition(node('n1.a.b', 'eq', 12), data)).toEqual({
+    expect(selectBranch(node('n1.a.b', 'eq', 12), data)).toEqual({
       ok: true,
-      value: { left: 12, result: true },
+      value: { left: 12, branch: 'match' },
     });
-    expect(judgeCondition(node('input.issue.done', 'eq', true), data)).toEqual({
+    expect(selectBranch(node('input.issue.done', 'eq', true), data)).toEqual({
       ok: true,
-      value: { left: false, result: false },
+      value: { left: false, branch: 'default' },
     });
-    expect(judgeCondition(node('n1.a.missing', 'empty'), data)).toMatchObject({
+    expect(selectBranch(node('n1.a.missing', 'empty'), data)).toMatchObject({
       ok: true,
-      value: { result: true },
+      value: { branch: 'match' },
     });
-    expect(judgeCondition(node('n1.a.missing', 'eq', 0), data)).toMatchObject({
+    expect(selectBranch(node('n1.a.missing', 'eq', 0), data)).toMatchObject({
       ok: false,
     });
   });
 
   it('returns a value and a judgment', () => {
-    expect(judgeCondition(node('n1.title', 'contains', 'bug'), lookup)).toEqual(
-      { ok: true, value: { left: 'Fix a bug', result: true } },
-    );
-    expect(judgeCondition(node('n1.count', 'empty'), lookup)).toEqual({
+    expect(selectBranch(node('n1.title', 'contains', 'bug'), lookup)).toEqual({
       ok: true,
-      value: { left: 0, result: false },
+      value: { left: 'Fix a bug', branch: 'match' },
     });
-    expect(judgeCondition(node('n1.tags', 'empty'), lookup)).toEqual({
+    expect(selectBranch(node('n1.count', 'empty'), lookup)).toEqual({
       ok: true,
-      value: { left: [], result: true },
+      value: { left: 0, branch: 'default' },
+    });
+    expect(selectBranch(node('n1.tags', 'empty'), lookup)).toEqual({
+      ok: true,
+      value: { left: [], branch: 'match' },
     });
   });
 
   it('treats a missing property as empty', () => {
-    expect(judgeCondition(node('n1.reviewer', 'empty'), lookup)).toEqual({
+    expect(selectBranch(node('n1.reviewer', 'empty'), lookup)).toEqual({
       ok: true,
-      value: { result: true },
+      value: { branch: 'match' },
     });
-    expect(judgeCondition(node('n1.reviewer', 'not-empty'), lookup)).toEqual({
+    expect(selectBranch(node('n1.reviewer', 'not-empty'), lookup)).toEqual({
       ok: true,
-      value: { result: false },
+      value: { branch: 'default' },
     });
-    expect(judgeCondition(node('input.label', 'empty'), lookup)).toEqual({
+    expect(selectBranch(node('input.label', 'empty'), lookup)).toEqual({
       ok: true,
-      value: { result: true },
+      value: { branch: 'match' },
     });
   });
 
   it('other operations throw an execution error when properties are absent', () => {
     for (const op of ['eq', 'ne', 'contains', 'starts-with', 'gt'] as const) {
-      expect(judgeCondition(node('n1.reviewer', op, 'me'), lookup)).toEqual({
+      expect(selectBranch(node('n1.reviewer', op, 'me'), lookup)).toEqual({
         ok: false,
         error: expect.objectContaining({
           message:
@@ -355,17 +355,17 @@ describe('judgeCondition', () => {
 
   it('empty not-empty throw an execution error when pointing to an unexecuted node', () => {
     for (const op of ['empty', 'not-empty'] as const) {
-      expect(judgeCondition(node('n3.title', op), lookup)).toEqual({
+      expect(selectBranch(node('n3.title', op), lookup)).toEqual({
         ok: false,
         error: expect.objectContaining({
           message:
             'Reference "n3 node.title" has no value because node "n3 node" has not run.',
         }),
       });
-      expect(judgeCondition(node('n3', op), lookup)).toMatchObject({
+      expect(selectBranch(node('n3', op), lookup)).toMatchObject({
         ok: false,
       });
-      expect(judgeCondition(node('m1', op), lookup)).toMatchObject({
+      expect(selectBranch(node('m1', op), lookup)).toMatchObject({
         ok: false,
         error: expect.objectContaining({
           message: expect.stringContaining('produces no result'),
@@ -376,7 +376,7 @@ describe('judgeCondition', () => {
 
   it('empty not-empty throw an execution error when pointing to a property of text result', () => {
     for (const op of ['empty', 'not-empty'] as const) {
-      expect(judgeCondition(node('n2.title', op), lookup)).toEqual({
+      expect(selectBranch(node('n2.title', op), lookup)).toEqual({
         ok: false,
         error: expect.objectContaining({
           message:
@@ -387,7 +387,7 @@ describe('judgeCondition', () => {
   });
 
   it('fails with the reason for mismatch', () => {
-    expect(judgeCondition(node('n1.title', 'gt', '3'), lookup)).toEqual({
+    expect(selectBranch(node('n1.title', 'gt', '3'), lookup)).toEqual({
       ok: false,
       error: expect.objectContaining({
         message:

@@ -1,12 +1,9 @@
-import { readdir } from 'node:fs/promises';
+import { readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { TaskState } from '../records.js';
-import type {
-  Issue,
-  ValidateWorkflow,
-  WorkflowDefinition,
-} from '../workflow/types.js';
+import type { WorkflowDefinition } from '@yes-chef/workflow';
+import type { Issue, ValidateWorkflow } from '../workflow/types.js';
 import { AgentUnavailableError } from '../agents/adapter.js';
 import { FakeAdapter } from '../test-support/fake-adapter.js';
 import { MemoryWorkflowRepo } from '../test-support/fakes.js';
@@ -53,8 +50,17 @@ describe('validateWorkflow', () => {
   it('keeps definition intact without agent but halts only when path is actually executed', async () => {
     t = await createTestEngine({ adapters: [], validate: validateWorkflow });
     const definition = workflow(
-      [conditionNode('check', 'input', 'run'), agentNode('work')],
-      { edges: [{ from: 'check', when: true, to: 'work' }] },
+      [
+        conditionNode('check', 'input', 'run'),
+        agentNode('work'),
+        { id: 'skipped', type: 'end', name: 'Skipped', outcome: 'done' },
+      ],
+      {
+        edges: [
+          { from: 'check', when: 'match', to: 'work' },
+          { from: 'check', when: 'default', to: 'skipped' },
+        ],
+      },
     );
     expect(await t.engine.listAgents()).toEqual([]);
     const saved = await t.engine.createWorkflow('w', definition);
@@ -417,7 +423,7 @@ describe('updateWorkflow, deleteWorkflow', () => {
   });
 });
 
-describe('deletes a workflow along with the task', () => {
+describe('workflow and task history deletion', () => {
   /**
    * Creates a task to interrupt and immediately updates the status in the store. Deletion only checks the saved
    * state.
@@ -455,6 +461,93 @@ describe('deletes a workflow along with the task', () => {
         { id: 'cron', on: 'cron', cron: '0 9 * * *' },
       ],
     });
+
+  it('removes only selected finished tasks and their workspaces across restarts', async () => {
+    t = await createTestEngine({ workflows: { w: both(), other: both() } });
+    const done = await taskIn({ status: 'finished', reason: 'done' });
+    const failed = await taskIn({ status: 'finished', reason: 'failed' });
+    const closed = await taskIn({ status: 'finished', reason: 'closed' });
+    const other = await taskIn({ status: 'finished', reason: 'done' }, 'other');
+    const file = (id: string) => join(t.tasks.workspaceDir(id), 'output.txt');
+    const shared = join(await t.tasks.prepareShared('w'), 'keep.txt');
+    for (const id of [done, failed, closed, other])
+      await writeFile(file(id), id);
+    await writeFile(shared, 'keep');
+    const notices = t.stream.length;
+
+    await t.engine.deleteTaskHistory('w', [failed, done, failed]);
+
+    expect(t.stream.slice(notices)).toEqual([
+      { type: 'tasks-deleted', taskIds: [failed, done] },
+    ]);
+    expect(await readdir(join(folder('w'), 'tasks'))).toEqual([closed]);
+    expect(t.tasks.get(done)).toBeUndefined();
+    expect(t.tasks.get(failed)).toBeUndefined();
+    expect(
+      (await t.engine.listWorkflows()).find((w) => w.id === 'w')?.counts
+        .finished,
+    ).toBe(1);
+    t = await t.restart();
+    expect(t.tasks.get(done)).toBeUndefined();
+    expect(await readFile(file(closed), 'utf8')).toBe(closed);
+    expect(await readFile(file(other), 'utf8')).toBe(other);
+    expect(await readFile(shared, 'utf8')).toBe('keep');
+    expect(t.cron.entries).toHaveLength(2);
+  });
+
+  it('rejects the whole selection for an invalid, missing, foreign or unfinished task', async () => {
+    t = await createTestEngine({ workflows: { w: both(), other: both() } });
+    const done = await taskIn({ status: 'finished', reason: 'done' });
+    const invalid = [
+      await taskIn({ status: 'finished', reason: 'closed' }, 'other'),
+      await taskIn({ status: 'stopped', reason: 'interrupted' }),
+      await taskIn({ status: 'action-required', reason: 'question' }),
+      await taskIn({ status: 'queued' }),
+      await taskIn({ status: 'running' }),
+      'gone',
+    ];
+    const notices = t.stream.length;
+    for (const ids of [[], [done, '../outside']]) {
+      await expect(t.engine.deleteTaskHistory('w', ids)).rejects.toMatchObject({
+        code: 'INVALID',
+      });
+    }
+    await expect(
+      t.engine.deleteTaskHistory('missing', [done]),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    for (const id of invalid) {
+      await expect(
+        t.engine.deleteTaskHistory('w', [done, id]),
+      ).rejects.toMatchObject({ code: 'CONFLICT' });
+    }
+    expect(t.tasks.get(done)).toBeDefined();
+    expect(await readdir(join(folder('w'), 'tasks'))).toHaveLength(5);
+    expect(t.stream.slice(notices)).toEqual([]);
+  });
+
+  it('reports only completed deletions when a later folder cannot be deleted', async () => {
+    t = await createTestEngine({ workflows: { w: both() } });
+    const first = await taskIn({ status: 'finished', reason: 'done' });
+    const second = await taskIn({ status: 'finished', reason: 'closed' });
+    const remove = t.tasks.removeTask.bind(t.tasks);
+    vi.spyOn(t.tasks, 'removeTask')
+      .mockImplementationOnce(remove)
+      .mockRejectedValueOnce(new Error('Disk error'));
+    const notices = t.stream.length;
+    await expect(
+      t.engine.deleteTaskHistory('w', [first, second]),
+    ).rejects.toMatchObject({
+      code: 'FAILED',
+      diagnostic: {
+        code: 'HISTORY_DELETE_FAILED',
+        params: { count: 1, total: 2 },
+      },
+    });
+    expect(t.stream.slice(notices)).toEqual([
+      { type: 'tasks-deleted', taskIds: [first] },
+    ]);
+    expect(await readdir(join(folder('w'), 'tasks'))).toEqual([second]);
+  });
 
   it.each<[string, TaskState]>([
     ['Queued', { status: 'queued' }],

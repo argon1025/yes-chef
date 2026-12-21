@@ -1,5 +1,6 @@
 import { useId, type ComponentProps, type ReactNode } from 'react';
 import { cx } from './cx';
+import { MarkdownEditor, type MarkdownEditorProps } from './MarkdownEditor';
 import * as Icons from 'lucide-react';
 
 /** Common name, tooltip, and error properties for the input field. */
@@ -50,14 +51,49 @@ function useField<P extends FieldProps & Control>(props: P) {
   return { control, wrap };
 }
 
-export function Input(props: FieldProps & ComponentProps<'input'>) {
+export function Input({ preview, ...props }: FieldProps & ComponentProps<'input'> & { preview?: ReactNode }) {
   const { control, wrap } = useField(props);
-  return wrap(<input className="w-input" {...control} />);
+  if (preview === undefined) return wrap(<input className="w-input" {...control} />);
+  // Keep the native control mounted, including when the user clears the field.
+  return wrap(
+    <div className="grid min-w-0 grid-cols-1">
+      <input
+        className={cx(
+          'w-input peer col-start-1 row-start-1 h-auto min-h-8',
+          !!preview && 'text-transparent focus:text-w-blue',
+        )}
+        {...control}
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none col-start-1 row-start-1 min-w-0 self-center px-2.5 py-1.5 wrap-anywhere peer-focus:invisible"
+      >
+        {preview}
+      </div>
+    </div>,
+  );
 }
 
 export function Textarea(props: FieldProps & ComponentProps<'textarea'>) {
   const { control, wrap } = useField(props);
   return wrap(<textarea className="w-input w-scroll h-auto min-h-18 resize-y py-2 leading-[20px]" {...control} />);
+}
+
+export function MarkdownField(props: FieldProps & MarkdownEditorProps) {
+  const { control, wrap } = useField(props);
+  return wrap(
+    <div
+      className={cx(
+        'w-input h-auto px-0 focus-within:border-w-blue focus-within:shadow-(--w-focus-ring)',
+        control['aria-invalid'] && 'border-w-red/55',
+      )}
+    >
+      <MarkdownEditor
+        className="w-scroll block max-h-[40vh] min-h-18 w-full resize-y overflow-auto bg-transparent px-2.5 py-2 leading-[20px] outline-none"
+        {...control}
+      />
+    </div>,
+  );
 }
 
 export function Select(props: FieldProps & ComponentProps<'select'>) {

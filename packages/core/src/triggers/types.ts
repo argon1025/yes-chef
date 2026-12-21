@@ -1,12 +1,6 @@
 import type { JsonValue } from '../json.js';
-import type {
-  ListItem,
-  TriggerDefinition,
-  RuleIssue,
-  TriggerOn,
-  ValidateContext,
-  WorkflowDefinition,
-} from '../workflow/types.js';
+import type { ListItem, TriggerDefinition, TriggerOn, WorkflowDefinition } from '@yes-chef/workflow';
+import type { RuleIssue, ValidateContext } from '../workflow/types.js';
 
 export type TriggerCaller = 'ui' | 'cli' | 'schedule';
 

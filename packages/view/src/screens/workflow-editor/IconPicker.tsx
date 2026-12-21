@@ -1,7 +1,7 @@
 import type { WorkflowUi } from '@yes-chef/core/api';
 import { useId, useState } from 'react';
 import { useT } from '../../i18n';
-import { WorkflowIcon, resolveWorkflowIcon, WORKFLOW_COLORS, WORKFLOW_ICONS } from '../../workflow/WorkflowIcon';
+import { WorkflowIcon, IconColors, resolveWorkflowIcon, WORKFLOW_ICONS } from '../../workflow/WorkflowIcon';
 import { Button, Icons } from '../../ui';
 import { Dialog } from '../../ui/Dialog';
 import './icon-picker.css';
@@ -15,6 +15,13 @@ interface Props {
 export function IconPicker({ icon, onChange }: Props) {
   const t = useT();
   const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState('');
+  const term = search.trim().toLowerCase();
+  const symbols = WORKFLOW_ICONS.filter(({ name }) =>
+    [name.replaceAll('-', ' '), name, t(`workflowIcon.symbol.${name}`)].some((value) =>
+      value.toLowerCase().includes(term),
+    ),
+  );
   const [draft, setDraft] = useState(icon);
   const { name, color } = resolveWorkflowIcon(draft);
   const field = useId();
@@ -27,6 +34,7 @@ export function IconPicker({ icon, onChange }: Props) {
         title={t('workflowIcon.change')}
         aria-label={t('workflowIcon.change')}
         onClick={() => {
+          setSearch('');
           setDraft(icon);
           setOpen(true);
         }}
@@ -57,31 +65,30 @@ export function IconPicker({ icon, onChange }: Props) {
           },
         }}
       >
-        <fieldset>
-          <legend className="w-label">{t('workflowIcon.color')}</legend>
-          <div className="wi-options wi-colors">
-            {WORKFLOW_COLORS.map((value) => {
-              const label = t(`workflowIcon.color.${value}`);
-              return (
-                <label key={value} title={label} data-tone={value} className="wi-color">
-                  <input
-                    className="sr-only"
-                    type="radio"
-                    name={field + '-color'}
-                    checked={color === value}
-                    aria-label={label}
-                    onChange={() => setDraft({ name, color: value })}
-                  />
-                  <span>{color === value && <Icons.Check size={14} strokeWidth={2.7} />}</span>
-                </label>
-              );
-            })}
-          </div>
-        </fieldset>
+        <IconColors color={color} onChange={(value) => setDraft({ name, color: value })} />
         <fieldset className="mt-4">
           <legend className="w-label">{t('workflowIcon.symbol')}</legend>
-          <div className="wi-options" data-tone={color}>
-            {WORKFLOW_ICONS.map(({ name: value, Icon }) => {
+          <div className="relative mt-2">
+            <Icons.Search
+              size={14}
+              className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-w-fg-3"
+            />
+            <input
+              type="search"
+              className="w-input pl-8"
+              aria-label={t('workflowIcon.search')}
+              placeholder={t('workflowIcon.search')}
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </div>
+          {!symbols.length && (
+            <p role="status" className="pt-4 text-center text-w-fg-3">
+              {t('workflowIcon.empty')}
+            </p>
+          )}
+          <div className="w-icon-options" data-tone={color}>
+            {symbols.map(({ name: value, Icon }) => {
               const label = t(`workflowIcon.symbol.${value}`);
               return (
                 <label key={value} title={label}>

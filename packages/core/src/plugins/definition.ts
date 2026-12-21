@@ -1,6 +1,6 @@
 import { isObject, type Fields } from '../json.js';
-import { checkSchema, passwordFields } from '../json-schema.js';
-import { ID_PATTERN } from '../identifiers.js';
+import { checkSchema, checkOutputSchema, passwordFields } from '../json-schema.js';
+import { ID_PATTERN } from '@yes-chef/workflow';
 import { NLS_HINT } from './nls.js';
 import {
   MIN_POLL_INTERVAL_SECONDS,
@@ -31,7 +31,7 @@ function checkTexts(label: string, def: Fields): string[] {
 function checkSchemaOf(label: string, def: Fields, key: SchemaKey) {
   const schema = def[key];
   if (schema === undefined && key !== 'schema') return [];
-  const reason = checkSchema(schema);
+  const reason = key === 'output' ? checkOutputSchema(schema) : checkSchema(schema);
   if (reason !== null) return [`Invalid JSON Schema for ${label}.${key}: ${reason}`];
   if (key !== 'output' && (!isObject(schema) || schema.type !== 'object'))
     return [`The root of ${label}.${key} must have type: "object".`];

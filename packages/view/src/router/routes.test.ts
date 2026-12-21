@@ -2,18 +2,19 @@ import { describe, expect, it } from 'vitest';
 import { formatRoute, parseRoute, type Route } from './routes';
 
 describe('parseRoute', () => {
-  it.each(['', '#', '#/'])('empty address %j returns all', (hash) => {
-    expect(parseRoute(hash)).toEqual({ name: 'home' });
-  });
+  it.each(['', '#', '#/'])(
+    'empty address %j opens the workflow creation screen',
+    (hash) => {
+      expect(parseRoute(hash)).toEqual({ name: 'home' });
+    },
+  );
 
-  it('the task for the dashboard address opens a task conversation on the dashboard', () => {
-    expect(parseRoute('#/?task=t1')).toEqual({ name: 'home', task: 't1' });
-    expect(parseRoute('#/?task=t%2F1')).toEqual({ name: 'home', task: 't/1' });
-  });
-
-  it('keeps from opening a task conversation if the dashboard task is empty', () => {
-    expect(parseRoute('#/?task=')).toEqual({ name: 'home' });
-    expect(parseRoute('#/?other=1')).toEqual({ name: 'home' });
+  it('ignores query parameters outside task lists', () => {
+    expect(parseRoute('#/?task=t1')).toEqual({ name: 'home' });
+    expect(parseRoute('#/workflows/w?task=t1')).toEqual({
+      name: 'workflow',
+      id: 'w',
+    });
   });
 
   it('returns to open a new editor when adding a workflow', () => {
@@ -34,20 +35,22 @@ describe('parseRoute', () => {
     });
   });
 
-  it('the task for the detail address opens a task conversation', () => {
-    expect(parseRoute('#/workflows/pr-review?task=t1')).toEqual({
-      name: 'workflow',
-      id: 'pr-review',
-      task: 't1',
-    });
-  });
-
-  it('keeps from opening a task conversation if the task is empty', () => {
-    expect(parseRoute('#/workflows/pr-review?task=')).toEqual({
-      name: 'workflow',
-      id: 'pr-review',
-    });
-  });
+  it.each(['tasks', 'history'] as const)(
+    'opens a %s list and its task page',
+    (list) => {
+      expect(parseRoute('#/workflows/review/' + list)).toEqual({
+        name: 'workflow-tasks',
+        id: 'review',
+        list,
+      });
+      expect(parseRoute('#/workflows/review/' + list + '/t1')).toEqual({
+        name: 'task',
+        id: 'review',
+        task: 't1',
+        list,
+      });
+    },
+  );
 
   it('returns edit as editor for workflow', () => {
     expect(parseRoute('#/workflows/pr-review/edit')).toEqual({
@@ -95,8 +98,9 @@ describe('parseRoute', () => {
   });
 
   it('decodes encoded ID and returns it', () => {
-    expect(parseRoute('#/workflows/a%20b?task=t%2F1')).toEqual({
-      name: 'workflow',
+    expect(parseRoute('#/workflows/a%20b/tasks/t%2F1')).toEqual({
+      name: 'task',
+      list: 'tasks',
       id: 'a b',
       task: 't/1',
     });
@@ -106,6 +110,7 @@ describe('parseRoute', () => {
     '#/nope',
     '#/workflows',
     '#/workflows/a/b',
+    '#/workflows/a/tasks/t/extra',
     '#/workflows/a/edit/more',
     '#/settings/more',
     '#/plugins/telegram/more',
@@ -122,14 +127,13 @@ describe('parseRoute', () => {
 describe('formatRoute', () => {
   it('creates address per screen', () => {
     expect(formatRoute({ name: 'home' })).toBe('#/');
-    expect(formatRoute({ name: 'home', task: 't1' })).toBe('#/?task=t1');
     expect(formatRoute({ name: 'workflow-new' })).toBe('#/new');
     expect(formatRoute({ name: 'workflow', id: 'pr-review' })).toBe(
       '#/workflows/pr-review',
     );
-    expect(formatRoute({ name: 'workflow', id: 'pr-review', task: 't1' })).toBe(
-      '#/workflows/pr-review?task=t1',
-    );
+    expect(
+      formatRoute({ name: 'task', list: 'tasks', id: 'pr-review', task: 't1' }),
+    ).toBe('#/workflows/pr-review/tasks/t1');
     expect(formatRoute({ name: 'workflow-edit', id: 'pr-review' })).toBe(
       '#/workflows/pr-review/edit',
     );
@@ -143,19 +147,20 @@ describe('formatRoute', () => {
   });
 
   it('encodes special characters in ID', () => {
-    expect(formatRoute({ name: 'workflow', id: 'a b', task: 't/1' })).toBe(
-      '#/workflows/a%20b?task=t%2F1',
-    );
+    expect(
+      formatRoute({ name: 'task', list: 'tasks', id: 'a b', task: 't/1' }),
+    ).toBe('#/workflows/a%20b/tasks/t%2F1');
     expect(formatRoute({ name: 'plugin', id: 'a/b' })).toBe('#/plugins/a%2Fb');
-    expect(formatRoute({ name: 'home', task: 't/1' })).toBe('#/?task=t%2F1');
   });
 
   it.each<Route>([
     { name: 'home' },
-    { name: 'home', task: 'y' },
     { name: 'workflow-new' },
     { name: 'workflow', id: 'x' },
-    { name: 'workflow', id: 'x', task: 'y' },
+    { name: 'task', list: 'tasks', id: 'x', task: 'y' },
+    { name: 'workflow-tasks', id: 'x', list: 'tasks', node: '@a?b&c/d e' },
+    { name: 'workflow-tasks', id: 'x', list: 'history' },
+    { name: 'task', id: 'x', list: 'history', task: 't/?+&1' },
     { name: 'workflow-edit', id: 'x' },
     { name: 'settings' },
     { name: 'settings', section: 'plugins' },

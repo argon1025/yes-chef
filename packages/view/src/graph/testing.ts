@@ -13,7 +13,7 @@ import { onTestFinished, vi } from 'vitest';
 import { NODE_HEIGHT, NODE_WIDTH } from './layout';
 
 export interface FlowDomOptions {
-  /** Element size. Default is NODE_WIDTH × NODE_HEIGHT (280 × 86). Other elements are 800 × 600 */
+  /** Element size. Default is NODE_WIDTH × NODE_HEIGHT (304 × 86). Other elements are 800 × 600 */
   size?(element: HTMLElement): { width: number; height: number };
 }
 

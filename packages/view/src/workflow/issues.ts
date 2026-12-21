@@ -1,7 +1,8 @@
 import { inputTitle } from '../json';
 import type { Issue, JsonSchema, ValidationResult, WorkflowDefinition } from '@yes-chef/core/api';
 import type { Translate } from '../i18n';
-import { triggerNodeId, START_BLOCK_ID, nodeById, nodeName } from './definition';
+import { nodeById } from '@yes-chef/workflow';
+import { triggerNodeId, START_BLOCK_ID, nodeName } from './definition';
 import { triggerCaption } from './labels';
 
 type Severity = 'error' | 'warning';

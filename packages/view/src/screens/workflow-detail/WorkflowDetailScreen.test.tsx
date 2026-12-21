@@ -54,24 +54,9 @@ const nodeItem = async (name: string) =>
     .getByRole('button', { name })
     .closest('li') as HTMLElement;
 
-/** The open task card below the graph on the left */
-const running = () => screen.findByRole('region', { name: /^열린 작업/ });
-/** The task history below the graph on the right */
-const history = () => screen.findByRole('region', { name: /^작업 히스토리/ });
-
 /** Tasks residing on a node */
 function at(node: string, patch: Partial<TaskRecord> = {}): TaskRecord {
   return task({ current: agentRun({ node }), ...patch });
-}
-
-function finished(index: number): TaskRecord {
-  return task({
-    id: `f${index}`,
-    title: `Finished ${index}`,
-    status: 'finished',
-    reason: 'done',
-    updatedAt: new Date(Date.UTC(2026, 11, 1, 0, index)).toISOString(),
-  });
 }
 
 describe('keeps the header visible in WorkflowDetailScreen', () => {
@@ -195,7 +180,7 @@ describe('keeps the header visible in WorkflowDetailScreen', () => {
 });
 
 describe('returns trigger', () => {
-  it('returns task in workflow card and first node list after window closes', async () => {
+  it('links the new task from the first node after closing the input dialog', async () => {
     setup({
       handlers: {
         'POST /api/workflows/pr-review/tasks': task({
@@ -218,15 +203,10 @@ describe('returns trigger', () => {
     );
 
     expect(
-      await within(await running()).findByRole('link', {
-        name: 'PR 77, 실행 중, Review',
-      }),
-    ).toHaveAttribute('href', '#/workflows/pr-review?task=new');
-    expect(
-      within(await nodeItem('Review')).getByRole('link', {
+      await within(await nodeItem('Review')).findByRole('link', {
         name: 'PR 77, 실행 중',
       }),
-    ).toBeInTheDocument();
+    ).toHaveAttribute('href', '#/workflows/pr-review/tasks/new');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 });
@@ -271,7 +251,7 @@ describe('returns node-by-node task', () => {
     expect(controls().getByText(/^[0-9]+%$/).textContent).toBe(zoom);
   });
 
-  it('keeps showing up to 10 tasks starting from confirmation-required ones, displays all in the task panel', async () => {
+  it('previews three tasks with attention first and links to all tasks on the node', async () => {
     const active = Array.from({ length: 11 }, (_, i) =>
       at('n1', { id: 'run' + i, title: '실행 ' + i }),
     );
@@ -309,11 +289,16 @@ describe('returns node-by-node task', () => {
     const node = await nodeItem('Review');
     expect(node).toContainElement(list);
     const rows = within(list).getAllByRole('link');
-    expect(rows).toHaveLength(10);
+    expect(rows).toHaveLength(4);
+    expect(rows[3]).toHaveAttribute(
+      'href',
+      '#/workflows/pr-review/tasks?node=n1',
+    );
+    expect(rows[3]).toHaveTextContent('외 10개');
     expect(rows[0]).toHaveAccessibleName(
       'Which branch?, 사용자 응답 대기 · 질문',
     );
-    expect(rows[0]).toHaveAttribute('href', '#/workflows/pr-review?task=q');
+    expect(rows[0]).toHaveAttribute('href', '#/workflows/pr-review/tasks/q');
     expect(rows[1]).toHaveTextContent('Authentication error');
     expect(rows[2]).toHaveTextContent('실행 중');
     expect(list).toHaveAttribute('data-signal', 'amber');
@@ -332,7 +317,7 @@ describe('returns node-by-node task', () => {
     );
     expect(within(await nodeItem('Fix')).queryByRole('list')).toBeNull();
     expect(within(await nodeItem('Report')).queryByRole('list')).toBeNull();
-    expect(within(await running()).getAllByRole('link')).toHaveLength(14);
+    expect(screen.getByRole('img', { name: '실행 중 11' })).toBeInTheDocument();
   });
 
   it('keeps opening task directly without modal, links go straight to task', async () => {
@@ -350,7 +335,7 @@ describe('returns node-by-node task', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
     await userEvent.click(row);
     await waitFor(() =>
-      expect(window.location.hash).toBe('#/workflows/pr-review?task=e'),
+      expect(window.location.hash).toBe('#/workflows/pr-review/tasks/e'),
     );
     expect(node.closest('.react-flow__node')).not.toHaveClass('selected');
   });
@@ -371,31 +356,73 @@ describe('returns node-by-node task', () => {
     const node = await nodeItem('Review');
     const rows = within(list).getAllByRole('link');
     expect(rows.map((row) => row.getAttribute('href'))).toEqual([
-      '#/workflows/pr-review?task=task_xxxx1111',
-      '#/workflows/pr-review?task=task_xxxx2222',
+      '#/workflows/pr-review/tasks/task_xxxx1111',
+      '#/workflows/pr-review/tasks/task_xxxx2222',
     ]);
     expect(list).not.toHaveAttribute('data-signal');
     expect(list).not.toHaveTextContent(/#|task_/);
-    expect(await running()).not.toHaveTextContent(/#|task_/);
     expect(node.querySelector('.w-spin')).toBeNull();
     const next = within(await nodeItem('Fix')).getByRole('list');
     expect(next).toHaveAttribute('data-signal', 'blue');
     expect(next.querySelector('.w-spin')).toBeInTheDocument();
   });
 
-  it('zooms the graph and restores the workspace with Esc when focus is on body like Safari', async () => {
-    setup({ tasks: [at('n1')] });
-    const toggle = await screen.findByRole('button', {
-      name: '그래프 크게 보기',
+  it('shows status icons and counts in the header and puts unassigned queued tasks at the start', async () => {
+    setup({
+      tasks: [
+        at('n1'),
+        task({ id: 'q', title: 'Waiting', status: 'queued' }),
+        task({
+          id: 'f',
+          title: 'Finished',
+          status: 'finished',
+          reason: 'done',
+        }),
+      ],
     });
-    await userEvent.click(toggle);
-    expect(toggle).toHaveAccessibleName('작업판 다시 보기');
-    expect(toggle).toHaveAttribute('aria-pressed', 'true');
-    // In Safari, focusing a button with the mouse keeps the focus on the body element.
-    (document.activeElement as HTMLElement).blur();
-    await userEvent.keyboard('{Escape}');
-    expect(toggle).toHaveAttribute('aria-pressed', 'false');
-    expect(toggle).toHaveAccessibleName('그래프 크게 보기');
+    const active = await screen.findByRole('link', { name: /^진행 중인 작업/ });
+    expect(active).toHaveAttribute('href', '#/workflows/pr-review/tasks');
+    expect(
+      within(active)
+        .getByRole('img', { name: '실행 중 1' })
+        .querySelector('.w-spin'),
+    ).toBeInTheDocument();
+    expect(
+      within(active).getByRole('img', { name: '실행 대기 1' }),
+    ).toBeInTheDocument();
+    expect(active).not.toHaveTextContent(/실행 중|실행 대기|확인 필요/);
+    expect(
+      screen.getByRole('link', { name: /^히스토리\s*1$/ }),
+    ).toHaveAttribute('href', '#/workflows/pr-review/history');
+    const queued = await screen.findByRole('list', { name: '시작 작업' });
+    expect(
+      within(queued).getByRole('link', { name: /Waiting/ }),
+    ).toHaveAttribute('href', '#/workflows/pr-review/tasks/q');
+    expect(screen.queryByText('Finished')).toBeNull();
+  });
+
+  it('keeps one running task in view when a node has several pending replies', async () => {
+    setup({
+      tasks: [
+        at('n1', { id: 'run', title: 'Running' }),
+        ...[1, 2, 3].map((n) =>
+          at('n1', {
+            id: 'q' + n,
+            title: 'Question ' + n,
+            status: 'action-required',
+            reason: 'question',
+          }),
+        ),
+      ],
+    });
+    const list = within(
+      await screen.findByRole('list', { name: 'Review 작업' }),
+    );
+    expect(list.getAllByRole('link', { name: /^Question/ })).toHaveLength(2);
+    expect(list.getByRole('link', { name: /Running/ })).toHaveAttribute(
+      'href',
+      '#/workflows/pr-review/tasks/run',
+    );
   });
 
   it("keeps the departure node from appearing and updates the arrival node's border and list", async () => {
@@ -424,10 +451,8 @@ describe('returns node-by-node task', () => {
     expect(moved.querySelector('.w-spin')).toBeNull();
     expect(moved).toHaveAttribute('data-tone', 'amber');
     expect(
-      within(await running()).getByRole('link', {
-        name: 'PR-12, 사용자 응답 대기 · 질문, Fix',
-      }),
-    ).toHaveAttribute('data-attention');
+      screen.getByRole('img', { name: '답변 필요 1' }),
+    ).toBeInTheDocument();
   });
 
   it('returns a read-only start block connected to the first node', async () => {
@@ -468,182 +493,6 @@ describe('returns node-by-node task', () => {
     ).not.toBeInTheDocument();
     // The trigger execution control in the detail view remains unchanged.
     expect(screen.getByRole('button', { name: '트리거' })).toBeInTheDocument();
-  });
-});
-
-describe('keeps the open task visible in WorkflowDetailScreen', () => {
-  it('keeps unfinished tasks displayed in cards with confirmation-required tasks shown first', async () => {
-    setup({
-      tasks: [
-        at('n1', {
-          id: 'a',
-          title: 'PR-12',
-          updatedAt: '2026-12-11T03:00:00.000Z',
-        }),
-        at('n2', {
-          id: 'e',
-          title: 'PR-9',
-          status: 'stopped',
-          reason: 'error',
-          error: {
-            code: 'CONDITION_RIGHT_MISSING',
-            message: 'The comparison value is missing.',
-          },
-          current: agentRun({ node: 'n2', nodeName: 'Is it mine' }),
-          updatedAt: '2026-12-11T01:00:00.000Z',
-        }),
-        at('n4', {
-          id: 'd',
-          title: 'PR-3',
-          status: 'finished',
-          reason: 'done',
-        }),
-      ],
-    });
-
-    const section = await running();
-    await waitFor(() => expect(section).toHaveAccessibleName('열린 작업 2'));
-    const cards = within(section).getAllByRole('link');
-    // The workflow card in the workflow detail does not display the workflow name.
-    expect(cards.map((card) => card.getAttribute('aria-label'))).toEqual([
-      'PR-9, 중단 · 실행 오류, Is it mine',
-      'PR-12, 실행 중, Review',
-    ]);
-    expect(cards[0]).toHaveTextContent('비교값이 없습니다.');
-  });
-
-  it('keeps the task conversation open when the card is pressed', async () => {
-    setup({ tasks: [at('n1', { id: 't7', title: 'PR-12' })] });
-
-    await userEvent.click(
-      await within(await running()).findByRole('link', { name: /^PR-12/ }),
-    );
-
-    await waitFor(() =>
-      expect(window.location.hash).toBe('#/workflows/pr-review?task=t7'),
-    );
-  });
-
-  it('keeps cards showing tasks staying at a deleted node or not started, with no separate grouping', async () => {
-    setup({
-      tasks: [
-        task({
-          id: 'gone',
-          title: 'PR-20',
-          status: 'action-required',
-          reason: 'review',
-          current: agentRun({ node: 'old', nodeName: 'Legacy node' }),
-        }),
-        task({ id: 'none', title: 'PR-21', current: null }),
-      ],
-    });
-
-    const section = await running();
-    await waitFor(() =>
-      expect(
-        within(section)
-          .getAllByRole('link')
-          .map((card) => card.getAttribute('aria-label')),
-      ).toEqual([
-        'PR-20, 사용자 응답 대기 · 완료 확인, Legacy node',
-        'PR-21, 실행 중',
-      ]),
-    );
-    expect(
-      screen.queryByRole('region', { name: 'Task not in graph' }),
-    ).not.toBeInTheDocument();
-    expect(
-      within(await nodeList()).queryByRole('link'),
-    ).not.toBeInTheDocument();
-  });
-
-  it('keeps indicating no open tasks when no tasks are open', async () => {
-    setup({ tasks: [finished(1)] });
-
-    const section = await running();
-    await waitFor(() =>
-      expect(section).toHaveTextContent('열린 작업이 없습니다'),
-    );
-  });
-});
-
-describe('WorkflowDetailScreen: task history', () => {
-  it('keeps the recently completed task at the right side of the graph, in order of completion, and opens task conversation when tapped', async () => {
-    setup({
-      tasks: [
-        task({
-          id: 'old',
-          title: 'PR-3',
-          status: 'finished',
-          reason: 'done',
-          current: agentRun({ node: 'n4' }),
-          updatedAt: '2026-12-10T00:00:00.000Z',
-        }),
-        task({
-          id: 'new',
-          title: 'PR-4',
-          status: 'finished',
-          reason: 'closed',
-          updatedAt: '2026-12-11T00:00:00.000Z',
-        }),
-        at('n1', { id: 'open', title: 'PR-5' }),
-      ],
-    });
-
-    const section = await history();
-    await waitFor(() =>
-      expect(section).toHaveAccessibleName('작업 히스토리 2'),
-    );
-    const rows = within(section).getAllByRole('link');
-    expect(rows.map((row) => row.textContent)).toEqual([
-      expect.stringMatching(/^PR-4/),
-      expect.stringMatching(/^PR-3/),
-    ]);
-    expect(
-      within(rows[0]!).getByRole('img', { name: '사용자 종료' }),
-    ).toBeInTheDocument();
-    expect(
-      within(rows[1]!).getByRole('img', { name: '완료' }),
-    ).toBeInTheDocument();
-    // Completed tasks are excluded from the node list.
-    expect(
-      within(await nodeItem('Report')).queryByRole('list'),
-    ).not.toBeInTheDocument();
-
-    await userEvent.click(rows[1]!);
-    await waitFor(() =>
-      expect(window.location.hash).toBe('#/workflows/pr-review?task=old'),
-    );
-  });
-
-  it('shows initially 30 completed tasks and allows expanding via "see more"', async () => {
-    setup({ tasks: Array.from({ length: 35 }, (_, index) => finished(index)) });
-
-    const section = await history();
-    await waitFor(() =>
-      expect(within(section).getAllByRole('listitem')).toHaveLength(30),
-    );
-    expect(within(section).getAllByRole('listitem')[0]).toHaveTextContent(
-      'Finished 34',
-    );
-
-    await userEvent.click(
-      within(section).getByRole('button', { name: '5개 더 보기' }),
-    );
-
-    expect(within(section).getAllByRole('listitem')).toHaveLength(35);
-    expect(
-      within(section).queryByRole('button', { name: /더 보기/ }),
-    ).not.toBeInTheDocument();
-  });
-
-  it('displays "no tasks" when no tasks are available', async () => {
-    setup();
-
-    const section = await history();
-    await waitFor(() =>
-      expect(section).toHaveTextContent('종료된 작업이 없습니다'),
-    );
   });
 });
 
@@ -767,55 +616,18 @@ describe('WorkflowDetailScreen: load', () => {
     await userEvent.click(screen.getByRole('button', { name: '다시 시도' }));
 
     expect(
-      await within(await running()).findByRole('link', { name: /^PR-12/ }),
-    ).toBeInTheDocument();
-    expect(
-      within(await nodeItem('Review')).getByRole('link', { name: /^PR-12/ }),
+      await within(await nodeItem('Review')).findByRole('link', {
+        name: /^PR-12/,
+      }),
     ).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
-  it('keeps a quiet placeholder in the running and history panels while loading task list', async () => {
+  it('keeps the graph available while waiting for task counts', async () => {
     setup({ tasks: () => new Promise(() => {}) });
-
+    expect(await nodeList()).toBeInTheDocument();
     expect(
-      within(await running()).getByRole('status', { name: '불러오는 중' }),
-    ).toBeInTheDocument();
-    expect(
-      within(await history()).getByRole('status', { name: '불러오는 중' }),
-    ).toBeInTheDocument();
-  });
-
-  it('keeps the area below the graph empty when failing to load task list', async () => {
-    setup({
-      tasks: () =>
-        json(
-          {
-            error: {
-              code: 'INTERNAL',
-              reason: 'TEST_ERROR',
-              message: 'Disk error',
-            },
-          },
-          500,
-        ),
-    });
-
-    await screen.findByRole('alert');
-    expect(
-      screen.queryByRole('region', { name: /^열린 작업/ }),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole('region', { name: /^작업 히스토리/ }),
-    ).not.toBeInTheDocument();
-  });
-
-  it('keeps the address unchanged even when the conversation address does not exist in the list', async () => {
-    window.location.hash = '#/workflows/pr-review?task=elsewhere';
-    setup({ tasks: [at('n1')] });
-
-    await screen.findByRole('list', { name: 'Review 작업' });
-
-    expect(window.location.hash).toBe('#/workflows/pr-review?task=elsewhere');
+      screen.queryByRole('link', { name: /^(진행 중인 작업|히스토리)/ }),
+    ).toBeNull();
   });
 });

@@ -1,15 +1,16 @@
-import { readFieldText } from '../../forms/schema';
+import { LoopFields } from './LoopFields';
+import { BranchFields, resultOptions } from './BranchFields';
 import * as json from '../../json';
 import type * as Api from '@yes-chef/core/api';
 import { useState } from 'react';
-import { CONDITION_OPS, EMPTY_OPS, nodeName, at } from '../../workflow';
+import { nodeName, at } from '../../workflow';
 import { useT } from '../../i18n';
-import { Button, Input, ChoiceCardGroup, IconButton, EnumSelect, Switch, Icons } from '../../ui';
+import { Button, ChoiceCardGroup, IconButton, EnumSelect, Switch, Icons } from '../../ui';
 import * as Fields from './fields';
-import { nextId, omitUndefined, replaceNode } from './ops';
+import { omitUndefined, replaceNode } from './ops';
 import { SchemaEditor } from './SchemaEditor';
 import { refOptions, sessionSources } from './refs';
-import { PromptField, RefChoiceField, ValueField, type Variables } from './ValueField';
+import { PromptField, ValueField, type Variables } from './ValueField';
 
 interface NodePanelProps extends Fields.PanelProps {
   node: Api.NodeDefinition;
@@ -61,13 +62,25 @@ export function NodePanel({ node, definition, located, onChange, catalog, agents
       <div className="node-editor-columns">
         <div className="flex min-w-0 flex-col gap-4">
           {node.type === 'agent' && <AgentFields {...fields} node={node} />}
-          {node.type === 'user-input' && <UserInputFields {...fields} node={node} />}
-          {node.type === 'switch' && <SwitchFields {...fields} node={node} />}
+          {node.type === 'review' && (
+            <PromptField
+              plain
+              label={t('review.guide')}
+              prompt={node.question}
+              {...fields.variables}
+              note={note('question')}
+              onChange={(question) => update({ ...node, question })}
+            />
+          )}
+          {node.type === 'compose' && <ComposeFields {...fields} node={node} />}
+          {node.type === 'switch' && <BranchFields onChange={onChange} {...fields} node={node} />}
           {node.type === 'end' && <EndFields {...fields} node={node} />}
-          {node.type === 'condition' && <ConditionFields {...fields} node={node} />}
           {node.type === 'plugin' && <PluginFields {...fields} node={node} />}
         </div>
         <div className="flex min-w-0 flex-col gap-4">
+          {node.type === 'review' && (
+            <LoopFields definition={definition} node={node} onChange={onChange} agents={agents} />
+          )}
           {node.type === 'agent' && <RunSettings {...fields} node={node} />}
           {/*
            * The first node can also be removed. Removal breaks the connection from the start block and triggers
@@ -91,10 +104,10 @@ export function NodePanel({ node, definition, located, onChange, catalog, agents
  */
 const SHOWN: Record<Api.NodeDefinition['type'], (field: string) => boolean> = {
   agent: (field) => ['name', 'agent', 'model', 'permission', 'prompt', 'session', 'output'].includes(field),
-  'user-input': (field) => ['name', 'question', 'initial'].includes(field),
+  review: (field) => ['name', 'question'].includes(field),
+  compose: (field) => ['name', 'question', 'output'].includes(field),
   switch: (field) => ['name', 'left'].includes(field),
   end: (field) => ['name', 'memo', 'outcome'].includes(field),
-  condition: (field) => ['name', 'left', 'right'].includes(field),
   plugin: (field) => ['name', 'use', 'profile'].includes(field) || field.startsWith('inputs.'),
 };
 
@@ -103,21 +116,6 @@ interface FieldsProps<T extends Api.NodeDefinition> extends Fields.CatalogProps 
   variables: Variables;
   update(node: T): void;
   note(field: string): Fields.FieldNote;
-}
-
-function PauseAfter<T extends Api.PluginNode | Api.AgentNode>({
-  node,
-  update,
-}: Pick<FieldsProps<T>, 'node' | 'update'>) {
-  const t = useT();
-  return (
-    <Switch
-      label={t('screen.editor.pauseAfter')}
-      hint={t('screen.editor.pauseAfterHint')}
-      checked={!!node.pauseAfter}
-      onChange={(checked) => update({ ...node, pauseAfter: checked || undefined })}
-    />
-  );
 }
 
 function AgentFields({ node, update, note, variables }: FieldsProps<Api.AgentNode>) {
@@ -133,6 +131,7 @@ function AgentFields({ node, update, note, variables }: FieldsProps<Api.AgentNod
         note={note('prompt')}
       />
       <SchemaEditor
+        outputs
         label={t('schema.output')}
         textLabel={t('form.markdown')}
         textHint={t('screen.editor.schemaEdit.outputTextHint')}
@@ -220,7 +219,6 @@ function RunSettings({ node, variables: { definition }, update, note, agents }: 
           )}
         </div>
       </details>
-      <PauseAfter node={node} update={update} />
     </fieldset>
   );
 }
@@ -314,162 +312,31 @@ function PluginFields({ node, variables, update, note, catalog }: FieldsProps<Ap
         </fieldset>
       ) : null}
       {found && extra.map(renderField)}
-      <PauseAfter node={node} update={update} />
     </>
   );
 }
 
-const RIGHT_KINDS = ['text', 'number', 'boolean', 'json'] as const;
-
-function ConditionFields({ node, variables, update, note }: FieldsProps<Api.ConditionNode>) {
+function ComposeFields({ node, update, note, variables }: FieldsProps<Api.ComposeNode>) {
   const t = useT();
-  const [kind, setKind] = useState<(typeof RIGHT_KINDS)[number]>(() => {
-    if (typeof node.right === 'boolean') return 'boolean';
-    if (typeof node.right === 'number') return 'number';
-    if (node.right === undefined || typeof node.right === 'string') return 'text';
-    return 'json';
-  });
-  const chooseLeft = (left: string) => {
-    // Previously entered comparison values are retained as-is, while new properties are filled only in empty
-    // fields according to the specified format.
-    if (node.right === '' && kind === 'text' && left !== node.left) {
-      const type = variables.sources.flatMap((source) => source.options).find((option) => option.ref === left)?.type;
-      if (type === 'boolean' && (node.op === 'eq' || node.op === 'ne')) {
-        setKind('boolean');
-        update({ ...node, left, right: true });
-        return;
-      }
-      if (type === 'number' || type === 'integer') setKind('number');
-    }
-    update({ ...node, left });
-  };
-
-  const rightNote = note('right');
-  const label = t('screen.editor.right');
-  const setRight = (right: Api.JsonValue) => update({ ...node, right });
-  function changeKind(next: typeof kind) {
-    setKind(next);
-    if (next === 'boolean') return setRight(node.right !== false && node.right !== 'false');
-    const text = json.displayValue(node.right);
-    if (next === 'text') return setRight(text);
-    const parsed = readFieldText(next, text);
-    if (parsed.ok && parsed.value !== undefined) setRight(parsed.value);
-  }
-  function changeOp(op: Api.ConditionOp) {
-    if (EMPTY_OPS.includes(op)) return update({ ...node, op, right: undefined });
-    if (node.right === undefined) setKind('text');
-    update({ ...node, op, right: node.right === undefined ? '' : node.right });
-  }
-
-  return (
-    <>
-      <RefChoiceField
-        label={t('screen.editor.left')}
-        value={node.left}
-        onChange={chooseLeft}
-        {...variables}
-        hint={t('screen.editor.value.leftHint')}
-        note={note('left')}
-      />
-      <EnumSelect
-        label={t('screen.editor.op')}
-        value={node.op}
-        values={CONDITION_OPS}
-        display={(op) => t(`condition.${op}`)}
-        onChange={changeOp}
-      />
-      {!EMPTY_OPS.includes(node.op) && (
-        <>
-          <EnumSelect
-            label={t('screen.editor.right.kind')}
-            value={kind}
-            values={RIGHT_KINDS}
-            display={(key) => t(`form.${key}`)}
-            onChange={changeKind}
-          />
-          {kind === 'boolean' ? (
-            <EnumSelect
-              label={label}
-              value={node.right ? 'true' : 'false'}
-              values={['true', 'false']}
-              {...Fields.feedback(rightNote)}
-              display={(key) => t(`form.${key}`)}
-              onChange={(value) => setRight(value === 'true')}
-            />
-          ) : (
-            <Fields.ValueControl
-              label={label}
-              kind={kind === 'text' ? 'string' : kind}
-              rows={2}
-              required={kind !== 'text'}
-              value={kind === 'number' && node.right === '' ? undefined : node.right}
-              note={rightNote}
-              hint={kind !== 'number' && t('screen.editor.rightHint')}
-              onChange={(right) => setRight(right === undefined ? '' : right)}
-            />
-          )}
-        </>
-      )}
-    </>
-  );
-}
-
-function UserInputFields({ node, update, note, variables }: FieldsProps<Api.UserInputNode>) {
-  const t = useT();
-  const { options } = node;
   return (
     <>
       <PromptField
         plain
-        label={t('input.question')}
+        label={t('compose.guide')}
         prompt={node.question}
         {...variables}
         note={note('question')}
         onChange={(question) => update({ ...node, question })}
       />
-      <EnumSelect
-        label={t('input.mode')}
-        values={['text', 'choice']}
-        value={options ? 'choice' : 'text'}
-        display={(mode) => t(`input.${mode}`)}
-        onChange={(mode) => update({ ...node, initial: undefined, options: mode === 'choice' ? ['', ''] : undefined })}
+      <SchemaEditor
+        outputs
+        label={t('compose.output')}
+        textLabel={t('compose.text')}
+        textHint={t('compose.schemaHint')}
+        value={node.output}
+        onChange={(output) => update({ ...node, output })}
+        note={note('output')}
       />
-      {options ? (
-        <div className="grid gap-2">
-          {options.map((value, index) => (
-            <div className="flex items-center gap-1.5" key={index}>
-              <Input
-                className="min-w-0 flex-1"
-                label={t('input.option', { number: index + 1 })}
-                placeholder={t('input.option', { number: index + 1 })}
-                hideLabel
-                value={value}
-                onChange={(e) => update({ ...node, options: options.with(index, e.target.value) })}
-              />
-              <IconButton
-                disabled={options.length === 1}
-                label={t('input.remove', { number: index + 1 })}
-                onClick={() => update({ ...node, options: options.toSpliced(index, 1) })}
-              >
-                <Icons.Trash2 size={14} />
-              </IconButton>
-            </div>
-          ))}
-          <Button onClick={() => update({ ...node, options: [...options, ''] })}>
-            <Icons.Plus size={14} />
-            {t('input.add')}
-          </Button>
-        </div>
-      ) : (
-        <PromptField
-          plain
-          label={t('input.initial')}
-          {...variables}
-          prompt={node.initial ?? ''}
-          note={note('initial')}
-          onChange={(initial) => update({ ...node, initial: initial || undefined })}
-        />
-      )}
     </>
   );
 }
@@ -486,6 +353,13 @@ function EndFields({ node, update, note, variables }: FieldsProps<Api.EndNode>) 
         onChange={(outcome) => update({ ...node, outcome })}
         {...Fields.feedback(note('outcome'))}
       />
+      <Fields.Choice
+        label={t('end.result')}
+        options={resultOptions(variables)}
+        value={node.result}
+        placeholder={t('end.noResult')}
+        onChange={(result) => update({ ...node, result: result || undefined })}
+      />
       <PromptField
         plain
         label={t('end.memo')}
@@ -495,126 +369,5 @@ function EndFields({ node, update, note, variables }: FieldsProps<Api.EndNode>) 
         onChange={(memo) => update({ ...node, memo: memo || undefined })}
       />
     </>
-  );
-}
-
-function SwitchFields({ node, update, note, variables }: FieldsProps<Api.SwitchNode>) {
-  const t = useT();
-  const source = variables.sources.flatMap((source) => source.options).find((option) => option.ref === node.left);
-  const suggestions =
-    source?.values?.filter((value) => String(value).trim() && !node.cases.some((entry) => entry.value === value)) ?? [];
-  function add(values: (string | number)[]) {
-    const cases = node.cases.slice();
-    for (const value of new Set(values)) {
-      const blank = cases.findIndex(
-        (entry) =>
-          entry.value === '' &&
-          !variables.definition.edges.some((edge) => edge.from === node.id && edge.when === entry.id),
-      );
-      if (value !== '' && blank >= 0) cases[blank] = { ...cases[blank]!, value };
-      else
-        cases.push({
-          id: nextId(
-            cases.map((entry) => entry.id),
-            'case',
-          ),
-          value,
-        });
-    }
-    update({ ...node, cases });
-  }
-  return (
-    <>
-      <RefChoiceField
-        label={t('screen.editor.left')}
-        {...variables}
-        value={node.left}
-        onChange={(left) => update({ ...node, left })}
-        note={note('left')}
-      />
-      <div className="grid gap-2">
-        <div className="flex items-center justify-between gap-1">
-          <span className="w-label">{t('switch.cases')}</span>
-          {suggestions.length > 0 && (
-            <Button variant="quiet" onClick={() => add(suggestions)}>
-              <Icons.ListPlus size={14} />
-              {t('switch.suggest')}
-            </Button>
-          )}
-        </div>
-        {node.cases.map((entry, index) => (
-          <CaseRow
-            key={entry.id}
-            number={index + 1}
-            value={entry.value}
-            onChange={(value) => update({ ...node, cases: node.cases.with(index, { ...entry, value }) })}
-            onRemove={
-              node.cases.length > 1 ? () => update({ ...node, cases: node.cases.toSpliced(index, 1) }) : undefined
-            }
-          />
-        ))}
-        <Button onClick={() => add([''])}>
-          <Icons.Plus size={14} />
-          {t('switch.add')}
-        </Button>
-        <p className="w-hint">{t('switch.hint')}</p>
-      </div>
-    </>
-  );
-}
-
-function CaseRow({
-  number,
-  value,
-  onChange,
-  onRemove,
-}: {
-  number: number;
-  value: string | number;
-  onChange(value: string | number): void;
-  onRemove?: () => void;
-}) {
-  const t = useT();
-  const [numericDraft, setNumeric] = useState(typeof value === 'number');
-  const numeric = typeof value === 'number' || (value === '' && numericDraft);
-  return (
-    <div className="flex items-start gap-1.5">
-      <EnumSelect
-        className="w-22 shrink-0"
-        hideLabel
-        label={t('switch.kind', { number })}
-        values={['text', 'number']}
-        value={numeric ? 'number' : 'text'}
-        display={(kind) => t(`form.${kind}`)}
-        onChange={(kind) => {
-          setNumeric(kind === 'number');
-          if (kind === 'text') onChange(String(value));
-          else onChange(String(value).trim() && Number.isFinite(Number(value)) ? Number(value) : '');
-        }}
-      />
-      <div className="min-w-0 flex-1">
-        {numeric ? (
-          <Fields.ValueControl
-            kind="number"
-            label={t('switch.case', { number })}
-            hideLabel
-            required
-            value={value === '' ? undefined : value}
-            onChange={(next) => onChange(typeof next === 'number' ? next : '')}
-          />
-        ) : (
-          <Input
-            hideLabel
-            label={t('switch.case', { number })}
-            value={value}
-            placeholder={t('switch.case', { number })}
-            onChange={(e) => onChange(e.target.value)}
-          />
-        )}
-      </div>
-      <IconButton label={t('switch.remove', { number })} disabled={!onRemove} onClick={onRemove}>
-        <Icons.Trash2 size={14} />
-      </IconButton>
-    </div>
   );
 }

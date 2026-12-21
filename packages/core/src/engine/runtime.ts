@@ -1,11 +1,10 @@
-import { ID_PATTERN } from '../identifiers.js';
+import { ID_PATTERN, type WorkflowDefinition } from '@yes-chef/workflow';
 import { CoreError, errorMessage, type Diagnostic } from '../errors.js';
 import { SerialQueue } from '../serial.js';
 import { registerAgents } from '../agents/registry.js';
 import type { StreamEvent } from './contracts.js';
 import type { Notification } from '../nodes/types.js';
 import { problems } from './problems.js';
-import type { WorkflowDefinition } from '../workflow/types.js';
 import { randomId } from './ids.js';
 import type { EngineDeps } from './ports.js';
 

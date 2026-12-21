@@ -1,22 +1,20 @@
 import { diagnostic, type Diagnostic } from '../errors.js';
-import { parseTemplate } from '../workflow/template.js';
 import {
-  inputBindingError,
-  describeRef,
-  isBuiltinRef,
-  isLiteral,
-  isTemplate,
-  parseRef,
   readProperty,
-} from '../workflow/refs.js';
-import { INPUT_REF, type AgentNode, type BuiltinRef, type NodeBinding } from '../workflow/types.js';
+  parseTemplate,
+  INPUT_REF,
+  type AgentNode,
+  type BuiltinRef,
+  type NodeBinding,
+} from '@yes-chef/workflow';
+import { inputBindingError, describeRef, isBuiltinRef, isLiteral, isTemplate, parseRef } from '../workflow/refs.js';
 import { toText, type JsonValue } from '../json.js';
 
 export type NodeResult = { status: 'done'; value: JsonValue } | { status: 'no-result' } | { status: 'not-run' };
 
 export interface ValueLookup {
   input: JsonValue;
-  builtins?: Readonly<Record<BuiltinRef, string | undefined>>;
+  builtins?: Readonly<Partial<Record<BuiltinRef, JsonValue | undefined>>>;
   result(nodeId: string): NodeResult;
   name(nodeId: string): string;
 }

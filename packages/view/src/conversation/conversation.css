@@ -252,6 +252,26 @@ summary.td-fold::-webkit-details-marker {
   color: var(--tone);
 }
 
+/* Keep the two speakers on the same timeline. Approval and question cards retain their emphasis. */
+.td-tl[data-plain] {
+  .td-row-card[data-row='user'] {
+    margin-left: 0;
+  }
+  [data-row='user'] > .td-card {
+    @apply border-0 bg-transparent p-0;
+    grid-template-columns: var(--td-rail) minmax(0, 1fr);
+  }
+  [data-row='user'] .td-card-icon {
+    @apply relative ml-0 bg-w-panel text-w-blue;
+  }
+  [data-row='text'] .td-mark {
+    @apply bg-w-panel text-w-violet;
+  }
+  :is([data-row='user'], [data-row='text']) time {
+    @apply ml-0 pl-0;
+  }
+}
+
 /* Above the input field: approval card and input field */
 
 .td-approval {
@@ -266,42 +286,21 @@ summary.td-fold::-webkit-details-marker {
   max-height: 160px;
 }
 
-.td-composer-box {
-  @apply rounded-[14px] border border-w-line-2 bg-w-raised;
-  box-shadow: var(--w-shadow-card);
-  transition:
-    border-color var(--w-motion),
-    box-shadow var(--w-motion);
+.td-composer[data-compact] .w-composer-input {
+  @apply min-h-10 pt-2.5;
 }
-
-.td-composer-box:focus-within {
-  border-color: color-mix(
-    in srgb,
-    var(--color-w-blue) 70%,
-    var(--color-w-line-2)
-  );
-  box-shadow: var(--w-focus-ring), var(--w-shadow-card);
-}
-
-.td-composer-input {
-  @apply block max-h-[200px] min-h-[37px] w-full resize-none border-0 bg-transparent px-3.5 pt-3 pb-1 text-w-fg;
-  @apply text-[14px] leading-[21px];
-  field-sizing: content;
-  outline: none;
-}
-
-.td-composer-input::placeholder {
-  color: var(--color-w-fg-3);
+.td-composer[data-compact] [role='group'] {
+  @apply border-t-0 pb-1.5;
 }
 
 .td-composer[data-tools] .td-composer-bar {
   @apply flex-wrap gap-y-1 pl-2;
 }
-.td-composer[data-tools] .td-composer-input {
+.td-composer[data-tools] .w-composer-input {
   @apply min-h-16 px-4 pt-3.5 pb-2;
 }
 @media (max-height: 690px) {
-  .td-composer[data-tools] .td-composer-input {
+  .td-composer[data-tools] .w-composer-input {
     min-height: 44px;
   }
 }
@@ -311,15 +310,15 @@ summary.td-fold::-webkit-details-marker {
   }
 }
 @media (max-height: 520px) {
-  .td-composer:not([data-tools]) .td-composer-box {
+  .td-composer:not([data-tools], [data-compact]) .w-composer-box {
     @apply grid items-end;
     grid-template-columns: minmax(0, 1fr) auto;
   }
   .td-composer:not([data-tools]) .td-composer-bar {
     padding: 6px;
   }
-  .td-composer:not([data-tools]) .td-composer-input {
-    @apply max-h-[20vh] py-2.5;
+  .td-composer:not([data-tools]) .w-composer-input {
+    @apply max-h-[20vh] min-h-[41px] py-2.5;
   }
 }
 
@@ -329,12 +328,6 @@ summary.td-fold::-webkit-details-marker {
 
 .td-composer-hint kbd {
   @apply rounded-[4px] border border-w-line-2 px-1 py-0 font-w-mono text-[10px] leading-[15px] text-w-fg-3;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .td-composer-box {
-    transition: none;
-  }
 }
 
 .td-md .td-code {

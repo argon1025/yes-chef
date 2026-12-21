@@ -1,14 +1,18 @@
 import { propertySchema } from '../json-schema.js';
 import { defined } from '../json.js';
-import { WorkflowGraph } from './graph.js';
+import {
+  textAnswer,
+  sessionMismatch,
+  WorkflowGraph,
+  INPUT_REF,
+  type AgentNode,
+  type PluginNode,
+} from '@yes-chef/workflow';
 import { describeRef, isBuiltinRef, isTemplate, parseRef, refsOf } from './refs.js';
 import { error, warning, inputIssues, agentIssues, profileIssues, permitsProperty } from './rules.js';
 import { parseDefinition } from './schema.js';
 import {
-  INPUT_REF,
-  type AgentNode,
   type Issue,
-  type PluginNode,
   type PluginNodeShape,
   type RuleIssue,
   type ValidateContext,
@@ -47,33 +51,19 @@ function checkGraph(graph: WorkflowGraph, report: Report) {
         report(error('switch-edge', 'Select a valid case or the default branch.'), from.id);
       continue;
     }
-    if (from.type === 'condition' && typeof edge.when !== 'boolean')
-      report(
-        error('edge-when', `An edge from a condition node requires a true or false value for when: ${label}`),
-        from.id,
-      );
-    if (from.type !== 'condition' && edge.when !== undefined)
-      report(error('edge-when', `Only condition and switch edges can specify when: ${label}`), from.id);
+    if (edge.when !== undefined) report(error('edge-when', 'Only branches can specify when: ' + label), from.id);
   }
   for (const node of nodes) {
     const { id, type } = node;
     const out = graph.outgoing(id);
     if (type === 'end' && out.length) report(error('end-edge', 'An end node cannot have outgoing edges.'), id);
-    if (type === 'user-input') {
+    if (type === 'compose' || type === 'review') {
       const question = typeof node.question === 'string' ? node.question : node.question.template;
       if (!question.trim()) report(error('input-question', 'Enter a question.', ['question']), id);
-      if (
-        node.options &&
-        (node.initial !== undefined ||
-          !node.options.length ||
-          node.options.some((value) => !value.trim()) ||
-          new Set(node.options).size !== node.options.length)
-      )
-        report(error('input-options', 'Enter unique, nonblank choices without an initial value.', ['options']), id);
     }
     if (type === 'switch') {
       const ids = new Set(node.cases.map((entry) => entry.id));
-      const values = new Set(node.cases.map((entry) => entry.value));
+      const values = new Set(node.cases.map(({ op, value }) => JSON.stringify([op, value])));
       if (
         !node.cases.length ||
         ids.has('default') ||
@@ -90,23 +80,18 @@ function checkGraph(graph: WorkflowGraph, report: Report) {
         report(error('switch-connections', 'Connect each case and the default branch exactly once.'), id);
       continue;
     }
-    if (type !== 'condition') {
-      if (out.length > 1)
-        report(error('edge-count', 'Only conditions and switches can have more than one outgoing edge.'), id);
-      continue;
-    }
-    for (const branch of [true, false]) {
-      const label = branch ? 'true' : 'false';
-      const count = out.filter((e) => e.when === branch).length;
-      if (count > 1) report(error('edge-count', `The ${label} branch can have only one outgoing edge.`), id);
-      if (!count)
-        report(
-          warning('condition-branch-missing', `The ${label} branch has no target node.`, undefined, { branch: label }),
-          id,
-        );
-    }
+    if (out.filter((e) => !e.repeat).length > 1)
+      report(error('edge-count', 'Only branches can have more than one outgoing connection.'), id);
   }
-  if (graph.hasCycle()) report(error('cycle', 'Workflows cannot contain cycles.'));
+  for (const id of graph.loops.invalid)
+    report(
+      error(
+        'repeat-path',
+        'Connect one exit and one repeat edge from a review to an earlier step. Every path must return to that review. Keep intervals separate.',
+      ),
+      id,
+    );
+  if (graph.hasCycle()) report(error('cycle', 'Forward connections must not form a cycle.'));
   if (graph.nodes.has(start))
     for (const { id } of nodes) {
       if (!graph.reachable.has(id))
@@ -131,9 +116,8 @@ function sessionFromProblem(graph: WorkflowGraph, node: AgentNode): string | nul
   }
   if (graph.nodes.has(graph.definition.start) && order !== 'always')
     return 'Cannot reuse the session because some paths skip the selected node.';
-  if (node.agent !== target.agent) return 'Session reuse requires the same agent.';
-  if (node.model !== target.model) return 'Session reuse requires the same model.';
-  return null;
+  const mismatch = sessionMismatch(node, target);
+  return mismatch ? 'Session reuse requires the same ' + mismatch + '.' : null;
 }
 
 function pluginIssues(
@@ -166,6 +150,7 @@ function checkRefs(graph: WorkflowGraph, plugins: Map<string, PluginNodeShape>, 
     if (!refs.length) continue;
     for (const { path, ref, written } of refs) {
       const where = path.join('.');
+
       if (ref.startsWith('$')) {
         if (!isBuiltinRef(ref)) {
           report(
@@ -208,7 +193,7 @@ function checkRefs(graph: WorkflowGraph, plugins: Map<string, PluginNodeShape>, 
         }
         const plugin = source.type === 'plugin' ? plugins.get(source.use) : undefined;
         if (
-          source.type === 'condition' ||
+          source.type === 'review' ||
           source.type === 'switch' ||
           source.type === 'end' ||
           (plugin && !plugin.output)
@@ -225,7 +210,11 @@ function checkRefs(graph: WorkflowGraph, plugins: Map<string, PluginNodeShape>, 
             'Some paths skip the referenced node. The task stops with an error on those paths',
           );
         schema =
-          source.type === 'agent' ? source.output : source.type === 'user-input' ? { type: 'string' } : plugin?.output;
+          source.type === 'compose'
+            ? (source.output ?? textAnswer)
+            : source.type === 'agent'
+              ? source.output
+              : plugin?.output;
         if (parsed.property !== undefined && source.type === 'agent' && !schema)
           issue(warning, 'ref-unknown-property', 'The referenced node returns text, which has no properties');
       }

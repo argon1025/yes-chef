@@ -7,9 +7,10 @@ import { Link } from '../../router';
 import { stateLabel, stateTone } from '../../status';
 import { Alert, ListStatus, Icons } from '../../ui';
 import { GroupDialog } from './GroupDialog';
-import { groupWorkflows, groupName, editGroups, type GroupAction } from './groups';
+import { groupWorkflows, groupName, editGroups, orderedWorkflows, moveRelative, type GroupAction } from './groups';
 import { ATTENTION_VISIBLE, type TaskSummary } from './tasks';
-import { workflowTitle, sortWorkflows } from '../../workflow';
+import { folderColor, IconTile } from '../../workflow/WorkflowIcon';
+import { workflowTitle } from '../../workflow';
 import { useWorkflowDrag } from './useWorkflowDrag';
 import './groups.css';
 
@@ -19,10 +20,14 @@ export function WorkflowSection({
   workflows,
   summary,
   currentWorkflow,
+  currentTask,
+  compact,
 }: {
+  compact: boolean;
   workflows: ReturnType<typeof useWorkflows>;
   summary: TaskSummary | undefined;
   currentWorkflow: string | undefined;
+  currentTask: TaskRecord | undefined;
 }) {
   const t = useT();
   const labelId = useId();
@@ -31,7 +36,18 @@ export function WorkflowSection({
   const groups = config.data?.workflowGroups ?? NO_GROUPS;
   const [action, setAction] = useState<GroupAction | null>(null);
   const [collapsed, setCollapsed] = useState(new Set<string>());
-  const sorted = useMemo(() => sortWorkflows(workflows.data ?? []), [workflows.data]);
+  const [openFolders, setOpenFolders] = useState(new Set<string>());
+  const [tip, setTip] = useState<{ name: string; left: number; top: number }>();
+  function showTip(target: EventTarget) {
+    if (!compact || !(target instanceof Element)) return;
+    const el = target.closest<HTMLElement>('[data-label]');
+    if (!el?.dataset.label) return setTip(undefined);
+    const box = el.getBoundingClientRect();
+    setTip({ name: el.dataset.label, left: box.right + 16, top: box.top + box.height / 2 });
+  }
+  const hideTip = () => setTip(undefined);
+  const order = config.data?.workflowOrder;
+  const sorted = useMemo(() => orderedWorkflows(workflows.data ?? [], order), [workflows.data, order]);
   const lists = useMemo(() => groupWorkflows(sorted, groups), [sorted, groups]);
   const disabled = !config.data || update.isPending;
   const error = update.isError ? errorText(t, update.error) : undefined;
@@ -39,52 +55,97 @@ export function WorkflowSection({
     update.reset();
     setAction(next);
   };
-  function save(action: GroupAction, target: string) {
+  function save(action: GroupAction, target: string, color?: string) {
     if (disabled || (action.kind === 'move' && groupName(groups, action.workflow.id) === target)) return;
-    update.mutate((config) => ({ workflowGroups: editGroups(config.workflowGroups, action, target) }), {
+    update.mutate((config) => ({ workflowGroups: editGroups(config.workflowGroups, action, target, color) }), {
       onSuccess: ({ workflowGroups }) => {
         setAction(null);
         const retained = new Set(workflowGroups.map((g) => g.name));
-        retained.delete(target);
-        setCollapsed((previous) => previous.intersection(retained));
+        setOpenFolders((previous) => {
+          const next = previous.intersection(retained);
+          if (target && (compact || (action.kind === 'edit' && previous.has(action.name)))) next.add(target);
+          return next;
+        });
+        setCollapsed((previous) => {
+          const next = previous.intersection(retained);
+          next.delete(target);
+          return next;
+        });
       },
     });
   }
 
-  const { dragged, over, list, handlers, preview } = useWorkflowDrag((workflow, target) => {
+  const { dragged, over, list, handlers, preview } = useWorkflowDrag((item, target) => {
     if (disabled) return;
-    if (target === null) open({ kind: 'create', workflow });
-    else save({ kind: 'move', workflow }, target);
+    if (item.kind === 'group') {
+      if (target.kind !== 'group') return;
+      update.mutate(({ workflowGroups }) => {
+        const source = workflowGroups.find((g) => g.name === item.name);
+        const anchor = workflowGroups.find((g) => g.name === target.name);
+        return source && anchor ? { workflowGroups: moveRelative(workflowGroups, source, anchor, target.side) } : {};
+      });
+      return;
+    }
+    const { workflow } = item;
+    if (target.kind === 'create') return open({ kind: 'create', workflow });
+    if (target.kind === 'folder') return save({ kind: 'move', workflow }, target.name);
+    if (target.kind !== 'row') return;
+    update.mutate(({ workflowGroups, workflowOrder }) => {
+      const ids = orderedWorkflows(workflows.data ?? [], workflowOrder).map((w) => w.id);
+      const name = groupName(workflowGroups, target.id);
+      const next = editGroups(workflowGroups, { kind: 'move', workflow }, name);
+      return {
+        ...(next !== workflowGroups && { workflowGroups: next }),
+        workflowOrder: moveRelative(ids, workflow.id, target.id, target.side),
+      };
+    });
   });
 
-  function row(workflow: WorkflowSummary) {
+  const iconSize = compact ? 26 : 20;
+  const childIconSize = compact ? 22 : 18;
+
+  function row(workflow: WorkflowSummary, size: number) {
     const { id } = workflow;
     const name = workflowTitle(workflow);
-    const tasks = summary?.byWorkflow.get(id);
+    const tasks = summary?.get(id);
     const move = () => open({ kind: groups.length ? 'move' : 'create', workflow });
     return (
       <li
         key={id}
         className="wg-item mb-px min-w-0 data-dragging:opacity-50"
-        data-dragging={dragged?.id === id || undefined}
+        data-dragging={(dragged?.kind === 'workflow' && dragged.workflow.id === id) || undefined}
+        data-workflow-row={id}
+        data-insert={over?.kind === 'row' && over.id === id ? over.side : undefined}
       >
         <div className="wg-row relative flex min-w-0 items-center">
           <WorkflowLink
-            {...handlers(workflow, disabled)}
+            {...handlers({ kind: 'workflow', workflow }, disabled)}
+            compact={compact}
+            iconSize={size}
+            attention={compact ? tasks?.attention[0] : undefined}
             workflow={workflow}
-            current={id === currentWorkflow}
+            current={id === currentWorkflow || (compact && currentTask?.workflow === id)}
             active={tasks?.active}
           />
-          <GroupMenu label={t('groups.move', { name })} disabled={disabled} onClick={move} />
+          {!compact && <GroupMenu label={t('groups.move', { name })} disabled={disabled} onClick={move} />}
         </div>
-        {tasks && <AttentionList id={id} name={name} items={tasks.attention} />}
+        {!compact && (
+          <TaskLinks
+            id={id}
+            name={name}
+            items={tasks?.attention ?? []}
+            current={currentTask?.workflow === id ? currentTask : undefined}
+          />
+        )}
       </li>
     );
   }
 
   function folder(name: string, items: WorkflowSummary[]) {
-    const folded = collapsed.has(name);
-    const attention = folded ? items.flatMap((item) => summary?.byWorkflow.get(item.id)?.attention ?? []) : [];
+    const folded = !!name && (compact ? !openFolders.has(name) : collapsed.has(name));
+    const color = folderColor(groups.find((group) => group.name === name)?.color);
+    const selected = items.some((item) => item.id === (currentTask?.workflow ?? currentWorkflow));
+    const attention = folded ? items.flatMap((item) => summary?.get(item.id)?.attention ?? []) : [];
     // When folders are collapsed, displays only one item: error, user response pending, or interruption
     const highlight =
       attention.find((task) => stateTone(task) === 'red') ??
@@ -93,9 +154,19 @@ export function WorkflowSection({
     const hint = highlight
       ? [t('groups.attention', { count: attention.length }), stateLabel(t, highlight)].join(' · ')
       : undefined;
+    const drag = handlers({ kind: 'group', name }, disabled);
     const edit = t('groups.editLabel', { name });
     return (
-      <li key={name} className="wg-group" data-target={over === name || undefined} data-workflow-group={name}>
+      <li
+        key={name}
+        className="wg-group"
+        data-target={(over?.kind === 'folder' && over.name === name) || undefined}
+        data-insert={over?.kind === 'group' && over.name === name ? over.side : undefined}
+        data-dragging={(dragged?.kind === 'group' && dragged.name === name) || undefined}
+        data-selected={(selected && folded) || undefined}
+        data-workflow-group={name}
+        data-tone={color}
+      >
         {name ? (
           <div className="wg-heading relative flex min-w-0 items-center rounded-w pr-[5px] hover:bg-w-hover">
             <button
@@ -104,27 +175,52 @@ export function WorkflowSection({
               aria-expanded={!folded}
               aria-label={name}
               aria-description={hint}
-              title={hint ? name + ' · ' + hint : name}
-              onClick={() => setCollapsed((prev) => prev.symmetricDifference(new Set([name])))}
+              title={compact ? undefined : hint ? name + ' · ' + hint : name}
+              data-label={compact ? (hint ? name + ' · ' + hint : name) : undefined}
+              {...drag}
+              onClick={(event) => {
+                drag.onClick?.(event);
+                if (event.defaultPrevented) return;
+                const toggle = compact ? setOpenFolders : setCollapsed;
+                toggle((previous) => previous.symmetricDifference(new Set([name])));
+              }}
             >
-              <Icons.ChevronRight
-                className="flex-none text-w-fg-3 group-aria-expanded:[transform:rotate(90deg)]"
-                size={12}
+              {!compact && (
+                <Icons.ChevronRight
+                  className="flex-none text-w-fg-3 group-aria-expanded:[transform:rotate(90deg)]"
+                  size={12}
+                />
+              )}
+              <IconTile
+                Icon={folded ? Icons.Folder : Icons.FolderOpen}
+                size={iconSize}
+                color={color}
+                fillOpacity={folded ? 0.9 : 0.3}
               />
-              <Icons.Folder className="flex-none text-w-fg-3" size={15} />
-              <span className="min-w-0 truncate">{name}</span>
-              <span className="text-w-xs text-w-fg-3">{items.length}</span>
+              {!compact && (
+                <>
+                  <span className="min-w-0 truncate">{name}</span>
+                  <span className="text-w-xs text-w-fg-3">{items.length}</span>
+                </>
+              )}
               {highlight && <i className="w-dot" data-tone={stateTone(highlight)} />}
             </button>
-            <GroupMenu label={edit} disabled={disabled} onClick={() => open({ kind: 'edit', name })} />
+            {!compact && <GroupMenu label={edit} disabled={disabled} onClick={() => open({ kind: 'edit', name })} />}
           </div>
+        ) : compact ? (
+          dragged?.kind === 'workflow' &&
+          !items.length && (
+            <div className="wg-drop-out" title={t('groups.dropOut')}>
+              <Icons.LogOut size={16} />
+            </div>
+          )
         ) : items.length || dragged ? (
           <div className="mx-[9px] mt-2.5 mb-1 text-[11px] font-[550] text-w-fg-3">{t('groups.none')}</div>
         ) : null}
         {!folded && (
           <ul aria-label={name || t('groups.none')} className={name ? 'wg-children' : undefined}>
-            {items.map(row)}
-            {!items.length && (name || dragged) ? (
+            {items.map((item) => row(item, name ? childIconSize : iconSize))}
+            {!compact && !items.length && (name || dragged) ? (
               <li className="mt-0.5 mb-1.5 rounded-w border border-dashed border-w-line-2 p-2 text-center text-[12px] text-w-fg-3">
                 {t(!name ? 'groups.dropOut' : dragged ? 'groups.drop' : 'groups.empty')}
               </li>
@@ -141,19 +237,21 @@ export function WorkflowSection({
         <span id={labelId} className="min-w-0 flex-1 truncate">
           {t('nav.workflows')}
         </span>
-        <button
-          type="button"
-          className="w-side-icon wg-add"
-          disabled={disabled}
-          aria-label={t('groups.create')}
-          title={t('groups.create')}
-          onClick={() => open({ kind: 'create' })}
-          data-dragging={!!dragged || undefined}
-          data-target={over === null || undefined}
-          data-new-workflow-group=""
-        >
-          <Icons.FolderPlus size={15} />
-        </button>
+        {!compact && (
+          <button
+            type="button"
+            className="w-side-icon wg-add"
+            disabled={disabled}
+            aria-label={t('groups.create')}
+            title={t('groups.create')}
+            onClick={() => open({ kind: 'create' })}
+            data-dragging={dragged?.kind === 'workflow' || undefined}
+            data-target={over?.kind === 'create' || undefined}
+            data-new-workflow-group=""
+          >
+            <Icons.FolderPlus size={15} />
+          </button>
+        )}
         <Link
           to={{ name: 'workflow-new' }}
           className="w-side-icon"
@@ -163,7 +261,23 @@ export function WorkflowSection({
           <Icons.Plus size={16} />
         </Link>
       </div>
-      <div ref={list} className="w-side-scroll w-scroll">
+      <div
+        ref={list}
+        className="w-side-scroll w-scroll"
+        onPointerOver={(event) => {
+          if (!event.buttons && event.pointerType !== 'touch') showTip(event.target);
+        }}
+        onPointerDown={hideTip}
+        onPointerLeave={hideTip}
+        onScroll={hideTip}
+        onFocus={(event) => {
+          if (event.target.matches(':focus-visible')) showTip(event.target);
+        }}
+        onBlur={hideTip}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape') hideTip();
+        }}
+      >
         {error && !action && <Alert className="px-2">{error}</Alert>}
         {!workflows.isSuccess ? (
           <ListStatus query={workflows} title={t('nav.loadFailed')} />
@@ -171,10 +285,17 @@ export function WorkflowSection({
           <p className="px-2.5 py-[5px] text-[12px] text-w-fg-3">{t('nav.empty')}</p>
         ) : (
           <ul aria-labelledby={labelId}>
-            {groups.length ? Array.from(lists, ([name, items]) => folder(name, items)) : sorted.map(row)}
+            {groups.length
+              ? Array.from(lists, ([name, items]) => folder(name, items))
+              : sorted.map((item) => row(item, iconSize))}
           </ul>
         )}
       </div>
+      {compact && tip && !dragged && (
+        <div role="tooltip" className="wg-tip" style={{ top: tip.top, left: tip.left }}>
+          {tip.name}
+        </div>
+      )}
       {preview}
       {action && (
         <GroupDialog
@@ -193,21 +314,38 @@ export function WorkflowSection({
   );
 }
 
-function AttentionList({ id, name, items }: { id: string; name: string; items: TaskRecord[] }) {
+function TaskLinks({
+  id,
+  name,
+  items,
+  current,
+}: {
+  id: string;
+  name: string;
+  items: TaskRecord[];
+  current: TaskRecord | undefined;
+}) {
   const t = useT();
-  if (!items.length) return null;
-  const rest = items.length - ATTENTION_VISIBLE;
+  if (!items.length && !current) return null;
+  const visible = items.slice(0, ATTENTION_VISIBLE);
+  // Keep the open task visible when it advances, finishes or falls below the cutoff.
+  const index = current ? items.findIndex((item) => item.id === current.id) : -1;
+  if (current && (index < 0 || index >= ATTENTION_VISIBLE)) visible.push(current);
+  const rest = items.length - ATTENTION_VISIBLE - (index >= ATTENTION_VISIBLE ? 1 : 0);
   return (
-    <ul aria-label={t('nav.attentionList', { name })} className="flex flex-col gap-px">
-      {items.slice(0, ATTENTION_VISIBLE).map((task) => (
+    <ul
+      aria-label={current && index < 0 ? t('nav.tasks') : t('nav.attentionList', { name })}
+      className="flex flex-col gap-px"
+    >
+      {visible.map((task) => (
         <li key={task.id}>
-          <TaskLink task={task} />
+          <TaskLink task={task} current={task.id === current?.id} />
         </li>
       ))}
       {rest > 0 && (
         <li>
           <Link
-            to={{ name: 'workflow', id }}
+            to={{ name: 'workflow-tasks', id, list: 'tasks' }}
             className="w-side-row w-side-sub text-w-fg-3"
             aria-label={t('nav.moreLabel', { count: rest, name })}
           >

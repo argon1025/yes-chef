@@ -4,7 +4,7 @@
  * The shape of the workflow graph. React Flow's default shape (base.css) is defined inside `@layer xyflow`, and this
  * rule always overrides those outside the layer. The start block also has the same shape as the node card (.yc-node).
  * The width and minimum height of the node card must match NODE_WIDTH and NODE_HEIGHT from layout.ts, the handle
- * height must match HANDLE_Y and FALSE_HANDLE_Y, and the internal card dimensions must match CARD from card.ts.
+ * height must match HANDLE_Y, and the card height estimate lives in card.ts.
  */
 
 .yc-graph {
@@ -44,9 +44,9 @@
   }
 }
 
-/* Card top and bottom padding is 12px when border is included (CARD.padding in card.ts) */
+/* Card top and bottom padding is 12px when border is included  */
 .yc-node-box {
-  @apply relative flex min-h-21.5 w-[280px] flex-col rounded-w-lg border border-w-line-2 bg-w-raised;
+  @apply relative flex min-h-21.5 flex-col rounded-w-lg border border-w-line-2 bg-w-raised;
   @apply px-3 py-[11px];
   box-shadow: var(--w-shadow-card);
   transition:
@@ -68,11 +68,6 @@
 }
 .yc-graph .react-flow__edge:is(:hover, :focus-visible) .react-flow__edge-path {
   stroke: var(--color-w-blue);
-}
-
-/* Condition node leaves space for true/false label names on the right side */
-.yc-node[data-type='condition'] .yc-node-box {
-  padding-right: 44px;
 }
 
 .yc-node:has(.yc-node-below > *[data-signal='blue']) {
@@ -148,14 +143,15 @@
   box-shadow: inset 0 0 0 1px --alpha(var(--tone) / 24%);
 }
 
-/*
- * The chip's height, including the border, is 18px. The line height and card dimensions match those defined in
- * card.ts under CARD.
- */
+/* Apply truncation only to the containing option or preview, never to individual reference names. */
 .yc-node-chip {
-  @apply mx-px inline-block max-w-full truncate rounded-[5px] border px-1 align-top text-w-xs font-medium text-w-blue;
-  border-color: --alpha(var(--color-w-blue) / 30%);
-  background: --alpha(var(--color-w-blue) / 13%);
+  @apply text-[12px] font-medium text-w-blue;
+}
+.yc-node-body .yc-node-chip[data-short] {
+  display: inline-block;
+}
+.yc-card-content[data-full] .yc-node-chip {
+  font-size: inherit;
 }
 
 /*
@@ -171,26 +167,13 @@
   @apply border-w-blue bg-w-blue;
 }
 
-.yc-graph .react-flow__handle.yc-handle-true {
-  border-color: var(--color-w-green);
-}
-
-/* FALSE_HANDLE_Y (72px): center of the comparison box. */
-.yc-graph .react-flow__handle.yc-handle-false {
-  @apply top-[71px] border-w-red;
-}
-
 .yc-branch {
-  @apply absolute top-7 right-3 text-[10px] leading-[12px] text-w-fg-3;
+  @apply pointer-events-none absolute top-7 right-3 text-[10px] leading-[12px] text-w-fg-3;
   transform: translateY(-50%);
 }
 
 .yc-branch.yc-case {
   @apply left-3 border-t border-w-line text-right text-[12px] leading-[26px] text-w-fg-2;
-}
-
-.yc-branch-false {
-  top: 71px;
 }
 
 /* The `+` next to an output dot with no following node. Clicking it selects the next node. */
@@ -270,4 +253,84 @@
 .yc-edge-label {
   @apply pointer-events-none absolute rounded-[5px] border border-w-line-2 bg-w-panel px-[5px];
   @apply text-w-xs font-medium text-w-fg-2 data-[branch=false]:text-w-red data-[branch=true]:text-w-green;
+}
+
+.yc-node-head .yc-node-icon {
+  margin-top: 3px;
+}
+.yc-detail-target {
+  @apply absolute inset-0 cursor-pointer rounded-w;
+}
+.yc-detail-target:focus-visible {
+  outline: var(--w-focus-outline);
+}
+.yc-node-box:has(.yc-detail-target:hover) .yc-node-body {
+  border-color: --alpha(var(--color-w-blue) / 55%);
+}
+.yc-node-box:has(.yc-detail-target:hover) .yc-node-label {
+  color: var(--color-w-fg-2);
+}
+
+.yc-card-content {
+  @apply mt-2.5 grid gap-2 text-[13px] leading-[18px] break-keep;
+}
+
+.yc-node-section {
+  @apply grid min-w-0 grid-cols-[minmax(72px,max-content)_minmax(0,1fr)] items-start gap-x-2;
+}
+.yc-node-section[data-stacked] {
+  @apply grid-cols-1 gap-y-[5px];
+}
+.yc-node-section:not(:first-child):is(
+    [data-kind='inputs'],
+    [data-kind='output'],
+    [data-kind='params'],
+    [data-kind='mapping']
+  ) {
+  @apply border-t border-w-line pt-2;
+}
+.yc-node-label {
+  @apply flex items-center gap-1.5 text-[12px] font-medium text-w-fg-3;
+}
+.yc-card-rows {
+  @apply grid min-w-0 grid-cols-1 gap-x-3 gap-y-1;
+}
+.yc-named-rows {
+  grid-template-columns: fit-content(53%) minmax(0, 1fr);
+}
+.yc-card-content:not([data-full])
+  .yc-node-section:not([data-kind='output'])
+  .yc-named-rows {
+  grid-template-columns: fit-content(50%) minmax(0, 1fr);
+}
+.yc-node-body {
+  @apply rounded-w border border-w-line bg-w-sunken px-2.5 py-1.5 leading-5 text-w-fg-2;
+}
+.yc-card-content[data-full] {
+  @apply mt-4 gap-3 text-[14px] leading-[22px];
+}
+.yc-card-content[data-full] .yc-node-label {
+  @apply text-[13px] text-w-fg-2;
+}
+.yc-card-content[data-full] .yc-card-rows {
+  @apply gap-y-2;
+}
+.yc-card-content[data-full] .yc-node-body {
+  @apply px-3 py-2 text-w-fg;
+}
+/* Branch handles have fixed positions immediately below the target. */
+.yc-node[data-type='switch'] {
+  .yc-node-head {
+    height: 34px;
+  }
+  :is(.yc-node-name, .yc-node-sub) {
+    -webkit-line-clamp: 1;
+  }
+  .yc-node-box > .yc-card-content:first-of-type {
+    height: 38px;
+    margin-top: 10px;
+  }
+}
+.yc-edge-label {
+  @apply max-w-[112px] truncate;
 }

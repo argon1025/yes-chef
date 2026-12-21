@@ -1,5 +1,6 @@
 import type { EdgeDefinition, NodeDefinition, WorkflowDefinition } from '@yes-chef/core/api';
-import { canReach, INPUT_REF, nodeById, START_EDGE_ID, START_BLOCK_ID } from './definition';
+import { INPUT_REF, nodeById, WorkflowGraph } from '@yes-chef/workflow';
+import { START_EDGE_ID, START_BLOCK_ID, nodeName } from './definition';
 
 export type NodeChoice =
   { type: Exclude<NodeDefinition['type'], 'plugin'> } | { type: 'plugin'; use: string; title: string };
@@ -24,7 +25,29 @@ export function edgeIds(definition: WorkflowDefinition): string[] {
 }
 
 function fromOutput(edge: EdgeDefinition, { from, when }: Output, branching: boolean): boolean {
-  return edge.from === from && (!branching || edge.when === when);
+  return !edge.repeat && edge.from === from && (!branching || edge.when === when);
+}
+
+export function connectionTargets(graph: WorkflowGraph, from: string) {
+  return Array.from(graph.connections(from).keys(), (id) => {
+    const node = graph.nodes.get(id)!;
+    return { id, node, label: nodeName(node) };
+  });
+}
+
+export function setLoop(
+  definition: WorkflowDefinition,
+  from: string,
+  start?: string,
+  session: NonNullable<EdgeDefinition['repeat']>['session'] = 'new',
+): WorkflowDefinition {
+  const edges = definition.edges.filter((edge) => edge.from !== from || !edge.repeat);
+  if (start) {
+    const graph = new WorkflowGraph({ ...definition, edges });
+    if (!graph.repeatTargets(from).includes(start)) return definition;
+    edges.push({ from, to: start, repeat: { session } });
+  }
+  return { ...definition, edges };
 }
 
 export function connectNodes(definition: WorkflowDefinition, { from, to, when }: Output & { to: string }): EditResult {
@@ -35,29 +58,30 @@ export function connectNodes(definition: WorkflowDefinition, { from, to, when }:
   const source = nodeById(definition, from);
   if (!source || !nodeById(definition, to)) return { problem: 'unknown-node' };
   if (source.type === 'end') return { problem: 'output-used' };
-  const branching = source.type === 'condition' || source.type === 'switch';
-  if (
-    (source.type === 'condition' && typeof when !== 'boolean') ||
-    (source.type === 'switch' && when !== 'default' && !source.cases.some((entry) => entry.id === when))
-  )
+  const branching = source.type === 'switch';
+  if (source.type === 'switch' && when !== 'default' && !source.cases.some((entry) => entry.id === when))
     return { problem: 'branch-missing' };
   const output = { from, when: branching ? when : undefined };
   if (definition.edges.some((edge) => fromOutput(edge, output, branching))) {
     return { problem: branching ? 'branch-used' : 'output-used' };
   }
-  if (from === to || canReach(definition, to, from)) return { problem: 'cycle' };
-  const edge: EdgeDefinition = output.when === undefined ? { from, to } : { from, to, when: output.when };
+  const mode = new WorkflowGraph(definition).connections(from).get(to);
+  if (!mode) return { problem: 'cycle' };
+  const edge: EdgeDefinition = { from, to, ...(branching && { when }) };
   return { definition: { ...definition, edges: [...definition.edges, edge] } };
 }
 
 export function addAfter(definition: WorkflowDefinition, node: NodeDefinition, output: Output): EditResult {
   if (nodeById(definition, node.id)) return { problem: 'unknown-node' };
   const source = nodeById(definition, output.from);
-  const added =
-    node.type === 'switch' && source?.type === 'user-input' && node.left === INPUT_REF
-      ? { ...node, left: source.id }
-      : node;
-  return connectNodes({ ...definition, nodes: [...definition.nodes, added] }, { ...output, to: node.id });
+  let added = node;
+  if (node.type === 'switch' && source?.type === 'compose' && node.left === INPUT_REF)
+    added = { ...node, left: source.id };
+  if (node.type === 'end' && source?.type === 'compose' && !node.result) added = { ...node, result: source.id };
+  const result = connectNodes({ ...definition, nodes: [...definition.nodes, added] }, { ...output, to: node.id });
+  if (node.type === 'review' && source && 'definition' in result)
+    return { definition: setLoop(result.definition, node.id, source.id) };
+  return result;
 }
 
 export function setNext(
@@ -66,7 +90,9 @@ export function setNext(
 ): EditResult {
   const source = nodeById(definition, from);
   if (!source) return { problem: 'unknown-node' };
-  const branching = source.type === 'condition' || source.type === 'switch';
+  const branching = source.type === 'switch';
+  if (to && definition.edges.some((e) => fromOutput(e, { from, when }, branching) && e.to === to))
+    return { definition };
   const cleared = {
     ...definition,
     edges: definition.edges.filter((edge) => !fromOutput(edge, { from, when }, branching)),

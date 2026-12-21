@@ -1,4 +1,4 @@
-import { NodeIcon } from '../../graph/NodeIcon';
+import { NodeIcon, ReferenceLabel } from '../../graph/NodeIcon';
 import * as json from '../../json';
 import type * as Api from '@yes-chef/core/api';
 import { useState } from 'react';
@@ -621,6 +621,14 @@ function ItemBindings({ trigger, definition, update, note, catalog }: TriggerFie
         key={name}
         label={label}
         value={binding ?? ''}
+        preview={
+          binding ? (
+            <ReferenceLabel
+              className="font-medium text-w-blue"
+              part={{ kind: 'chip', origin: 'trigger', label: binding }}
+            />
+          ) : null
+        }
         spellCheck={false}
         autoComplete="off"
         onChange={(event) => set(event.target.value || undefined)}

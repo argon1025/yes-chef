@@ -1,0 +1,322 @@
+@reference '../../../index.css';
+
+.rv-workspace {
+  @apply flex min-h-0 min-w-0 flex-1 flex-col bg-w-panel;
+  container-type: inline-size;
+}
+.rv-header {
+  @apply flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-w-line px-5 py-3;
+}
+.rv-title {
+  @apply flex max-w-full min-w-0 items-center gap-2;
+}
+.rv-header h2 {
+  @apply text-[16px];
+}
+.rv-question {
+  @apply max-h-[14vh] min-w-0 flex-[1_1_20rem] overflow-auto text-[13px] leading-5 wrap-anywhere text-w-fg-2;
+}
+.rv-header .td-log-fold {
+  @apply ml-auto shrink-0;
+}
+.rv-header .td-log-fold:not([open]) summary span {
+  @apply sr-only;
+}
+.rv-header .td-log-fold[open] {
+  @apply order-last max-h-[26vh] w-full overflow-auto;
+}
+.rv-dock {
+  @apply max-h-[43%] shrink-0 overflow-auto border-t border-w-line px-4 py-3;
+}
+.rv-dock .w-composer-box {
+  @apply mx-auto w-full max-w-[980px];
+}
+.rv-dock .w-composer-input {
+  @apply max-h-[14vh] min-h-9 overflow-auto pt-2.5;
+}
+.rv-bar {
+  @apply flex items-center justify-between gap-2 px-2 pb-2;
+}
+.rv-bar .rv-send {
+  @apply rounded-full px-3.5;
+}
+.rv-bar .rv-extra {
+  @apply size-8 rounded-full bg-w-press text-w-fg-2;
+}
+.rv-extra[aria-expanded='true'],
+.rv-extra[data-filled='true'] {
+  @apply bg-w-blue/10 text-w-blue;
+}
+.rv-data {
+  @apply mx-3 mb-2;
+}
+.rv-chips {
+  @apply flex min-w-0 gap-1.5 overflow-x-auto overscroll-contain px-3 pt-2.5 pb-0.5;
+}
+.rv-chip {
+  @apply flex max-w-[min(270px,88%)] shrink-0 items-center rounded-full border border-w-line-2 bg-w-press text-[12px] hover:border-w-blue/60;
+}
+.rv-chip[data-active='true'] {
+  @apply border-w-blue/70 bg-w-blue/10;
+}
+.rv-chip > button:first-child {
+  @apply flex min-w-0 items-baseline gap-1.5 rounded-full py-1 pr-1 pl-2.5 text-left;
+}
+.rv-chip strong {
+  @apply max-w-24 shrink-0 truncate font-semibold;
+}
+.rv-chip i {
+  @apply text-w-fg-3;
+}
+.rv-chip button span {
+  @apply min-w-0 truncate text-w-fg-2;
+}
+.rv-chip .w-btn-icon {
+  @apply mr-0.5 size-[22px] shrink-0 rounded-full text-w-fg-2 hover:text-w-red;
+}
+.rv-chip .w-btn-icon svg {
+  @apply size-3;
+}
+.rv-dock[data-readonly='true'] .w-composer-box {
+  @apply pb-2;
+}
+.rv-dock[data-readonly='true'] :is(p, pre) {
+  @apply max-h-20 overflow-auto px-3 pt-2 text-[13px] leading-5 wrap-anywhere whitespace-pre-wrap text-w-fg-2;
+}
+.rv-dock[data-readonly='true'] .rv-chip button {
+  @apply pr-2.5;
+}
+.cp-marker:has(button:hover, button:focus-visible) {
+  @apply z-10;
+}
+.cp-peek {
+  @apply pointer-events-none absolute hidden max-w-[calc(100%-12px)] translate-y-5;
+  width: 216px;
+}
+.cp-peek[data-above='true'] {
+  translate: 0 calc(-100% - 20px);
+}
+.cp-pin:is(:hover, :focus-visible) ~ .cp-peek {
+  @apply flex justify-center;
+}
+.cp-peek::before {
+  content: attr(data-message);
+  @apply line-clamp-2 rounded-[9px] border border-w-line-2 bg-w-panel px-2.5 py-1.5 text-[12px] leading-[18px] wrap-anywhere text-w-fg shadow-lg;
+}
+
+.rv-viewer,
+.rv-stage {
+  @apply relative flex min-h-0 min-w-0 flex-1 flex-col;
+}
+.rv-rail {
+  @apply flex shrink-0 items-center gap-1.5 border-b border-w-line px-3;
+}
+.rv-list {
+  @apply flex min-w-0 flex-1 items-center gap-2 overflow-x-auto overscroll-contain px-1 py-3;
+}
+.rv-tile {
+  @apply relative flex min-w-0 shrink-0 items-center gap-2 rounded-w-md border border-w-line p-1.5 text-left transition-colors hover:border-w-line-2 hover:bg-w-hover;
+  width: clamp(128px, 14cqw, 168px);
+}
+.rv-tile[aria-current='true'] {
+  @apply border-w-blue/80 bg-w-blue/8;
+}
+.rv-thumbnail {
+  @apply grid h-11 w-9 shrink-0 place-items-center overflow-hidden rounded-w-sm bg-w-press text-w-fg-3;
+}
+.rv-thumbnail img {
+  @apply size-full object-cover;
+}
+.rv-label {
+  @apply grid min-w-0 flex-1 grid-cols-1 gap-0.5 pr-1;
+}
+.rv-label strong {
+  @apply truncate font-medium;
+}
+.rv-label span {
+  @apply truncate text-w-sm text-w-fg-3;
+}
+.rv-count {
+  @apply absolute -top-1.5 -right-1 grid h-[19px] min-w-[19px] place-items-center rounded-full border border-w-panel bg-w-blue px-1 text-[11px] font-semibold text-w-on-accent;
+}
+.rv-stage {
+  background-color: var(--color-w-sunken);
+  background-image: radial-gradient(
+    circle,
+    --alpha(var(--color-w-grid) / 60%) 0.7px,
+    transparent 1px
+  );
+  background-size: 16px 16px;
+}
+.rv-toolbar {
+  @apply flex h-11 min-w-0 shrink-0 items-center gap-2 px-5 pt-1;
+}
+.rv-toolbar h3 {
+  @apply font-medium text-w-fg-2;
+}
+.rv-index {
+  @apply shrink-0 text-w-sm text-w-fg-3 tabular-nums;
+}
+.rv-actions {
+  @apply ml-auto flex shrink-0 items-center gap-1;
+}
+.rv-toolbar .w-btn,
+.rv-rail > .w-btn {
+  @apply h-7 shrink-0 text-w-sm text-w-fg-2;
+}
+.rv-viewer .cp-preview {
+  @apply min-w-0 bg-transparent px-5 pt-1 pb-4;
+}
+.rv-viewer .cp-image {
+  @apply rounded-[4px] shadow-lg;
+}
+.rv-hint {
+  @apply flex shrink-0 items-center justify-center gap-1.5 text-center text-w-sm text-w-fg-3;
+}
+.rv-viewer .cp-document {
+  @apply mx-auto flex min-h-full max-w-[740px] flex-col items-start gap-4;
+}
+.rv-viewer .cp-table {
+  @apply w-full border-separate border-spacing-0 overflow-hidden rounded-w-md border border-w-line-2 shadow-sm;
+}
+.rv-viewer .cp-table td {
+  @apply border-0 border-r border-b border-w-line;
+}
+.rv-viewer .cp-table tr:last-child td {
+  @apply border-b-0;
+}
+.rv-viewer .cp-table td:last-child {
+  @apply border-r-0;
+}
+.rv-viewer .cp-table tr:nth-child(even) {
+  @apply bg-w-raised;
+}
+.rv-viewer .cp-table button {
+  @apply min-h-10 px-4 text-left;
+}
+.rv-viewer .cp-page {
+  @apply w-full rounded-w-lg border border-w-line bg-w-panel p-7 shadow-sm;
+}
+.rv-viewer .cp-document[data-plain='true'] .cp-raw {
+  font: inherit;
+  @apply text-[16px] leading-8;
+}
+.rv-viewer .cp-page > .md {
+  @apply text-[15px] leading-7;
+}
+.rv-viewer .cp-document .rv-hint {
+  @apply self-center;
+}
+
+.rv-comment {
+  @apply absolute z-20 max-h-[calc(100%-20px)] overflow-auto overscroll-contain rounded-w-lg border border-w-line-2 bg-w-panel p-3 shadow-xl;
+  width: min(310px, 100% - 20px);
+}
+.rv-comment:has(textarea:focus) {
+  @apply border-w-blue/60;
+}
+.rv-comment-head {
+  @apply mb-2 flex min-w-0 items-center gap-1;
+}
+.rv-number {
+  @apply grid h-5 min-w-5 shrink-0 place-items-center rounded-full bg-w-blue/15 px-1 text-w-sm font-semibold text-w-blue tabular-nums;
+}
+.rv-where {
+  @apply mr-auto truncate text-w-sm font-medium text-w-fg-2;
+}
+.rv-comment-head .w-btn-icon {
+  @apply size-6 shrink-0 text-w-fg-3;
+}
+.rv-comment-head .rv-delete:hover {
+  @apply text-w-red;
+}
+.rv-message {
+  @apply leading-5 text-pretty wrap-anywhere break-keep whitespace-pre-wrap;
+}
+.rv-comment textarea {
+  @apply block w-full resize-none bg-transparent leading-5 text-w-fg outline-none placeholder:text-w-fg-3 focus:outline-none;
+  field-sizing: content;
+  min-height: 44px;
+  max-height: min(132px, 18vh);
+}
+.rv-editor-actions {
+  @apply mt-2 flex items-center justify-between gap-1;
+}
+.rv-add.w-btn {
+  @apply h-7 rounded-w text-w-sm;
+}
+.rv-add.w-btn:enabled {
+  @apply border-w-blue bg-w-blue text-w-on-accent hover:brightness-110;
+}
+
+@container (width < 820px) {
+  .rv-header {
+    @apply gap-x-2 px-3 py-2;
+  }
+  .rv-list {
+    @apply gap-1.5 py-2;
+  }
+  .rv-rail {
+    @apply gap-1 px-1.5;
+  }
+  .rv-tile {
+    @apply w-[112px] gap-1.5 p-1;
+  }
+  .rv-label strong {
+    @apply text-w-sm;
+  }
+  .rv-thumbnail {
+    @apply h-10 w-8;
+  }
+  .rv-toolbar {
+    @apply h-10 gap-1.5 px-3;
+  }
+  .rv-viewer .cp-preview {
+    @apply px-3 pb-3;
+  }
+  .rv-viewer .cp-page {
+    @apply p-4;
+  }
+}
+@container (width < 600px) {
+  .rv-dock {
+    @apply p-2;
+  }
+
+  .rv-title {
+    @apply mr-auto min-w-0 flex-1;
+  }
+  .rv-header h2 {
+    @apply text-[14px];
+  }
+  .rv-question {
+    @apply order-1 basis-full text-w-sm;
+  }
+  .rv-header .td-log-fold[open] {
+    @apply order-2;
+  }
+  .rv-new span {
+    @apply hidden;
+  }
+  .rv-rail {
+    @apply px-1;
+  }
+  .rv-toolbar .rv-new {
+    @apply w-7 px-0;
+  }
+  .rv-comment textarea {
+    min-height: 34px;
+  }
+}
+@container (width < 420px) {
+  .rv-dock .rv-send {
+    @apply shrink-0 px-2 text-w-sm;
+  }
+  .rv-index,
+  .rv-editor-actions .w-hint {
+    @apply sr-only;
+  }
+  .rv-editor-actions {
+    @apply justify-end;
+  }
+}

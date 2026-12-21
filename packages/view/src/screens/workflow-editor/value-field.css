@@ -55,28 +55,13 @@ fieldset[data-missing] .vf-warning {
   white-space: normal;
 }
 
-/* Reference chip: node name · property. Placed between words to fit inline without exceeding line height. */
+/* A variable remains one editable unit even when its display name wraps. */
 .vf-chip {
-  margin: 0 1px;
-  border: 1px solid --alpha(var(--color-w-blue) / 30%);
-  border-radius: 5px;
-  background: --alpha(var(--color-w-blue) / 13%);
-  padding: 0 5px;
-  color: var(--color-w-blue);
-  font-size: 12px;
-  font-weight: 500;
-  white-space: nowrap;
-  box-decoration-break: clone;
-  -webkit-box-decoration-break: clone;
-  cursor: default;
+  @apply cursor-default font-medium wrap-anywhere text-w-blue;
 }
 
-/* Chip pointing to a value not in the list (deleted node, missing property). */
 .vf-chip[data-problem] {
-  border-color: --alpha(var(--color-w-amber) / 45%);
-  border-style: dashed;
-  background: --alpha(var(--color-w-amber) / 12%);
-  color: var(--color-w-amber);
+  @apply text-w-amber;
 }
 
 .vf-chip[data-problem]::before {
@@ -95,7 +80,7 @@ fieldset[data-missing] .vf-warning {
 }
 
 .vf-box .vf-chip {
-  @apply min-w-0 overflow-hidden text-ellipsis;
+  @apply min-w-0;
 }
 
 .vf-box-empty {

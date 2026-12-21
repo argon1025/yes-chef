@@ -1,6 +1,6 @@
 # Workflow graph
 
-[`WorkflowGraph`](WorkflowGraph.tsx) renders the same definition in the read-only workflow detail screen and the editor. Edges show execution order. Input rows identify data sources. [Color bands](session-groups.ts) indicate planned session reuse. The [engine](../../../core/src/engine/history.ts) selects the actual session from run history.
+[`WorkflowGraph`](WorkflowGraph.tsx) renders the same definition in the read-only workflow detail screen and the editor. Edges show execution order. Input rows identify data sources. [Color bands](session-groups.ts) indicate planned session reuse. The [engine](../../../core/src/engine/tasks/history.ts) selects the actual session from run history.
 
 ## Editing
 

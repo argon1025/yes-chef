@@ -130,7 +130,7 @@ describe('returns text input field for ValueField', () => {
     ).toHaveFocus();
     await userEvent.keyboard('summary{Enter}');
     expect(editor()).toHaveFocus();
-    expect(chips()).toEqual(['Code review 결과 · summary']);
+    expect(chips()).toEqual(['{Code review.summary}']);
     expect(field.last()).toEqual({ template: 'Report {{agent_a.summary}}' });
   });
 
@@ -216,7 +216,7 @@ describe('returns text input field for ValueField', () => {
       expect.stringContaining('Code review'),
     ]);
     expect(groups[0]).toHaveTextContent('직전 노드');
-    expect(within(groups[2]!).getAllByRole('option')).toHaveLength(10);
+    expect(within(groups[2]!).getAllByRole('option')).toHaveLength(13);
     // Condition nodes do not produce results, so there is none
     expect(list).not.toHaveTextContent('Is it mine');
     expect(
@@ -228,11 +228,11 @@ describe('returns text input field for ValueField', () => {
           option.textContent,
         ]),
     ).toEqual([
-      ['정리 결과 · 본문', '정리 결과 · 본문텍스트 (Markdown)'],
-      ['트리거 입력 · 전체', '트리거 입력 · 전체객체 · pr'],
-      ['트리거 입력 · pr', '트리거 입력 · pr문자열'],
-      ['Code review 결과 · 전체', 'Code review 결과 · 전체객체 · summary'],
-      ['Code review 결과 · summary', 'Code review 결과 · summary요약'],
+      ['정리 결과 · 본문', '{정리.본문}텍스트 (Markdown)'],
+      ['트리거 입력 · 전체', '{트리거 입력.전체}객체 · pr'],
+      ['트리거 입력 · pr', '{트리거 입력.pr}문자열'],
+      ['Code review 결과 · 전체', '{Code review.전체}객체 · summary'],
+      ['Code review 결과 · summary', '{Code review.summary}요약'],
     ]);
   });
 
@@ -242,7 +242,7 @@ describe('returns text input field for ValueField', () => {
       screen.getByRole('button', { name: 'body에 변수 삽입' }),
     );
     await userEvent.keyboard('$workflow.shared{Enter}');
-    expect(chips()).toEqual(['워크플로 공유 경로']);
+    expect(chips()).toEqual(['{워크플로 공유 경로}']);
     expect(field.last()).toBe('$workflow.shared');
     await userEvent.keyboard('/report-');
     await insertValue('오늘 날짜');
@@ -257,7 +257,7 @@ describe('returns text input field for ValueField', () => {
     await userEvent.keyboard('Result: ');
     await insertValue('Code review 결과 · summary');
 
-    expect(chips()).toEqual(['Code review 결과 · summary']);
+    expect(chips()).toEqual(['{Code review.summary}']);
     expect(field.last()).toEqual({ template: 'Result: {{agent_a.summary}}' });
     // A cursor appears behind the chip, allowing for continued input
     expect(editor()).toHaveFocus();
@@ -273,7 +273,7 @@ describe('returns text input field for ValueField', () => {
     expect(field.last()).toBe('input.pr');
     await insertValue('정리 결과 · 본문');
     expect(field.last()).toEqual({ template: '{{input.pr}}{{agent_b}}' });
-    expect(chips()).toEqual(['트리거 입력 · pr', '정리 결과 · 본문']);
+    expect(chips()).toEqual(['{트리거 입력.pr}', '{정리.본문}']);
   });
 
   it('places value at the last cursor position', async () => {
@@ -281,7 +281,7 @@ describe('returns text input field for ValueField', () => {
     caretAt(editor().firstChild!, 1);
     await insertValue('트리거 입력 · pr');
     expect(field.last()).toEqual({ template: 'A{{input.pr}}B' });
-    expect(chips()).toEqual(['트리거 입력 · pr']);
+    expect(chips()).toEqual(['{트리거 입력.pr}']);
   });
 
   it('converts selected range into value', async () => {
@@ -297,11 +297,26 @@ describe('returns text input field for ValueField', () => {
     expect(field.last()).toEqual({ template: 'a{{input.pr}}d' });
   });
 
+  it('retains the variable label after pasting identical text next to it', async () => {
+    const field = setup({ binding: { template: 'Title {{agent_a.summary}}' } });
+    editor().focus();
+    const range = document.createRange();
+    range.selectNodeContents(editor().firstChild!);
+    document.getSelection()!.removeAllRanges();
+    document.getSelection()!.addRange(range);
+    await userEvent.paste('Title ');
+    expect(field.changes).toHaveLength(0);
+    expect(chips()).toEqual(['{Code review.summary}']);
+    expect(
+      editor().querySelector('[data-ref="agent_a.summary"] svg'),
+    ).toBeInTheDocument();
+  });
+
   it('deletes adjacent chip on Backspace and Delete', async () => {
     const field = setup({
       binding: { template: 'Result: {{agent_a.summary}} 끝' },
     });
-    expect(chips()).toEqual(['Code review 결과 · summary']);
+    expect(chips()).toEqual(['{Code review.summary}']);
     expect(field.changes).toEqual([]);
 
     // Backspace at the very end of the chip
@@ -366,16 +381,14 @@ describe('returns text input field for ValueField', () => {
     expect(field.last()).toEqual({ template: '{{input.pr}}\n' });
     await userEvent.paste('Pasted\r\ntext');
     expect(field.last()).toEqual({ template: '{{input.pr}}\nPasted\ntext' });
-    expect(chips()).toEqual(['트리거 입력 · pr']);
+    expect(chips()).toEqual(['{트리거 입력.pr}']);
   });
 
   it('When node name changes, chip name updates but connections remain unchanged', async () => {
     const field = setup({ binding: { template: '{{agent_a.summary}}!' } });
-    expect(chips()).toEqual(['Code review 결과 · summary']);
+    expect(chips()).toEqual(['{Code review.summary}']);
     field.rename('Reviewer');
-    expect(
-      await screen.findByText('Reviewer 결과 · summary'),
-    ).toBeInTheDocument();
+    expect(await screen.findByText('{Reviewer.summary}')).toBeInTheDocument();
     expect(field.changes).toEqual([]);
   });
 
@@ -389,9 +402,9 @@ describe('returns text input field for ValueField', () => {
       (chip) => chip.textContent,
     );
     expect(problems).toEqual([
-      'ghost · x',
-      'Code review 결과 · nothing',
-      'Is it mine 결과 · 전체',
+      '{ghost.x}',
+      '{Code review.nothing}',
+      '{Is it mine.전체}',
     ]);
     expect(chips()).toHaveLength(4);
     expect(
@@ -443,7 +456,7 @@ describe('returns text input field for ValueField', () => {
         '저장하려면 텍스트에 입력한 ‘{{’ 또는 참조 값 바로 앞의 ‘{’를 삭제하세요.',
       ),
     ).toBeInTheDocument();
-    expect(chips()).toEqual(['트리거 입력 · pr']);
+    expect(chips()).toEqual(['{트리거 입력.pr}']);
     // Save when modified
     editor().focus();
     caretAt(editor().firstChild!, 1);
@@ -496,6 +509,10 @@ describe('returns text input field for ValueField', () => {
         .getAllByRole('option')
         .map((option) => option.getAttribute('aria-label')),
     ).toEqual(['Code review 결과 · 전체', 'Code review 결과 · summary']);
+    await userEvent.keyboard(' review.summary');
+    expect(screen.getByRole('option')).toHaveTextContent(
+      '{Code review.summary}',
+    );
     await userEvent.keyboard('unmatched');
     expect(screen.getByRole('status')).toHaveTextContent(
       '검색 조건에 맞는 값이 없습니다.',
@@ -535,7 +552,7 @@ describe('ValueField: displays text that cannot be shown in connection', () => {
     );
     await insertValue('트리거 입력 · pr');
     expect(field.last()).toBe('input.pr');
-    expect(chips()).toEqual(['트리거 입력 · pr']);
+    expect(chips()).toEqual(['{트리거 입력.pr}']);
   });
 });
 
@@ -556,7 +573,7 @@ describe('ValueField: does not accept text input', () => {
 
     await insertValue('Code review 결과 · summary');
     expect(field.last()).toBe('agent_a.summary');
-    expect(screen.getByText('Code review 결과 · summary')).toBeInTheDocument();
+    expect(screen.getByText('{Code review.summary}')).toBeInTheDocument();
     // When reselected, update. When removed, return to the fixed value input field
     await insertValue('트리거 입력 · pr');
     expect(field.last()).toBe('input.pr');
@@ -619,7 +636,7 @@ describe('ValueField: does not accept text input', () => {
       schema: { type: 'number' },
       binding: { template: '{{agent_a.summary}}개' },
     });
-    expect(screen.getByText('Code review 결과 · summary')).toBeInTheDocument();
+    expect(screen.getByText('{Code review.summary}')).toBeInTheDocument();
     expect(
       screen.getByText(/이 입력란에서는 문자열 템플릿을 사용할 수 없습니다/),
     ).toBeInTheDocument();
@@ -681,7 +698,7 @@ describe('PromptField: agent node prompt', () => {
     await insertIntoPrompt('현재 작업 경로');
     await userEvent.keyboard(' ');
     await insertIntoPrompt('현재 시각');
-    expect(promptChips()).toEqual(['현재 작업 경로', '현재 시각']);
+    expect(promptChips()).toEqual(['{현재 작업 경로}', '{현재 시각}']);
     expect(field.last()).toEqual({ template: '{{$task.workspace}} {{$now}}' });
     expect(promptBox().querySelector('[data-problem]')).toBeNull();
   });
@@ -702,7 +719,7 @@ describe('PromptField: agent node prompt', () => {
     expect(field.last()).toEqual({
       template: '{{agent_a.summary}}로 가서 결과를 확인하세요',
     });
-    expect(promptChips()).toEqual(['Code review 결과 · summary']);
+    expect(promptChips()).toEqual(['{Code review.summary}']);
   });
 
   it('treats {{ }} in text prompts as plain text, not chips, and saves as text', async () => {
@@ -725,9 +742,9 @@ describe('PromptField: agent node prompt', () => {
     const field = setupPrompt({
       prompt: { template: '{{input.pr}}를 Report\n{{ghost.x}} 확인' },
     });
-    expect(promptChips()).toEqual(['트리거 입력 · pr', 'ghost · x']);
+    expect(promptChips()).toEqual(['{트리거 입력.pr}', '{ghost.x}']);
     expect(promptBox().querySelector('[data-problem]')).toHaveTextContent(
-      'ghost · x',
+      '{ghost.x}',
     );
     expect(promptBox()).toHaveAccessibleDescription(
       expect.stringContaining('목록에 없는 값 · ghost · x'),
@@ -791,7 +808,7 @@ describe('PromptField: agent node prompt', () => {
     const groups = within(list).getAllByRole('group');
     expect(groups[0]).toHaveTextContent('정리');
     expect(groups[0]).toHaveTextContent('직전 노드');
-    expect(within(groups[2]!).getAllByRole('option')).toHaveLength(10);
+    expect(within(groups[2]!).getAllByRole('option')).toHaveLength(13);
     expect(list).not.toHaveTextContent('Is it mine');
   });
 });

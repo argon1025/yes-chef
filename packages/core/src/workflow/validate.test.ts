@@ -1,15 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import type {
-  AgentNode,
-  ConditionNode,
-  Issue,
-  NodeDefinition,
-  PluginNode,
-  ValidateContext,
-  WorkflowDefinition,
-} from './types.js';
+import {
+  type AgentNode,
+  type SwitchNode,
+  type NodeDefinition,
+  type PluginNode,
+  type WorkflowDefinition,
+  BUILTIN_REFS,
+} from '@yes-chef/workflow';
+import type { Issue, ValidateContext } from './types.js';
 import { validateWorkflow } from './validate.js';
-import { BUILTIN_REFS } from './types.js';
 
 const context: ValidateContext = {
   agents: ['claude', 'codex'],
@@ -81,13 +80,12 @@ const agent = (id: string, more: Partial<AgentNode> = {}): AgentNode => ({
   ...more,
 });
 
-const condition = (id: string, left: string): ConditionNode => ({
+const condition = (id: string, left: string): SwitchNode => ({
   id,
-  type: 'condition',
+  type: 'switch',
   name: id,
   left,
-  op: 'eq',
-  right: true,
+  cases: [{ id: 'match', op: 'eq', value: true }],
 });
 
 const plugin = (
@@ -137,8 +135,8 @@ function example(): WorkflowDefinition {
     ],
     edges: [
       { from: 'n1', to: 'n2' },
-      { from: 'n2', when: true, to: 'n3' },
-      { from: 'n2', when: false, to: 'n4' },
+      { from: 'n2', when: 'match', to: 'n3' },
+      { from: 'n2', when: 'default', to: 'n4' },
       { from: 'n3', to: 'n4' },
     ],
   };
@@ -334,7 +332,7 @@ describe('validates workflow: start node connection', () => {
 
   it('returns error when adding when to non-conditional node output', () => {
     const input = example();
-    input.edges[0] = { from: 'n1', to: 'n2', when: true };
+    input.edges[0] = { from: 'n1', to: 'n2', when: 'match' };
 
     const { errors } = validateWorkflow(input, context);
 
@@ -353,13 +351,7 @@ describe('validates workflow: start node connection', () => {
 
     const { errors } = validateWorkflow(input, context);
 
-    expect(errors).toEqual([
-      {
-        code: 'edge-when',
-        message: expect.stringContaining('n2 → n4'),
-        node: 'n2',
-      },
-    ]);
+    expect(codes(errors)).toEqual(['switch-edge', 'switch-connections']);
   });
 
   it('returns error when non-conditional node has two outputs', () => {
@@ -377,14 +369,14 @@ describe('validates workflow: start node connection', () => {
   it('returns error when two connections to one branch of conditional node', () => {
     const input = example();
     input.nodes.push(agent('n5'));
-    input.edges.push({ from: 'n2', to: 'n5', when: false });
+    input.edges.push({ from: 'n2', to: 'n5', when: 'default' });
 
     const { errors } = validateWorkflow(input, context);
 
     expect(errors).toEqual([
       {
-        code: 'edge-count',
-        message: expect.stringContaining('false'),
+        code: 'switch-connections',
+        message: expect.any(String),
         node: 'n2',
       },
     ]);
@@ -401,7 +393,8 @@ describe('validates workflow: start node connection', () => {
     input.nodes.push(condition('n5', 'n4'));
     input.edges.push(
       { from: 'n4', to: 'n5' },
-      { from: 'n5', to: 'n1', when: false },
+      { from: 'n5', to: 'n1', when: 'default' },
+      { from: 'n5', to: 'n1', when: 'match' },
     );
 
     const { errors } = validateWorkflow(input, context);
@@ -435,20 +428,11 @@ describe('validates workflow: start node connection', () => {
     expect(codes(warnings)).toEqual(['unreachable', 'unreachable']);
   });
 
-  it('warns when a condition node has no outgoing connections', () => {
+  it('requires the default connection of a branch', () => {
     const input = example();
     input.edges.splice(2, 1);
-
-    const result = validateWorkflow(input, context);
-
-    expect(result.errors).toEqual([]);
-    expect(result.warnings).toEqual([
-      {
-        code: 'condition-branch-missing',
-        params: { branch: 'false' },
-        message: expect.stringContaining('false'),
-        node: 'n2',
-      },
+    expect(codes(validateWorkflow(input, context).errors)).toEqual([
+      'switch-connections',
     ]);
   });
 });
@@ -789,7 +773,13 @@ describe('returns no result for validateWorkflow: node that produces no result',
       notify('m1', { title: { value: 'Start' } }),
       condition('c1', 'm1'),
     );
-    input.edges.push({ from: 'n4', to: 'm1' }, { from: 'm1', to: 'c1' });
+    input.nodes.push({ id: 'end', name: 'End', type: 'end', outcome: 'done' });
+    input.edges.push(
+      { from: 'n4', to: 'm1' },
+      { from: 'm1', to: 'c1' },
+      { from: 'c1', to: 'end', when: 'match' },
+      { from: 'c1', to: 'end', when: 'default' },
+    );
 
     const { errors } = validateWorkflow(input, context);
 
@@ -1131,7 +1121,7 @@ describe('validates workflow: message node name', () => {
       agent('n5', { name: '' }),
       agent('n6', { name: 'Isolated node' }),
     );
-    input.edges[0] = { from: 'n1', to: 'n2', when: true };
+    input.edges[0] = { from: 'n1', to: 'n2', when: 'match' };
     input.edges.push({ from: 'n4', to: 'n9' });
 
     const result = validateWorkflow(input, context);
@@ -1591,10 +1581,10 @@ describe('sequential input, switch and end nodes', () => {
     nodes: [
       {
         id: 'answer',
-        type: 'user-input',
+        type: 'compose',
         name: 'Answer',
         question: 'Proceed?',
-        options: ['yes', 'no'],
+        output: { type: 'string', enum: ['yes', 'no'] },
       },
       {
         id: 'route',
@@ -1653,9 +1643,9 @@ describe('sequential input, switch and end nodes', () => {
     }
   });
 
-  it('rejects empty questions, invalid choices, missing references and edges leaving an end', () => {
+  it('rejects empty questions, missing references and edges leaving an end', () => {
     const def = definition();
-    Object.assign(def.nodes[0]!, { question: ' ', options: ['a', 'a'] });
+    Object.assign(def.nodes[0]!, { question: ' ' });
     Object.assign(def.nodes[2]!, {
       memo: { template: '{{route}} {{missing}}' },
     });
@@ -1663,7 +1653,6 @@ describe('sequential input, switch and end nodes', () => {
     expect(errors(def)).toEqual(
       expect.arrayContaining([
         'input-question',
-        'input-options',
         'ref-no-result',
         'ref-unknown-node',
         'end-edge',

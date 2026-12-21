@@ -1,29 +1,23 @@
-import type { NodeDefinition, TaskRecord, WorkflowDetail } from '@yes-chef/core/api';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { WorkflowDetail } from '@yes-chef/core/api';
+import { useMemo } from 'react';
 import { ApiRequestError, useTasks, useWorkflow } from '../../api';
-import { nodeName, locateIssues, marksOf } from '../../workflow';
+import { locateIssues, marksOf } from '../../workflow';
 import { useCatalog } from '../../plugins/catalog';
 import { WorkflowGraph } from '../../graph';
 import { errorText, useT } from '../../i18n';
-import { Link, type Route } from '../../router';
-import { TaskBoard } from '../../tasks';
+import { Link } from '../../router';
+import { WorkflowTaskLinks } from './WorkflowTaskLinks';
 import { WorkflowIcon } from '../../workflow/WorkflowIcon';
-import { Button, EmptyState, ErrorState, IconButton, Screen, QueryStatus, Icons } from '../../ui';
+import { Button, EmptyState, ErrorState, Screen, QueryStatus, Icons } from '../../ui';
 import { IssueNotice } from './IssueNotice';
 import { NodeTasks } from './NodeTasks';
-import { groupByNode } from './tasks';
+import { groupWorkflowTasks } from './tasks';
 import { TriggerControl } from './TriggerControl';
 
 interface WorkflowDetailScreenProps {
   id: string;
 }
 
-/**
- * Workflow details. Displays a graph with tasks per node above, an open task card on the bottom-left, and a task
- * history on the bottom-right. Triggers are invoked from the title bar. Clicking a task navigates to
- * `{ name: 'workflow', id, task }` to open the task conversation. Since the conversation view (`app/RouteView.tsx`)
- * is rendered on top of this screen, this screen does not block navigation to a task that isn't in the list.
- */
 export function WorkflowDetailScreen({ id }: WorkflowDetailScreenProps) {
   const t = useT();
   const workflow = useWorkflow(id);
@@ -66,39 +60,14 @@ function Detail({ detail }: { detail: WorkflowDetail }) {
   const { id, definition } = detail;
   const catalog = useCatalog();
   const tasks = useTasks({ workflow: id });
-  const [expanded, setExpanded] = useState(false);
-  const canvas = useRef<HTMLDivElement>(null);
-  const groups = useMemo(() => groupByNode(tasks.data ?? []), [tasks.data]);
+  const activity = useMemo(() => tasks.data && groupWorkflowTasks(tasks.data), [tasks.data]);
   const located = useMemo(
     () => locateIssues(detail, definition, catalog.plugins.inputSchema),
     [detail, definition, catalog.plugins],
   );
   const marks = useMemo(() => marksOf(located), [located]);
-  const linkTo = useCallback((task: TaskRecord): Route => ({ name: 'workflow', id, task: task.id }), [id]);
-  const renderBelow = useCallback(
-    (node: NodeDefinition) => {
-      const here = groups.get(node.id);
-      return here ? <NodeTasks name={nodeName(node)} tasks={here} linkTo={linkTo} /> : null;
-    },
-    [groups, linkTo],
-  );
-
-  // Focus may remain on the canvas or body. Escape keys from modals and sidebars are not intercepted.
-  useEffect(() => {
-    if (!expanded) return;
-    const restore = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented) return;
-      if (event.target !== document.body && !canvas.current?.contains(event.target as Node)) return;
-      if (document.querySelector('[aria-modal="true"]')) return;
-      setExpanded(false);
-    };
-    document.addEventListener('keydown', restore, true);
-    return () => document.removeEventListener('keydown', restore, true);
-  }, [expanded]);
-
   return (
     <Screen
-      expanded={expanded}
       leading={<WorkflowIcon icon={definition.ui?.icon} size={26} />}
       title={
         // The title's name is the workflow name. The ID is visible in the address as well, displayed side by side
@@ -112,6 +81,7 @@ function Detail({ detail }: { detail: WorkflowDetail }) {
       }
       actions={
         <>
+          {activity && <WorkflowTaskLinks id={id} activity={activity} />}
           <TriggerControl plugins={catalog.plugins} workflowId={id} definition={definition} />
           <Link to={{ name: 'workflow-edit', id }} className="w-btn">
             <Icons.Pencil size={14} />
@@ -139,36 +109,18 @@ function Detail({ detail }: { detail: WorkflowDetail }) {
             <Button onClick={() => void tasks.refetch()}>{t('common.retry')}</Button>
           </div>
         ) : null}
-        <div className="wd-canvas" ref={canvas}>
-          {/*
-           * The view is only adjusted when reaching the first task list or when switching to a zoomed view.
-           * Afterward, task movement or status changes preserve the user's current position and zoom level.
-           */}
+        <div className="wd-canvas">
           <WorkflowGraph
             catalog={catalog.plugins}
-            key={`${expanded}:${tasks.data !== undefined}`}
+            key={String(tasks.data !== undefined)}
             definition={definition}
             marks={marks}
-            renderBelow={renderBelow}
+            renderBelow={({ id: node, name }) => {
+              const here = activity?.byNode.get(node);
+              return here ? <NodeTasks name={name} tasks={here} workflow={id} node={node} /> : null;
+            }}
           />
-          <IconButton
-            label={t(expanded ? 'screen.detail.restoreGraph' : 'screen.detail.expandGraph')}
-            className="wd-expand"
-            aria-pressed={expanded}
-            onClick={() => setExpanded(!expanded)}
-          >
-            {expanded ? <Icons.Shrink /> : <Icons.Expand />}
-          </IconButton>
         </div>
-        {tasks.data || tasks.isPending ? (
-          // The lower section is set to 40% of the screen height (220–420px), with each card group and task
-          // history scrolling independently within their own area.
-          <TaskBoard
-            tasks={tasks.data}
-            linkTo={linkTo}
-            className={expanded ? 'hidden' : 'h-[clamp(220px,40vh,420px)] shrink-0 border-t border-w-line'}
-          />
-        ) : null}
       </div>
     </Screen>
   );

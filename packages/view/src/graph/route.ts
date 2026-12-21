@@ -3,19 +3,9 @@ import { roundedPath, type Box as Rect } from '../diagram';
  * Keep React Flow's smooth step path unless it crosses a node. Route affected edges through a horizontal
  * lane below the obstructing nodes, using their measured bounds including content below each node.
  */
-import type { NodeDefinition, WorkflowDefinition } from '@yes-chef/core/api';
+import type { NodeDefinition, WorkflowDefinition, EdgeDefinition } from '@yes-chef/core/api';
 import { triggerNodes, START_EDGE_ID, START_BLOCK_ID, edgeIds } from '../workflow';
-import {
-  caseIndex,
-  switchHandleY,
-  FALSE_HANDLE_Y,
-  HANDLE_Y,
-  NODE_WIDTH,
-  nodeRects,
-  ROW_GAP,
-  type Point,
-  type Size,
-} from './layout';
+import { caseIndex, switchHandleY, HANDLE_Y, NODE_WIDTH, nodeRects, ROW_GAP, type Point, type Size } from './layout';
 
 export const EDGE_EXIT = 20;
 /**
@@ -37,7 +27,8 @@ interface Link {
   id: string;
   from: string;
   to: string;
-  when?: boolean | string;
+  when?: string;
+  repeat?: EdgeDefinition['repeat'];
   source?: NodeDefinition;
   target: NodeDefinition;
 }
@@ -45,7 +36,7 @@ export function diagramEdges(definition: WorkflowDefinition) {
   const nodes = new Map(definition.nodes.map((n) => [n.id, n]));
   const ids = edgeIds(definition);
   const links: Link[] = [];
-  for (const [index, { from, to, when }] of definition.edges.entries()) {
+  for (const [index, { from, to, when, repeat }] of definition.edges.entries()) {
     const source = nodes.get(from),
       target = nodes.get(to);
     if (source && target)
@@ -55,7 +46,8 @@ export function diagramEdges(definition: WorkflowDefinition) {
         to,
         source,
         target,
-        when: source.type === 'condition' || source.type === 'switch' ? when : undefined,
+        repeat,
+        when: source.type === 'switch' ? when : undefined,
       });
   }
   const target = nodes.get(definition.start);
@@ -117,15 +109,14 @@ export function routeLanes(
     const offset =
       typeof edge.when === 'string' && 'source' in edge && edge.source?.type === 'switch'
         ? switchHandleY(caseIndex(edge.source, edge.when))
-        : edge.when === false
-          ? FALSE_HANDLE_Y
-          : HANDLE_Y;
+        : HANDLE_Y;
     const source = { x: from.x + NODE_WIDTH, y: from.y + offset };
     const target = { x: to.x, y: to.y + HANDLE_Y };
     const others = [...rects].filter(([id]) => id !== edge.from && id !== edge.to).map(([, rect]) => rect);
 
     const route = straightRoute(source, target);
     const blockers = others.filter((rect) => route.some((segment) => crosses(segment, rect)));
+    if ('repeat' in edge && edge.repeat) blockers.push(from, to);
     if (blockers.length === 0) continue;
 
     const left = Math.min(source.x + EDGE_EXIT, target.x - EDGE_EXIT);

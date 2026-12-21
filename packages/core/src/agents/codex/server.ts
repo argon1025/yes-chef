@@ -5,6 +5,15 @@ import { isObject, type Fields } from '../../json.js';
 import { requireExecutable, type Env } from '../env.js';
 
 type RequestId = number | string;
+export class CodexRequestError extends Error {
+  constructor(
+    readonly code: unknown,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
 interface Listener {
   notify(method: string, params: Fields): void;
   request(method: string, params: Fields, signal: AbortSignal): Promise<unknown>;
@@ -12,7 +21,7 @@ interface Listener {
 }
 
 // Only limits request-response. Does not impose time limits on actual model execution or user approval waiting.
-const RPC_TIMEOUT_MS = 30_000;
+export const RPC_TIMEOUT_MS = 30_000;
 
 /** Communicates independently with the app-server and JSONL for each run or list query. */
 export class CodexServer {
@@ -83,7 +92,8 @@ export class CodexServer {
       const pending = this.pending.get(id);
       if (!pending) return;
       this.pending.delete(id);
-      if (isObject(error) && typeof error.message === 'string') pending.reject(new Error(error.message));
+      if (isObject(error) && typeof error.message === 'string')
+        pending.reject(new CodexRequestError(error.code, error.message));
       else if (isObject(result)) pending.resolve(result);
       else pending.reject(new Error('Invalid Codex response format.'));
       return;

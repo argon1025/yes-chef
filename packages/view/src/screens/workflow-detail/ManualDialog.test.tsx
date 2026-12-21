@@ -51,6 +51,10 @@ describe('ManualDialog', () => {
     );
 
     await userEvent.type(input, 'PR 123{Enter}description');
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: '미리보기' }),
+    );
+    expect(created(requests)).toEqual([]);
     await userEvent.click(submit);
 
     await waitFor(() => expect(onClose).toHaveBeenCalled());
@@ -58,6 +62,38 @@ describe('ManualDialog', () => {
       trigger: 'manual',
       input: 'PR 123\ndescription',
     });
+  });
+
+  it('keeps line breaks, indentation and Markdown in nested string fields', async () => {
+    const { dialog, submit, requests } = setup({
+      type: 'object',
+      properties: {
+        review: {
+          type: 'object',
+          properties: { notes: { type: 'string' } },
+          required: ['notes'],
+        },
+      },
+      required: ['review'],
+    });
+    const notes = within(dialog).getByRole('textbox', { name: 'notes (필수)' });
+    await userEvent.type(notes, 'Review{Enter}  - Check the API{Enter}');
+    await userEvent.keyboard('{Control>}a{/Control}');
+    await userEvent.click(within(dialog).getByRole('button', { name: '인용' }));
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: '미리보기' }),
+    );
+    expect(within(dialog).getByRole('listitem')).toHaveTextContent(
+      'Check the API',
+    );
+    expect(created(requests)).toEqual([]);
+    await userEvent.click(submit);
+    await waitFor(() =>
+      expect(created(requests)[0]?.body).toEqual({
+        trigger: 'manual',
+        input: { review: { notes: '> Review\n>   - Check the API\n' } },
+      }),
+    );
   });
 
   it('keeps prompt to fill field when empty string provided', async () => {
@@ -214,12 +250,12 @@ describe('ManualDialog', () => {
     await userEvent.click(
       within(dialog).getByRole('button', { name: '입력 (필수) 항목 추가' }),
     );
-    await userEvent.keyboard('Second');
+    await userEvent.keyboard('Second{Enter}**item**');
     await userEvent.click(submit);
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(created(requests)[0]?.body).toEqual({
       trigger: 'manual',
-      input: ['First', 'Second'],
+      input: ['First', 'Second\n**item**'],
     });
   });
 
@@ -227,6 +263,9 @@ describe('ManualDialog', () => {
     const schema = { type: 'array', items: { type: ['string', 'number'] } };
     const { dialog, submit, onClose, requests } = setup(schema);
     const input = within(dialog).getByRole('textbox', { name: '입력 (JSON)' });
+    expect(
+      within(dialog).queryByRole('button', { name: '미리보기' }),
+    ).toBeNull();
 
     await userEvent.click(within(dialog).getByText('입력 스키마 보기'));
     expect(dialog).toHaveTextContent('"items"');

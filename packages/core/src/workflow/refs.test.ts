@@ -1,4 +1,4 @@
-import { parseTemplate, templateRefs } from './template.js';
+import { parseTemplate, templateRefs } from '@yes-chef/workflow';
 import { describe, expect, it } from 'vitest';
 import {
   describeRef,

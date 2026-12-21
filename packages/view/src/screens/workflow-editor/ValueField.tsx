@@ -3,7 +3,9 @@ import type { AgentNode, JsonSchema, NodeBinding, WorkflowDefinition } from '@ye
 import { type ReactNode, useCallback, useId, useRef, useState } from 'react';
 import { arrayItems } from '../../forms/schema';
 import { useProblem } from '../../forms';
-import { refText } from '../../workflow';
+import { isMultiline } from '../../json';
+import { referencePart, type ReferencePart } from '../../workflow';
+import { ReferenceLabel } from '../../graph/NodeIcon';
 import { useT } from '../../i18n';
 import { Button, IconButton, Icons } from '../../ui';
 import { ChipTextInput, type ChipTextInputHandle } from './ChipTextInput';
@@ -101,7 +103,9 @@ function usePicker({ label, sources, plugins }: Field, onPick?: (ref: string) =>
 function useChips({ definition, sources, hint, note }: Field, parts: ValuePart[], conflict = false) {
   const t = useT();
   const id = useId();
-  const label = (ref: string) => (ref.trim() ? refText(definition, ref, t) : t('screen.editor.value.emptyRef'));
+  const reference = (ref: string): ReferencePart =>
+    ref.trim() ? referencePart(definition, ref, t) : { kind: 'chip', label: t('screen.editor.value.emptyRef') };
+  const label = (ref: string) => reference(ref).label;
   const problem = (ref: string) => !isKnownRef(sources, ref);
   const problemTitle = t('screen.editor.value.unknownChip');
   const unknown = new Set(parts.flatMap((p) => (p.kind === 'ref' && problem(p.ref) ? [label(p.ref)] : [])));
@@ -128,7 +132,7 @@ function useChips({ definition, sources, hint, note }: Field, parts: ValuePart[]
     const bad = problem(ref);
     return (
       <span key={key} className="vf-chip" data-problem={bad ? '' : undefined} title={bad ? problemTitle : undefined}>
-        {label(ref)}
+        <ReferenceLabel part={reference(ref)} />
       </span>
     );
   }
@@ -137,7 +141,7 @@ function useChips({ definition, sources, hint, note }: Field, parts: ValuePart[]
     notes,
     chip,
     label,
-    control: { labelledBy: id, describedBy, invalid, chipLabel: label, chipProblem: problem, problemTitle },
+    control: { labelledBy: id, describedBy, invalid, reference, chipProblem: problem, problemTitle },
   };
 }
 
@@ -273,7 +277,7 @@ export function ValueField(props: ValueFieldProps) {
     return (
       <TextEntry
         {...props}
-        multiline={schema?.['x-multiline'] === true ? 'text' : undefined}
+        multiline={isMultiline(schema) ? 'text' : undefined}
         parts={partsOf(binding) ?? []}
         onParts={(next) => onChange(bindingOf(next))}
       />

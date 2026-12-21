@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { checkSchema, validateValue } from './json-schema.js';
+import { fileSchema, hasFiles, producerSchema } from '@yes-chef/workflow';
+import {
+  checkOutputSchema,
+  checkSchema,
+  validateValue,
+} from './json-schema.js';
 
 const schema = {
   type: 'object',
@@ -133,5 +138,39 @@ describe('checkSchema', () => {
 
   it('returns reason if invalid JSON Schema', () => {
     expect(checkSchema({ type: 'strng' })).not.toBeNull();
+  });
+});
+
+describe('file leaves in result schemas', () => {
+  it('recognizes marked values in arbitrary object properties and homogeneous arrays', () => {
+    const file = fileSchema();
+    const shape = {
+      type: 'array',
+      items: { type: 'object', properties: { attachment: file } },
+    };
+    expect(hasFiles(shape)).toBe(true);
+    expect(checkOutputSchema(shape)).toBeNull();
+    const source = [{ attachment: { path: 'one.md' } }];
+    expect(validateValue(producerSchema(shape), source)).toEqual([]);
+    expect(validateValue(shape, source).length).toBeGreaterThan(0);
+    const output = [{ attachment: { id: 'abc', path: 'one.md' } }];
+    expect(validateValue(shape, output)).toEqual([]);
+    expect(validateValue(producerSchema(shape), output).length).toBeGreaterThan(
+      0,
+    );
+    expect(hasFiles({ type: 'object', properties: file.properties })).toBe(
+      false,
+    );
+  });
+  it('does not accept accidental, malformed or ambiguous metadata', () => {
+    expect(checkOutputSchema({ examples: [fileSchema()] })).toBeNull();
+    for (const bad of [
+      { ...fileSchema(), required: [] },
+      { type: 'array', 'x-yes-chef-type': 'file-list' },
+      { oneOf: [fileSchema()] },
+      { type: 'array', maxItems: 1, minItems: 2 },
+    ]) {
+      expect(checkOutputSchema(bad)).not.toBeNull();
+    }
   });
 });

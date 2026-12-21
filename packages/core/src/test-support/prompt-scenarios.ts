@@ -9,7 +9,7 @@ import { startCore, type RunningCore } from '../core.js';
 import { FakeAdapter } from './fake-adapter.js';
 import { agentNode, conditionNode, workflow } from './workflows.js';
 import type { JsonSchema } from '../json.js';
-import type { WorkflowDefinition } from '../workflow/types.js';
+import { fileSchema, type WorkflowDefinition } from '@yes-chef/workflow';
 
 const text = { type: 'string' };
 const flag = { type: 'boolean' };
@@ -57,8 +57,8 @@ const scenarios: Record<
         edges: [
           { from: 'scan', to: 'judge' },
           { from: 'judge', to: 'route' },
-          { from: 'route', to: 'go', when: true },
-          { from: 'route', to: 'hold', when: false },
+          { from: 'route', to: 'go', when: 'match' },
+          { from: 'route', to: 'hold', when: 'default' },
         ],
       },
     ),
@@ -77,7 +77,6 @@ const scenarios: Record<
         agentNode('handoff', {
           name: '인수인계',
           session: { mode: 'continue', from: 'plan' },
-          pauseAfter: true,
           prompt:
             '접수 단계에서 발급한 티켓 번호, 이 워크플로에서 공통으로 쓰는 guide.md와 이번 작업의 report.md 절대 경로, 검사 결과 요약을 인수인계 정보로 전달해 주세요. 파일을 읽거나 만들 필요는 없습니다.',
           output: fields({
@@ -110,15 +109,13 @@ const scenarios: Record<
         agentNode('regular', {
           name: '처리',
           session: { mode: 'continue', from: 'plan' },
-          pauseAfter: true,
           prompt:
-            '워크플로에서 내 위치를 확인하세요. 현재 노드 ID, 실제 완료된 노드 ID 순서, 다음 노드 ID, 이어받은 세션의 출처 노드 ID, 완료 후 검토 여부를 제출하세요. summary에는 내 결과의 어떤 필드를 누가 명시적으로 참조하는지 적어 주세요.',
+            '워크플로에서 내 위치를 확인하세요. 현재 노드 ID, 실제 완료된 노드 ID 순서, 다음 노드 ID, 이어받은 세션의 출처 노드 ID를 제출하세요. summary에는 내 결과의 어떤 필드를 누가 명시적으로 참조하는지 적어 주세요.',
           output: fields({
             current: text,
             completed: { type: 'array', items: text },
             next: text,
             sessionFrom: text,
-            pauseAfter: flag,
             summary: text,
           }),
         }),
@@ -128,14 +125,55 @@ const scenarios: Record<
         name: '분기 확인',
         edges: [
           { from: 'plan', to: 'route' },
-          { from: 'route', to: 'urgent', when: true },
-          { from: 'route', to: 'regular', when: false },
+          { from: 'route', to: 'urgent', when: 'match' },
+          { from: 'route', to: 'regular', when: 'default' },
           { from: 'regular', to: 'notify' },
         ],
       },
     ),
     input: '일반 결제',
     prior: ['{"urgent":false}'],
+  },
+  revision: {
+    definition: workflow(
+      [
+        agentNode('write', {
+          name: '안내문 작성',
+          prompt:
+            '매 회차 운영 시간과 장소 안내문 두 개를 파일로 작성하고 요약을 남겨 주세요. 피드백을 반영한 후에도 안내문 두 개를 모두 제출하세요.',
+          output: fields({
+            documents: {
+              type: 'array',
+              minItems: 2,
+              maxItems: 2,
+              items: fileSchema(),
+            },
+            summary: text,
+          }),
+        }),
+        {
+          id: 'inspect',
+          type: 'review',
+          name: '안내문 검토',
+          question: '수정할 항목을 선택하세요.',
+        },
+        {
+          id: 'finish',
+          type: 'end',
+          name: '완료',
+          outcome: 'done',
+          result: 'write',
+        },
+      ],
+      {
+        edges: [
+          { from: 'write', to: 'inspect' },
+          { from: 'inspect', to: 'write', repeat: { session: 'new' } },
+          { from: 'inspect', to: 'finish' },
+        ],
+      },
+    ),
+    input: '주말 장터',
   },
   ask: {
     definition: workflow([
@@ -238,6 +276,36 @@ async function open(root: string, id: string) {
       run.session(run.options.resumeSessionId ?? 's-' + run.runId);
       await e.declareDone(run.runId, raw);
       run.tryStop();
+      await e.idle();
+    }
+    if (id === 'revision') {
+      const initial = adapter.last;
+      const documents = [
+        { name: '안내문', path: 'hours.md' },
+        { name: '안내문', path: 'venue.md' },
+      ];
+      await writeFile(join(initial.options.cwd, 'hours.md'), '토요일 오전 9시');
+      await writeFile(join(initial.options.cwd, 'venue.md'), '시청 앞 광장');
+      await e.declareDone(
+        initial.runId,
+        JSON.stringify({ documents, summary: '주말 장터 안내' }),
+      );
+      initial.tryStop();
+      await e.idle();
+      const task = e.listTasks()[0]!;
+      const source = e.getTask(task.id).runs[0]!;
+      await e.submitReview(task.id, task.current!.run, {
+        action: 'repeat',
+        input: {
+          targets: [
+            {
+              ref: { runID: source.run, path: '/documents/0' },
+              message: '오픈 시간을 오전 10시로 바꿔 주세요.',
+              location: { kind: 'text', quote: '오전 9시', start: 4, end: 9 },
+            },
+          ],
+        },
+      });
       await e.idle();
     }
   } else if (id === 'list') {

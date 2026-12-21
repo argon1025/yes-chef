@@ -80,6 +80,8 @@ export type AgentEvent =
   | { type: 'subagent'; agent: SubagentSnapshot }
   | { type: 'compact'; preTokens: number; postTokens: number | null }
   | { type: 'context'; usedTokens: number; windowTokens: number | null; model: string | null }
+  /** A previous turn finished, but a follow-up still needs a response in this process. */
+  | { type: 'turn-continued' }
   /**
    * Turn completed. If ended due to usage limits or API errors, returns `ok: false` with a reason. `sessionCostUsd`
    * is the accumulated cost (in US dollars) incurred during this session. It is provided only when the agent reports

@@ -1,7 +1,7 @@
 import type { AgentInfo, ChatWorkflowRef, ChatMessageRequest } from '@yes-chef/core/api';
 import { useState, useRef, useImperativeHandle, type Ref, type ReactNode } from 'react';
 import { TargetChips, type Targets } from './Targets';
-import { useT } from '../../i18n';
+import { errorText, useT } from '../../i18n';
 import { WorkflowIcon } from '../../workflow/WorkflowIcon';
 import { Menu, type MenuItem, Icons } from '../../ui';
 import { Composer } from '../../conversation';
@@ -10,7 +10,9 @@ import { workflowTitle } from '../../workflow';
 
 type Selection = Record<AgentOption, string>;
 interface ChatComposerProps {
+  questionPending?: boolean;
   workflows: Targets;
+  renderPreview(text: string): ReactNode;
   suggest?: Ref<(example: string) => void>;
   agentField: ReactNode;
   agent?: AgentInfo;
@@ -26,6 +28,7 @@ interface ChatComposerProps {
 }
 
 export function ChatComposer({
+  questionPending,
   workflows,
   suggest,
   agentField,
@@ -49,6 +52,20 @@ export function ChatComposer({
     [],
   );
   const [targets, setTargets] = useState<ChatWorkflowRef[]>([]);
+
+  // Keep the draft and workflow references while the card replaces the input.
+  if (questionPending) {
+    return (
+      <div className="flex items-center justify-end gap-2">
+        {status.error ? (
+          <p role="alert" className="w-inline-error">
+            {errorText(t, status.error)}
+          </p>
+        ) : null}
+        {status.end}
+      </div>
+    );
+  }
 
   function submit(text: string, clear: () => void) {
     const ids = targets.map(({ id }) => id);

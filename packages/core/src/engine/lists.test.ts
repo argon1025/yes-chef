@@ -21,7 +21,7 @@ import type {
   ListItem,
   TriggerDefinition,
   WorkflowDefinition,
-} from '../workflow/types.js';
+} from '@yes-chef/workflow';
 
 let t: TestEngine;
 afterEach(async () => {

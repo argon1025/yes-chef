@@ -61,6 +61,22 @@ export function applyTask(client: QueryClient, task: TaskRecord) {
   invalidate(client, keys.workflows.list);
 }
 
+export function removeTasks(client: QueryClient, taskIds: readonly string[]) {
+  const removed = new Set(taskIds);
+  taskLists(client, (list) =>
+    list.some((task) => removed.has(task.id)) ? list.filter((task) => !removed.has(task.id)) : list,
+  );
+  // Scan loaded task details and events once, even when a whole history is selected.
+  const queries = client.getQueryCache();
+  for (const query of queries.findAll({ queryKey: keys.tasks.all })) {
+    const [, kind, id] = query.queryKey;
+    if (typeof id !== 'string' || !removed.has(id)) continue;
+    if (query.isActive()) refresh(client, query.queryKey, kind === 'detail');
+    else queries.remove(query);
+  }
+  invalidate(client, keys.workflows.list);
+}
+
 export function removeWorkflowTasks(client: QueryClient, workflow: string) {
   taskLists(client, (list) => cache.withoutWorkflow(list, workflow));
 }
@@ -82,6 +98,8 @@ function addEvent<E extends { seq: number }>(client: QueryClient, key: QueryKey,
 
 export function applyStreamEvent(client: QueryClient, event: StreamEvent) {
   switch (event.type) {
+    case 'tasks-deleted':
+      return removeTasks(client, event.taskIds);
     case 'task':
       return applyTask(client, event.task);
     case 'task-event': {

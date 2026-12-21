@@ -1,5 +1,12 @@
 import type { QueryClient } from '@tanstack/react-query';
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { AppConfig, WorkflowDetail } from '@yes-chef/core/api';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -17,6 +24,7 @@ import {
   profileList,
   task,
   taskDetail,
+  taskEvent,
   workflowDefinition,
   workflowSummary,
 } from '../test/records';
@@ -63,6 +71,7 @@ function setup(
     },
     'GET /api/workflows': [workflowSummary()],
     'GET /api/tasks': [],
+    'GET /api/tasks/t1/events': [],
     'GET /api/workflows/pr-review': DETAIL,
     'GET /api/tasks/t1': taskDetail({
       title: 'PR 123',
@@ -119,26 +128,26 @@ describe('App: screen address', () => {
     );
   });
 
-  it('shows the task conversation under workflow details when ?task= is present', async () => {
-    setup('#/workflows/pr-review?task=t1');
+  it('opens a workflow task as a full page with a return link', async () => {
+    setup('#/workflows/pr-review/tasks/t1');
 
-    const dialog = await screen.findByRole('dialog', { name: 'PR 123' });
+    await screen.findByRole('heading', {
+      level: 1,
+      name: 'PR 123',
+    });
+    expect(screen.getByRole('navigation', { name: '주 메뉴' })).toBeVisible();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    const sidebar = screen.getByRole('complementary', { name: '작업 상세' });
+    expect(within(sidebar).getByText('답변 필요')).toBeInTheDocument();
     expect(
-      within(dialog).getByText('사용자 응답 대기 · 질문'),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole('heading', {
-        level: 1,
-        hidden: true,
-        name: 'PR review',
-      }),
-    ).toBeInTheDocument();
+      within(screen.getByRole('main')).getByRole('link', { name: 'PR review' }),
+    ).toHaveAttribute('href', '#/workflows/pr-review');
     expect(
       screen.queryByRole('heading', { level: 1, name: 'PR review' }),
     ).toBeNull();
   });
 
-  it('maintains the same workflow when opening and closing a conversation inside a node', async () => {
+  it('opens one task page from the graph and the task list, with no hidden pages', async () => {
     setup('#/workflows/pr-review', config(), {
       'GET /api/workflows/pr-review': {
         ...DETAIL,
@@ -148,54 +157,207 @@ describe('App: screen address', () => {
         task({ current: agentRun({ node: 'n1' }) }),
       ],
     });
-    const list = within(
-      await screen.findByRole('list', { name: 'Review 작업' }),
+    const main = within(screen.getByRole('main'));
+    const node = within(await main.findByRole('list', { name: 'Review 작업' }));
+    const direct = node.getByRole('link', { name: 'PR 123, 실행 중' });
+    const expected = '#/workflows/pr-review/tasks/t1';
+    expect(direct).toHaveAttribute('href', expected);
+    await userEvent.click(direct);
+    await main.findByRole('heading', { level: 1, name: 'PR 123' });
+    expect(direct).not.toBeInTheDocument();
+    expect(main.getByRole('link', { name: '진행 중인 작업' })).toHaveAttribute(
+      'href',
+      '#/workflows/pr-review/tasks',
     );
-    await userEvent.click(list.getByRole('link', { name: 'PR 123, 실행 중' }));
-    expect(
-      await screen.findByRole('dialog', { name: 'PR 123' }),
-    ).toBeInTheDocument();
-    expect(window.location.hash).toBe('#/workflows/pr-review?task=t1');
+    expect(window.location.hash).toBe(expected);
     await userEvent.keyboard('{Escape}');
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(window.location.hash).toBe('#/workflows/pr-review');
-    expect(list.getByRole('link')).toHaveFocus();
-    const expand = screen.getByRole('button', { name: '그래프 크게 보기' });
-    await userEvent.click(expand);
-    const expanded = within(
-      await screen.findByRole('list', { name: 'Review 작업' }),
+    const page = within(
+      await main.findByRole('list', { name: '진행 중인 작업' }),
     );
-    await userEvent.click(expanded.getByRole('link'));
-    expect(
-      await screen.findByRole('dialog', { name: 'PR 123' }),
-    ).toBeInTheDocument();
-    expect(screen.getAllByRole('dialog')).toHaveLength(1);
-    await userEvent.keyboard('{Escape}');
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(expand).toHaveAttribute('aria-pressed', 'true');
-    expect(expanded.getByRole('link')).toHaveFocus();
-    await userEvent.keyboard('{Escape}');
-    expect(expand).toHaveAttribute('aria-pressed', 'false');
+    const fromList = page.getByRole('link', { name: /PR 123/ });
+    expect(fromList).toHaveAttribute('href', expected);
+    await userEvent.click(fromList);
+    await main.findByRole('heading', { level: 1, name: 'PR 123' });
+    expect(window.location.hash).toBe(expected);
+    expect(fromList).not.toBeInTheDocument();
+    await userEvent.click(main.getByRole('link', { name: 'PR review' }));
+    await main.findByRole('list', { name: 'Review 작업' });
   });
 
-  it('shows the task conversation on the dashboard when ?task= is present and returns to the dashboard when closed', async () => {
-    setup('#/?task=t1');
-
-    const dialog = await screen.findByRole('dialog', { name: 'PR 123' });
-    expect(
-      within(dialog).getByText('사용자 응답 대기 · 질문'),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole('heading', { level: 1, hidden: true, name: '대시보드' }),
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByRole('heading', { level: 1, name: '대시보드' }),
-    ).toBeNull();
-
+  it('opens a finished task from search and dismisses search before returning to history', async () => {
+    const record = task({
+      status: 'finished',
+      reason: 'done',
+      title: 'Release checks',
+    });
+    setup('#/', config(), {
+      'GET /api/tasks': [record],
+      'GET /api/tasks?workflow=pr-review': [record],
+      'GET /api/tasks/t1': taskDetail(record),
+    });
+    const main = within(await screen.findByRole('main'));
+    await within(
+      screen.getByRole('navigation', { name: '주 메뉴' }),
+    ).findByRole('link', { name: 'PR review' });
+    await userEvent.keyboard('/');
+    const dialog = within(
+      await screen.findByRole('dialog', { name: '워크플로와 작업 검색' }),
+    );
+    await userEvent.type(dialog.getByRole('searchbox'), 'Release checks');
+    await userEvent.keyboard('{Enter}');
+    await main.findByRole('heading', { name: record.title, level: 1 });
+    expect(window.location.hash).toBe('#/workflows/pr-review/history/t1');
+    expect(main.getByRole('link', { name: '히스토리' })).toHaveAttribute(
+      'href',
+      '#/workflows/pr-review/history',
+    );
+    await userEvent.keyboard('/');
+    await screen.findByRole('dialog', { name: '워크플로와 작업 검색' });
     await userEvent.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(window.location.hash).toBe('#/workflows/pr-review/history/t1');
+    await userEvent.keyboard('{Escape}');
+    const rows = within(await main.findByRole('list', { name: '히스토리' }));
+    expect(rows.getByRole('link', { name: /Release checks/ })).toHaveAttribute(
+      'href',
+      '#/workflows/pr-review/history/t1',
+    );
+    expect(window.location.hash).toBe('#/workflows/pr-review/history');
+  });
 
-    await waitFor(() => expect(window.location.hash).toBe('#/'));
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  it('keeps recovery controls in the sidebar and locks the completed conversation', async () => {
+    const run = agentRun({ done: true, model: 'opus', session: 's1' });
+    const detail = taskDetail({
+      status: 'action-required',
+      reason: 'review',
+      current: run,
+      input: 'Review the patch',
+    });
+    setup('#/workflows/pr-review/tasks/t1', config({ language: 'en' }), {
+      'GET /api/tasks/t1': {
+        ...detail,
+        runs: [
+          {
+            ...run,
+            status: 'done',
+            result: 'Ready',
+            endedAt: '2026-12-11T00:00:10.000Z',
+          },
+        ],
+      },
+      'GET /api/tasks/t1/events': [
+        taskEvent(
+          1,
+          { kind: 'node-start', type: 'agent', name: 'Review' },
+          { run: 'r1', node: 'n1' },
+        ),
+        ...Array.from({ length: 6 }, (_, i) =>
+          taskEvent(
+            2 + i,
+            { kind: 'user', text: 'Comment ' + i },
+            { run: 'r1', node: 'n1' },
+          ),
+        ),
+      ],
+    });
+    const sidebar = within(
+      await screen.findByRole('complementary', { name: 'Task details' }),
+    );
+    const actions = sidebar.getByRole('group', { name: 'Task controls' });
+    expect(
+      within(actions)
+        .getAllByRole('button')
+        .map((b) => b.getAttribute('aria-label')),
+    ).toEqual(['Proceed', 'Rerun node', 'Close task']);
+    expect(sidebar.queryByText('Review the patch')).toBeNull();
+    expect(sidebar.getByText('Task started')).toBeVisible();
+    await userEvent.click(
+      sidebar.getByRole('button', { name: 'Task summary' }),
+    );
+    expect(sidebar.queryByText('Task started')).toBeNull();
+    expect(sidebar.getByRole('heading', { name: 'PR 123' })).toBeVisible();
+    expect(
+      await within(screen.getByRole('log')).findByText('Comment 5'),
+    ).toBeVisible();
+    expect(screen.queryByRole('textbox')).toBeNull();
+    await userEvent.click(
+      sidebar.getByRole('button', { name: /^Task request/ }),
+    );
+    expect(
+      within(screen.getByRole('log')).getByText('Review the patch'),
+    ).toBeVisible();
+    expect(actions).not.toBeInTheDocument();
+    expect(screen.queryByRole('textbox')).toBeNull();
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Back to current step' }),
+    );
+    expect(screen.queryByRole('textbox')).toBeNull();
+    await userEvent.click(sidebar.getByRole('button', { name: 'Rerun node' }));
+    expect(screen.getByRole('dialog')).toBeVisible();
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(window.location.hash).toBe('#/workflows/pr-review/tasks/t1');
+  });
+
+  it('preserves an active message draft while reading past steps', async () => {
+    setup('#/workflows/pr-review/tasks/t1', config({ language: 'en' }), {
+      'GET /api/tasks/t1': taskDetail({
+        current: agentRun(),
+        input: 'Review the patch',
+      }),
+      'GET /api/tasks/t1/events': [
+        taskEvent(
+          1,
+          { kind: 'node-start', type: 'agent', name: 'Review' },
+          { run: 'r1', node: 'n1' },
+        ),
+      ],
+    });
+    const field = await screen.findByRole('textbox');
+    await userEvent.type(field, 'Check the tests');
+    await userEvent.click(
+      screen.getByRole('button', { name: /^Task request/ }),
+    );
+    expect(screen.queryByRole('textbox')).toBeNull();
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Back to current step' }),
+    );
+    expect(screen.getByRole('textbox')).toHaveValue('Check the tests');
+  });
+
+  it('opens dashboard tasks at the same route as the workflow task list', async () => {
+    const record = task({
+      title: 'Review 42',
+      status: 'action-required',
+      reason: 'question',
+    });
+    setup('#/', config(), {
+      'GET /api/tasks': [record],
+      'GET /api/tasks/t1': taskDetail(record),
+    });
+    const main = within(screen.getByRole('main'));
+    const link = await main.findByRole('link', { name: /Review 42/ });
+    expect(link).toHaveAttribute('href', '#/workflows/pr-review/tasks/t1');
+    await userEvent.click(link);
+    await main.findByRole('heading', { level: 1, name: 'Review 42' });
+    expect(main.getByRole('link', { name: '진행 중인 작업' })).toHaveAttribute(
+      'href',
+      '#/workflows/pr-review/tasks',
+    );
+  });
+
+  it('suppresses the native context menu without blocking text editing in a search dialog', async () => {
+    setup('#/');
+    const title = await screen.findByRole('heading', {
+      level: 1,
+      name: '대시보드',
+    });
+    expect(fireEvent.contextMenu(title)).toBe(false);
+    await userEvent.keyboard('/');
+    const field = await screen.findByRole('searchbox');
+    expect(fireEvent.contextMenu(field)).toBe(false);
+    await userEvent.type(field, 'review{Control>}a{/Control}PR');
+    expect(field).toHaveValue('PR');
   });
 
   it('clicks a row in the plugin list to go to details and returns to the list via the back link', async () => {
@@ -220,27 +382,25 @@ describe('App: screen address', () => {
     expect(window.location.hash).toBe('#/plugins');
   });
 
-  it('closes a task conversation and returns to the workflow details', async () => {
-    setup('#/workflows/pr-review?task=t1');
-    await screen.findByRole('dialog');
-
-    await userEvent.keyboard('{Escape}');
+  it('returns to the workflow via its breadcrumb', async () => {
+    setup('#/workflows/pr-review/tasks/t1');
+    await screen.findByRole('heading', { level: 1, name: 'PR 123' });
+    await userEvent.click(
+      within(screen.getByRole('main')).getByRole('link', { name: 'PR review' }),
+    );
 
     await waitFor(() =>
       expect(window.location.hash).toBe('#/workflows/pr-review'),
     );
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await screen.findByRole('heading', { level: 1, name: 'PR review' });
   });
 });
 
 describe('App: template', () => {
-  const nav = (hidden = false) =>
-    hidden
-      ? screen.getByLabelText('주 메뉴', { selector: 'nav' })
-      : screen.getByRole('navigation', { name: '주 메뉴' });
-  const currentLinks = (hidden = false) =>
-    within(nav(hidden))
-      .getAllByRole('link', { hidden })
+  const nav = () => screen.getByRole('navigation', { name: '주 메뉴' });
+  const currentLinks = () =>
+    within(nav())
+      .getAllByRole('link')
       .filter((link) => link.getAttribute('aria-current') === 'page')
       .map((link) => link.getAttribute('href'));
 
@@ -267,12 +427,12 @@ describe('App: template', () => {
     expect(currentLinks()).toEqual(['#/workflows/pr-review']);
   });
 
-  it('arranges search, workflow assistant, dashboard, workflow, and settings and plugins at the bottom in the sidebar without icons', async () => {
+  it('orders the sidebar links below the search button', async () => {
     setup('#/');
     await within(nav()).findByRole('link', { name: 'PR review' });
 
     expect(
-      within(nav()).getByRole('searchbox', { name: '워크플로와 작업 검색' }),
+      within(nav()).getByRole('button', { name: '워크플로와 작업 검색' }),
     ).toBeInTheDocument();
     expect(
       within(nav())
@@ -290,8 +450,8 @@ describe('App: template', () => {
 
   it.each([
     ['#/', ['#/']],
-    ['#/?task=t1', ['#/']],
     ['#/workflows/pr-review', ['#/workflows/pr-review']],
+    ['#/workflows/pr-review/tasks/t1', ['#/workflows/pr-review/tasks/t1']],
     ['#/workflows/pr-review/edit', ['#/workflows/pr-review']],
     ['#/settings', ['#/settings']],
     ['#/plugins', ['#/plugins']],
@@ -302,19 +462,15 @@ describe('App: template', () => {
   ])(
     'shows only the %j row in %s as the current screen',
     async (hash, expected) => {
-      setup(hash);
-      const hidden = hash.includes('?task=');
-      if (hidden) {
-        expect(
-          screen.queryByRole('navigation', { name: '주 메뉴' }),
-        ).toBeNull();
-        expect(nav(true)).toHaveAttribute('aria-hidden', 'true');
-      }
-      await within(nav(hidden)).findByRole('link', {
-        name: 'PR review',
-        hidden,
+      setup(hash, config(), {
+        'GET /api/tasks': [
+          task({ status: 'action-required', reason: 'question' }),
+        ],
       });
-      expect(currentLinks(hidden)).toEqual(expected);
+      await within(nav()).findByRole('link', {
+        name: 'PR review',
+      });
+      await waitFor(() => expect(currentLinks()).toEqual(expected));
     },
   );
 
@@ -358,7 +514,7 @@ describe('App: template', () => {
     );
 
     expect(
-      await screen.findByRole('dialog', { name: 'PR 123' }),
+      await screen.findByRole('heading', { level: 1, name: 'PR 123' }),
     ).toBeInTheDocument();
   });
 
@@ -448,7 +604,7 @@ describe('App: template', () => {
 });
 
 describe('App: deletes workflow', () => {
-  it('removes workflow task from sidebar and overall view without refresh when workflow is deleted from another window', async () => {
+  it('removes workflow task from the sidebar without refresh when workflow is deleted from another window', async () => {
     let deleted = false;
     setup('#/', config(), {
       'GET /api/workflows': () => (deleted ? [] : [workflowSummary()]),
@@ -466,8 +622,6 @@ describe('App: deletes workflow', () => {
     act(() => Source.last.open());
     const nav = await screen.findByRole('navigation', { name: '주 메뉴' });
     await within(nav).findByText('Fix payment retry');
-    const main = screen.getByRole('main');
-    await within(main).findByText('Fix payment retry');
 
     // The workflow engine only notifies about the deletion of workflows, not individual task deletions.
     deleted = true;

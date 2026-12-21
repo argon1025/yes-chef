@@ -1,3 +1,2 @@
 export { useNow } from './now';
-export { TaskBoard, type TaskListProps } from './TaskBoard';
-export { TaskStateIcon } from './TaskCard';
+export { REASON_ICON, TaskStateIcon } from './TaskStateIcon';

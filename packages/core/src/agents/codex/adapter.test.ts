@@ -214,6 +214,119 @@ describe('retrieves Codex list', () => {
 });
 
 describe('runs Codex', () => {
+  it('starts a follow-up on the same thread if completion beats the queued send', async () => {
+    const t = setup();
+    const run = await t.turn();
+    run.send('One more change');
+    t.notify('turn/completed', { turn: { id: 'one', status: 'completed' } });
+    await setImmediate();
+    expect(t.events.slice(1)).toEqual([{ type: 'turn-continued' }]);
+    expect(t.messages.at(-1)).toMatchObject({
+      method: 'turn/start',
+      params: { threadId: 't', input: [{ text: 'One more change' }] },
+    });
+    t.respond('turn/start', { turn: { id: 'two' } });
+    await setImmediate();
+    t.notify('turn/completed', { turn: { id: 'two', status: 'completed' } });
+    expect(t.events.at(-1)).toEqual({ type: 'turn-end', ok: true });
+    run.close();
+  });
+
+  it.each(['accepted', 'rejected first', 'completed first'])(
+    'settles a steer racing with completion exactly once (%s)',
+    async (order) => {
+      const t = setup();
+      const run = await t.turn();
+      run.send('More');
+      await setImmediate();
+      const steer = t.messages.at(-1)!;
+      expect(steer.method).toBe('turn/steer');
+      const complete = () =>
+        t.notify('turn/completed', {
+          turn: { id: 'one', status: 'completed' },
+        });
+      if (order !== 'rejected first') complete();
+      if (order === 'accepted') t.respond('turn/steer', { turnId: 'one' });
+      else
+        t.deliver({
+          id: steer.id,
+          error: { code: -32600, message: 'no active turn to steer' },
+        });
+      await setImmediate();
+      if (order === 'rejected first') {
+        expect(t.events).toHaveLength(1);
+        expect(t.messages.at(-1)).toBe(steer);
+        complete();
+        await setImmediate();
+      }
+      if (order !== 'accepted') {
+        expect(t.messages.at(-1)).toMatchObject({
+          method: 'turn/start',
+          params: { threadId: 't', input: [{ text: 'More' }] },
+        });
+        t.respond('turn/start', { turn: { id: 'two' } });
+        await setImmediate();
+        t.notify('turn/completed', {
+          turn: { id: 'two', status: 'completed' },
+        });
+      }
+      expect(t.events.filter((e) => e.type === 'turn-end')).toEqual([
+        { type: 'turn-end', ok: true },
+      ]);
+      expect(t.messages.filter((m) => m.method === 'turn/start')).toHaveLength(
+        order === 'accepted' ? 1 : 2,
+      );
+      run.close();
+    },
+  );
+
+  it.each([
+    { code: -32600, message: 'invalid input' },
+    { code: -32603, message: 'no active turn to steer' },
+  ])(
+    'does not replay a steer after an unrelated error ($code)',
+    async (error) => {
+      const t = setup();
+      const run = await t.turn();
+      run.send('More');
+      await setImmediate();
+      t.notify('turn/completed', { turn: { id: 'one', status: 'completed' } });
+      t.deliver({ id: t.messages.at(-1)!.id, error });
+      await setImmediate();
+      expect(t.events.at(-1)).toEqual({
+        type: 'turn-end',
+        ok: false,
+        message: error.message,
+      });
+      expect(t.messages.at(-1)?.method).toBe('turn/steer');
+    },
+  );
+
+  it.each(['response', 'completion'])(
+    'fails without replay if the steer %s never arrives',
+    async (missing) => {
+      const t = setup();
+      const run = await t.turn();
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      run.send('More');
+      await setImmediate();
+      if (missing === 'response')
+        t.notify('turn/completed', {
+          turn: { id: 'one', status: 'completed' },
+        });
+      else
+        t.deliver({
+          id: t.messages.at(-1)!.id,
+          error: { code: -32600, message: 'no active turn to steer' },
+        });
+      await setImmediate();
+      expect(t.events).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(t.events.at(-1)).toMatchObject({ type: 'turn-end', ok: false });
+      expect(t.messages.at(-1)?.method).toBe('turn/steer');
+    },
+  );
+
   it.each([false, true])(
     'applies node base permissions to start and resume (resume %s)',
     async (resume) => {
@@ -576,6 +689,7 @@ describe('runs Codex', () => {
       'help context',
       'task',
       'task --result plan',
+      'task --round 1',
     ])
       await call(command, false);
     expect(t.onApproval).not.toHaveBeenCalled();
@@ -592,6 +706,7 @@ describe('runs Codex', () => {
       'context',
       'context --map',
       'context --output',
+      'task --round 1',
     ])
       await call(command, true);
     for (const command of [
@@ -602,6 +717,10 @@ describe('runs Codex', () => {
       'task other',
       'task --result ../id',
       'task --result n other',
+      'task --round 0',
+      'task --round -1',
+      'task --round 1 other',
+      'task --round 1/other',
     ])
       await call(command, false);
     expect(t.onApproval).not.toHaveBeenCalled();

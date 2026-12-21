@@ -28,3 +28,111 @@
 .w-side-brand img {
   transition: transform var(--w-enter);
 }
+
+.w-side-brand .w-side-icon {
+  @apply size-7 rounded-w;
+}
+
+.w-side .w-side-scroll {
+  scrollbar-width: none;
+}
+.w-side .w-side-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.w-side[data-compact] {
+  width: 66px;
+  .w-side-brand {
+    @apply relative justify-center px-0;
+    /* Keep the logo centered, with a separate expand chevron and a full-width hit area. */
+    .w-side-icon {
+      @apply absolute inset-0 my-auto h-9 w-full justify-items-end pr-0.5 hover:bg-transparent;
+    }
+  }
+  .w-side-search .w-kbd {
+    @apply hidden;
+  }
+  .w-side-row {
+    @apply relative mx-auto size-[38px] justify-center gap-0 p-0;
+  }
+  .w-side-row > .truncate,
+  .w-side-caption > span {
+    @apply sr-only;
+  }
+  .w-side-row > svg {
+    @apply size-4;
+  }
+  .w-side-row > .w-dot,
+  .w-side-count {
+    @apply absolute top-0 right-0;
+  }
+  .w-side-count {
+    @apply min-w-[15px] justify-center rounded-full bg-w-raised px-1 text-[10px] leading-4 text-w-fg;
+    box-shadow: 0 0 0 1px var(--color-w-line-2);
+    .w-dot {
+      display: none;
+    }
+  }
+  .w-side-caption {
+    @apply justify-center px-0;
+  }
+  .w-side-scroll {
+    @apply px-2 pt-1;
+  }
+  .w-side-statusbar {
+    @apply mx-0 flex-col gap-2 pl-0;
+  }
+  .w-connection {
+    @apply h-3 gap-0 text-[0px];
+  }
+  [role='group'] {
+    @apply mx-auto flex-col;
+  }
+}
+
+.w-find {
+  @apply flex max-h-[72vh] flex-col;
+}
+.w-find-input {
+  @apply flex min-h-[70px] shrink-0 items-center gap-3.5 px-5 text-w-fg-2;
+}
+.w-find-input input {
+  @apply h-14 min-w-0 flex-1 border-0 bg-transparent text-[21px] tracking-tight text-w-fg caret-w-blue outline-none placeholder:text-w-fg-3;
+  &::-webkit-search-cancel-button {
+    appearance: none;
+  }
+}
+.w-find-input .w-kbd {
+  @apply h-[23px] px-1.5 text-[12px] text-w-fg-2 hover:bg-w-press;
+}
+.w-find-results {
+  @apply min-h-0 overflow-y-auto border-t border-w-line-2 p-2.5;
+}
+.w-find-heading {
+  @apply block px-3 pt-1 pb-2 text-w-sm font-medium text-w-fg-3;
+}
+.w-find-state {
+  @apply grid size-[26px] shrink-0 place-items-center rounded-[6px] text-(--tone);
+  background: --alpha(var(--tone) / 11%);
+}
+.w-find .w-side-row {
+  @apply h-11 gap-3 rounded-[10px] px-3 text-[14px] text-w-fg shadow-none;
+}
+.w-find .w-side-row[aria-current='page'] {
+  @apply bg-transparent;
+}
+.w-find:has(input:focus)
+  .w-find-results:not(:has(a:hover))
+  > div
+  > div:first-child
+  li:first-child
+  a,
+.w-find .w-side-row:is(:hover, :focus-visible) {
+  @apply bg-w-press outline-none;
+}
+.w-find footer {
+  @apply flex h-10 shrink-0 items-center justify-end gap-1.5 border-t border-w-line px-5 text-[12px] text-w-fg-2;
+}
+.w-find footer kbd {
+  @apply inline-grid min-w-[19px] place-items-center rounded-[5px] bg-w-press px-1 text-xs;
+}

@@ -1,7 +1,45 @@
 import type { Diagnostic } from './errors.js';
 import type { PendingRequest as Approval, SubagentSnapshot } from './agents/adapter.js';
-import type { AgentSettings, ConditionOp, ListItem, NodeType, TaskMode, TriggerOn } from './workflow/types.js';
+import type {
+  AgentSettings,
+  Round,
+  RoundInput,
+  Draft,
+  JsonSchema,
+  ListItem,
+  NodeType,
+  TaskMode,
+  TriggerOn,
+  WorkflowDefinition,
+} from '@yes-chef/workflow';
 import type { JsonValue } from './json.js';
+
+export type TaskPlan = WorkflowDefinition;
+
+export interface StoredFile {
+  filename: string;
+  size: number;
+  mediaType: string;
+  digest: string;
+}
+
+/** An occurrence has its own ID even when another result shares the bytes or display name. */
+export interface ResultFile extends StoredFile {
+  id: string;
+  pointer: string;
+  name: string;
+}
+
+export interface CompositionRequest {
+  question: string;
+  schema: JsonSchema;
+  draft?: Draft;
+}
+
+export interface ReviewRequest {
+  question: string;
+  start: string;
+}
 
 export interface TaskReasons {
   queued: never;
@@ -35,16 +73,17 @@ interface Run extends Cost {
   permission?: string;
   session?: string;
   startedAt: string;
+  round?: Round;
 }
 export interface CurrentRun extends Run {
   done?: boolean;
   /** The node whose session was selected when this run started. */
   sessionFrom?: string;
   approval?: Approval;
-  /** Persist the question as displayed, including choices, across restarts and workflow edits. */
-  inputRequest?: { question: string; initial?: string; options?: string[] };
+  composition?: CompositionRequest;
+  review?: ReviewRequest;
   /** If terminated before the turn ends, this value is restored upon recovery. */
-  declared?: { state: 'done'; result: JsonValue } | { state: 'ask' };
+  declared?: { state: 'done'; result: JsonValue; files?: ResultFile[] } | { state: 'ask' };
   use?: string;
   profile?: string;
   /** If a polling state exists, execution is skipped upon restart. */
@@ -52,8 +91,10 @@ export interface CurrentRun extends Run {
 }
 
 export interface RunRecord extends Run {
+  repeat?: RoundInput;
   status: 'done' | 'failed' | 'cancelled';
   result?: JsonValue;
+  files?: ResultFile[];
   error?: Diagnostic;
   endedAt: string;
 }
@@ -138,9 +179,9 @@ export type TaskEventBody =
   | { kind: 'plugin-start'; use: string; input: JsonValue; profile?: string }
   | { kind: 'plugin-wait'; state: JsonValue; intervalSeconds: number }
   | { kind: 'plugin-end'; ok: boolean; error?: Diagnostic }
-  | { kind: 'user-input'; question: string }
-  | { kind: 'switch'; left: JsonValue; branch: string }
-  | { kind: 'condition'; left?: JsonValue; op: ConditionOp; right?: JsonValue; result: boolean }
+  | { kind: 'compose'; question: string }
+  | { kind: 'review'; question: string }
+  | { kind: 'switch'; left?: JsonValue; branch: string }
   | { kind: 'notify'; title: string; body: string }
   | { kind: 'title'; title: string; previous: string }
   | { kind: 'node-end'; status: RunRecord['status']; error?: Diagnostic }

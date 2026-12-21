@@ -457,6 +457,7 @@ describe('requests task restoration', () => {
     await act(() =>
       message.result.current.mutateAsync({
         id: 't1',
+        run: 'r',
         text: 'yes',
         display: 'OK',
       }),
@@ -471,7 +472,7 @@ describe('requests task restoration', () => {
 
     expect(requests.map((request) => request.body)).toEqual([
       { id: 'a1', allow: false },
-      { text: 'yes', display: 'OK' },
+      { run: 'r', text: 'yes', display: 'OK' },
       { trigger: 't4', items: ['PR-1'] },
     ]);
   });

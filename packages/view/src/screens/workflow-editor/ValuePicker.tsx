@@ -1,6 +1,7 @@
 import type { PluginIndex } from '../../plugins/model';
-import { NodeIcon } from '../../graph/NodeIcon';
+import { NodeIcon, ReferenceLabel } from '../../graph/NodeIcon';
 import { useT } from '../../i18n';
+import { partsText } from '../../workflow';
 import { Icons } from '../../ui';
 import { Picker, type PickerOptions } from '../../ui/Picker';
 import type { RefSource } from './refs';
@@ -24,6 +25,7 @@ export function ValuePicker({ sources, plugins, onPick, ...popup }: Props) {
       hint={t('screen.editor.value.runtime')}
       optionClass="vf-picker-option"
       onPick={(item) => onPick(item.key)}
+      renderName={(item) => <ReferenceLabel className="text-w-blue" part={item.reference} />}
       groups={sources.map(({ id, node, label, nearest, options }) => ({
         key: id,
         label,
@@ -46,12 +48,15 @@ export function ValuePicker({ sources, plugins, onPick, ...popup }: Props) {
         ),
         items: options.map((option) => ({
           key: option.ref,
+          reference: option.reference,
           name: option.label,
           description: option.detail,
-          // When searching by property name, the "All" option in the preview does not select the property name by
-          // default.
-          searchText:
-            id === '$' ? `${option.ref} ${option.detail}` : option.ref === id && options.length > 1 ? '' : undefined,
+          // Omit the field list for whole objects so property searches select the matching field first.
+          searchText: [
+            partsText([option.reference]),
+            id === '$' ? option.ref : '',
+            option.ref === id && options.length > 1 ? '' : option.detail,
+          ].join(' '),
         })),
       }))}
     />

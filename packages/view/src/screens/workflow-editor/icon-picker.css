@@ -6,39 +6,3 @@
 .wi-trigger:hover {
   background: var(--color-w-hover);
 }
-.wi-options {
-  @apply grid gap-1.5 pt-2;
-  grid-template-columns: repeat(8, minmax(0, 1fr));
-}
-.wi-colors {
-  grid-template-columns: none;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(0, 1fr);
-}
-.wi-options label {
-  @apply grid h-9 cursor-pointer place-items-center rounded-w border border-transparent text-w-fg-2;
-  transition:
-    transform var(--w-motion),
-    background var(--w-motion),
-    color var(--w-motion);
-}
-.wi-options label:hover {
-  @apply bg-w-hover text-w-fg;
-  transform: translateY(-2px);
-}
-.wi-options label:has(:checked) {
-  color: var(--tone);
-  border-color: --alpha(var(--tone) / 45%);
-  background: --alpha(var(--tone) / 10%);
-}
-.wi-options label:has(:focus-visible) {
-  outline: 2px solid var(--color-w-blue);
-  outline-offset: 2px;
-}
-.wi-color span {
-  @apply grid size-[21px] place-items-center rounded-full bg-(--tone) text-w-panel;
-}
-.wi-options :checked + svg,
-.wi-color :checked + span {
-  animation: w-pop var(--w-enter);
-}

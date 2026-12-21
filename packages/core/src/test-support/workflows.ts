@@ -1,14 +1,19 @@
 /** Workflow builders for tests. */
 import type {
   AgentNode,
-  ConditionNode,
+  ConditionOp,
+  SwitchNode,
   EdgeDefinition,
   NodeDefinition,
   PluginNode,
+  ComposeNode,
+  ReviewNode,
+  WorkflowDefinition,
+} from '@yes-chef/workflow';
+import type {
   PluginNodeShape,
   PluginSourceShape,
   ProfileRef,
-  WorkflowDefinition,
 } from '../workflow/types.js';
 import type { JsonValue } from '../json.js';
 
@@ -30,6 +35,23 @@ export function agentNode(
   };
 }
 
+export function reviewNode(id = 'check'): ReviewNode {
+  return { id, name: 'Review', type: 'review', question: 'Another pass?' };
+}
+
+export function composeNode(
+  id = 'check',
+  output?: ComposeNode['output'],
+): ComposeNode {
+  return {
+    id,
+    name: 'Compose',
+    type: 'compose',
+    question: 'Choose a result',
+    output,
+  };
+}
+
 /** Plugin node. `use` takes the format `{plugin ID}/{name}` (e.g., `test/echo`) */
 export function pluginNode(
   id: string,
@@ -47,16 +69,14 @@ export function conditionNode(
   id: string,
   left: string,
   right: JsonValue | undefined,
-  patch: Partial<ConditionNode> = {},
-): ConditionNode {
+  { name = `${id} node`, op = 'eq' }: { name?: string; op?: ConditionOp } = {},
+): SwitchNode {
   return {
     id,
-    type: 'condition',
-    name: `${id} node`,
+    type: 'switch',
+    name,
     left,
-    op: 'eq',
-    ...(right !== undefined && { right }),
-    ...patch,
+    cases: [{ id: 'match', op, ...(right !== undefined && { value: right }) }],
   };
 }
 

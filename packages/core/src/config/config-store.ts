@@ -14,6 +14,7 @@ export const DEFAULT_CONFIG: AppConfig = {
   language: DEFAULT_LANGUAGE,
   theme: 'dark',
   workflowGroups: [],
+  workflowOrder: [],
   a2ui: true,
   maxConcurrentAgents: 3,
 };
@@ -27,7 +28,8 @@ function validGroups(groups: unknown) {
   const workflows = new Set<string>();
   for (const group of groups) {
     if (!isObject(group)) return false;
-    const { name, workflows: ids } = group;
+    const { name, workflows: ids, color } = group;
+    if (color !== undefined && !nonBlank(color)) return false;
     if (!nonBlank(name) || name !== name.trim() || names.has(name) || !Array.isArray(ids)) return false;
     names.add(name);
     for (const id of ids) {
@@ -52,6 +54,12 @@ const rules: Record<keyof AppConfig, Rule> = {
     }),
   ],
   theme: [nonBlank, diagnostic('CONFIG_THEME', 'The theme ID must be a nonempty string.', { key: 'theme' })],
+  workflowOrder: [
+    (ids) => Array.isArray(ids) && ids.every(nonBlank) && new Set(ids).size === ids.length,
+    diagnostic('CONFIG_WORKFLOW_ORDER', 'The workflow order must contain unique workflow IDs.', {
+      key: 'workflowOrder',
+    }),
+  ],
   workflowGroups: [
     validGroups,
     diagnostic(

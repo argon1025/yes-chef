@@ -1,5 +1,5 @@
 import type { PluginIndex } from '../plugins/model';
-import type { NodeChoice } from '../workflow';
+import { referencePath, type NodeChoice, type ReferencePart } from '../workflow';
 import type { NodeType, NodeDefinition } from '@yes-chef/core/api';
 import { PluginIcon } from '../plugins/PluginIcon';
 import { type Tone, Icons } from '../ui';
@@ -13,8 +13,8 @@ type IconKind = NodeType | 'trigger';
  */
 const NODE_TONE: Record<IconKind, Tone> = {
   agent: 'violet',
-  condition: 'amber',
-  'user-input': 'blue',
+  compose: 'blue',
+  review: 'teal',
   switch: 'amber',
   end: 'grey',
   plugin: 'sky',
@@ -23,29 +23,47 @@ const NODE_TONE: Record<IconKind, Tone> = {
 
 const symbols = {
   agent: Icons.Bot,
-  condition: Icons.GitFork,
-  'user-input': Icons.MessageSquareText,
+  compose: Icons.ListChecks,
+  review: Icons.MessageSquareText,
   switch: Icons.Split,
   end: Icons.FlagTriangleRight,
   trigger: Icons.Flag,
 };
 
+export function ReferenceLabel({ part, className }: { part: ReferencePart; className?: string }) {
+  const { origin } = part;
+  const Icon = !origin ? Icons.Braces : origin === 'plugin' ? Icons.Puzzle : symbols[origin];
+  const path = referencePath(part);
+  // Short paths fit on their own line in a card even with full-width characters.
+  return (
+    <span className={className} data-short={path.length <= 17 || undefined}>
+      {'{'}
+      <Icon size={14} strokeWidth={2.1} className="mx-0.5 inline align-[-2px]" aria-hidden="true" />
+      {path}
+      {'}'}
+    </span>
+  );
+}
+
 export function NodeIcon({
   node,
   start,
   plugins,
+  source,
   tone,
   size = 28,
 }: {
   node?: NodeDefinition | NodeChoice;
   start?: boolean;
   plugins?: PluginIndex;
+  source?: string;
   tone?: Tone;
   size?: number;
 }) {
   const type = node?.type ?? 'trigger';
   const icon = Math.round(size * 0.57);
   const part = node?.type === 'plugin' ? plugins?.icon(node.use) : undefined;
+  const trigger = source ? plugins?.source(source) : null;
   const Icon = start ? Icons.Funnel : type === 'plugin' ? undefined : symbols[type];
   return (
     <span
@@ -54,7 +72,13 @@ export function NodeIcon({
       style={{ width: size, height: size }}
       aria-hidden="true"
     >
-      {Icon ? <Icon size={icon} /> : <PluginIcon {...part} size={icon} />}
+      {trigger ? (
+        <PluginIcon {...trigger} size={icon} fallback={Icons.Flag} />
+      ) : Icon ? (
+        <Icon size={icon} />
+      ) : (
+        <PluginIcon {...part} size={icon} />
+      )}
     </span>
   );
 }

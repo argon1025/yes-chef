@@ -12,7 +12,7 @@ import type {
   PluginSourceDef,
   ProfileTypeDef,
 } from '../plugins/types.js';
-import { splitUse } from '../identifiers.js';
+import { splitUse, type WorkflowDefinition } from '@yes-chef/workflow';
 import type { TextPart } from '../records.js';
 import type {
   CreateCronScheduler,
@@ -20,11 +20,7 @@ import type {
   CronScheduler,
 } from '../triggers/types.js';
 import type { JsonValue } from '../json.js';
-import type {
-  StoredWorkflow,
-  WorkflowDefinition,
-  WorkflowRepo,
-} from '../workflow/types.js';
+import type { StoredWorkflow, WorkflowRepo } from '../workflow/types.js';
 
 /** Shows a scheduled interval and a scheduler that can pull it during testing */
 export class FakeCron {
@@ -421,6 +417,7 @@ export function sequentialIds(): (kind: IdKind) => string {
     workflow: 0,
     profile: 0,
     chat: 0,
+    file: 0,
   };
   return (kind) => {
     counts[kind] += 1;

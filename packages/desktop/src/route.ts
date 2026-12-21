@@ -5,7 +5,7 @@ export function notificationRoute(notification: Pick<Notification, 'workflow' | 
   if (chatId) return chatRoute(chatId);
   if (!workflow) return null;
   const base = `#/workflows/${encodeURIComponent(workflow)}`;
-  return taskId ? `${base}?task=${encodeURIComponent(taskId)}` : base;
+  return taskId ? `${base}/tasks/${encodeURIComponent(taskId)}` : base;
 }
 
 function chatRoute(chatId: string): string {

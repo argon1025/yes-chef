@@ -39,6 +39,30 @@ const isInvalidated = (queryKey: readonly unknown[]) =>
   client.getQueryState(queryKey)?.isInvalidated ?? false;
 
 describe('applyStreamEvent: task', () => {
+  it('removes deleted tasks from every loaded list and only clears their histories', () => {
+    const kept = task({ id: 'keep' });
+    const list = [task({ id: 'a' }), kept, task({ id: 'b' })];
+    const byWorkflow = queryKeys.tasks.list({ workflow: 'pr-review' });
+    client.setQueryData(queryKeys.tasks.list(), list);
+    client.setQueryData(byWorkflow, list);
+    client.setQueryData(queryKeys.workflows.list, [workflowSummary()]);
+    for (const { id } of list) {
+      client.setQueryData(queryKeys.tasks.detail(id), taskDetail({ id }));
+      client.setQueryData(queryKeys.tasks.events(id), [userEvent(1)]);
+    }
+    applyStreamEvent(client, { type: 'tasks-deleted', taskIds: ['a', 'b'] });
+    expect(client.getQueryData(queryKeys.tasks.list())).toEqual([kept]);
+    expect(client.getQueryData(byWorkflow)).toEqual([kept]);
+    for (const id of ['a', 'b']) {
+      expect(client.getQueryData(queryKeys.tasks.detail(id))).toBeUndefined();
+      expect(client.getQueryData(queryKeys.tasks.events(id))).toBeUndefined();
+    }
+    expect(client.getQueryData(queryKeys.tasks.detail('keep'))).toBeDefined();
+    expect(client.getQueryData(queryKeys.tasks.events('keep'))).toBeDefined();
+    expect(isInvalidated(queryKeys.tasks.detail('keep'))).toBe(false);
+    expect(isInvalidated(queryKeys.workflows.list)).toBe(true);
+  });
+
   it('adds tasks to the condition list according to the condition', () => {
     const running = { workflow: 'pr-review', status: 'running' } as const;
     client.setQueryData(queryKeys.tasks.list(), [task({ id: 'a' })]);

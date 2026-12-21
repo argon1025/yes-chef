@@ -17,7 +17,7 @@ export function PluginFolderSection({ focus }: { focus?: boolean }) {
     <Section focus={focus} icon={<Icons.Folder />} title={t('screen.settings.pluginFolder')}>
       {folder.data ? (
         <div className="flex w-full flex-wrap items-start gap-2">
-          <code className="w-mono min-w-0 flex-1 rounded-w border border-w-line bg-w-sunken px-3 py-1 break-all select-all">
+          <code className="w-mono min-w-0 flex-1 rounded-w border border-w-line bg-w-sunken px-3 py-1 break-all">
             {folder.data.path}
           </code>
           <CopyButton reportFailure key={folder.data.path} text={folder.data.path} />

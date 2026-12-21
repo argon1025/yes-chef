@@ -194,7 +194,7 @@ describe('summarizeEvent', () => {
       { kind: 'node-start', type: 'agent', name: 'Review' },
       { kind: 'node-end', status: 'done' },
       { kind: 'status', status: 'action-required', reason: 'question' },
-      { kind: 'condition', left: 1, op: 'eq', right: 1, result: true },
+      { kind: 'switch', left: 1, branch: 'match' },
       { kind: 'notify', title: 'Notify', body: 'Body' },
       { kind: 'title', title: 'New title', previous: 'Old title' },
       { kind: 'compact', preTokens: 100, postTokens: 10 },

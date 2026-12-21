@@ -8,7 +8,7 @@ import {
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { TaskRecord, WorkflowGroup } from '@yes-chef/core/api';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createQueryClient } from '../../api';
 import { applyStreamEvent } from '../../api/sync';
 import { json, stubFetch, type FakeRequest } from '../../test/fetch';
@@ -53,8 +53,9 @@ function setup({
   failure?: boolean;
 } = {}) {
   window.location.hash = hash;
+  let settings = config({ workflowGroups: groups });
   const requests = stubFetch({
-    'GET /api/config': config({ workflowGroups: groups }),
+    'GET /api/config': () => settings,
     'PUT /api/config': ({ body }: FakeRequest) =>
       failure
         ? json(
@@ -67,7 +68,7 @@ function setup({
             },
             500,
           )
-        : config(body as { workflowGroups: WorkflowGroup[] }),
+        : (settings = { ...settings, ...(body as object) }),
     'GET /api/workflows': workflows,
     'GET /api/tasks': tasks,
     'GET /api/chats': chats,
@@ -90,6 +91,13 @@ const attentionList = (name: string) =>
 const searchbox = () =>
   screen.getByRole('searchbox', { name: '워크플로와 작업 검색' });
 
+async function searchFor(text: string) {
+  await userEvent.click(
+    screen.getByRole('button', { name: '워크플로와 작업 검색' }),
+  );
+  await userEvent.type(searchbox(), text);
+}
+
 /** The URL currently displayed on the screen */
 const currentLinks = () =>
   within(nav())
@@ -98,7 +106,7 @@ const currentLinks = () =>
     .map((link) => link.getAttribute('href'));
 
 describe('Sidebar: task list', () => {
-  it('List and search display icons only without boxes and unassigned colors are gray', async () => {
+  it('shows icon tiles in the list and search results and falls back to grey for unknown colors', async () => {
     setup({
       workflows: [
         DEV,
@@ -107,11 +115,13 @@ describe('Sidebar: task list', () => {
       ],
     });
     const icon = async (name: string) =>
-      (await screen.findByRole('link', { name })).querySelector(':scope > svg');
+      (await screen.findByRole('link', { name })).querySelector(
+        ':scope > .w-workflow-icon',
+      );
     expect(await icon('Development')).toHaveAttribute('data-tone', 'grey');
     expect(await icon('PR review')).toHaveAttribute('data-tone', 'grey');
     expect(await icon('테스트')).toHaveAttribute('data-tone', 'violet');
-    await userEvent.type(searchbox(), '테스트');
+    await searchFor('테스트');
     expect(await icon('테스트')).toHaveAttribute('data-tone', 'violet');
   });
 
@@ -120,7 +130,7 @@ describe('Sidebar: task list', () => {
     expect(
       await screen.findByRole('link', { name: 'old-flow' }),
     ).toHaveAttribute('href', '#/workflows/old-flow');
-    await userEvent.type(searchbox(), 'old-flow');
+    await searchFor('old-flow');
     expect(screen.getByRole('link', { name: 'old-flow' })).toHaveAttribute(
       'href',
       '#/workflows/old-flow',
@@ -174,9 +184,9 @@ describe('Sidebar: task list', () => {
     expect(screen.getByRole('link', { name: '테스트' })).toHaveTextContent(
       /^테스트$/,
     );
-    const home = screen.getByRole('link', { name: '대시보드, 진행 중 4' });
+    const home = screen.getByRole('link', { name: '대시보드' });
     expect(home).toHaveAttribute('href', '#/');
-    expect(home).toHaveTextContent('4');
+    expect(home).toHaveTextContent(/^대시보드$/);
   });
 
   it('Shows tasks requiring confirmation below the workflow line with a status icon, title, and reason name in a single line', async () => {
@@ -271,7 +281,12 @@ describe('Sidebar: task list', () => {
       }),
     );
 
-    expect(window.location.hash).toBe('#/workflows/dev?task=t1');
+    expect(window.location.hash).toBe('#/workflows/dev/tasks/t1');
+    await waitFor(() =>
+      expect(currentLinks()).toEqual(['#/workflows/dev/tasks/t1']),
+    );
+    await userEvent.click(screen.getByRole('link', { name: 'Development' }));
+    await waitFor(() => expect(currentLinks()).toEqual(['#/workflows/dev']));
   });
 
   it('keeps three most recently changed tasks in the list and shows the rest as N+', async () => {
@@ -325,13 +340,23 @@ describe('Sidebar: task list', () => {
     );
 
     expect(rows.map((row) => row.getAttribute('href'))).toEqual([
-      '#/workflows/dev?task=b',
-      '#/workflows/dev?task=d',
-      '#/workflows/dev?task=c',
-      '#/workflows/dev',
+      '#/workflows/dev/tasks/b',
+      '#/workflows/dev/tasks/d',
+      '#/workflows/dev/tasks/c',
+      '#/workflows/dev/tasks',
     ]);
     expect(rows[3]).toHaveTextContent('외 2개');
     expect(rows[3]).toHaveAccessibleName('Development 상세에서 2개 더 보기');
+    act(() => {
+      window.location.hash = '#/workflows/dev/tasks/a';
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    await waitFor(() =>
+      expect(currentLinks()).toEqual(['#/workflows/dev/tasks/a']),
+    );
+    expect(
+      screen.getByRole('link', { name: 'Development 상세에서 1개 더 보기' }),
+    ).toBeVisible();
   });
 
   it('shows a warning for workflows that failed to read the definition file and opens details on click', async () => {
@@ -411,9 +436,7 @@ describe('Sidebar: task list', () => {
     expect(
       screen.queryByRole('link', { name: /^PAY-15/ }),
     ).not.toBeInTheDocument();
-    expect(
-      screen.getByRole('link', { name: '대시보드, 진행 중 1' }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '대시보드' })).toBeInTheDocument();
 
     send(
       task({
@@ -492,7 +515,7 @@ describe('displays workflow assistant in the sidebar', () => {
     setup({ chats: [chat({ title: 'Review assistant chat' })] });
     await workflowList();
 
-    await userEvent.type(searchbox(), '도우미 대화');
+    await searchFor('도우미 대화');
 
     expect(await screen.findByText('검색 결과가 없습니다')).toBeInTheDocument();
     expect(
@@ -504,9 +527,10 @@ describe('displays workflow assistant in the sidebar', () => {
 describe('Sidebar: current location', () => {
   it.each([
     ['#/', ['#/']],
-    ['#/?task=t1', ['#/']],
+    ['#/workflows/dev/tasks', ['#/workflows/dev']],
+    ['#/workflows/dev/history', ['#/workflows/dev']],
     ['#/workflows/dev', ['#/workflows/dev']],
-    ['#/workflows/dev?task=t1', ['#/workflows/dev']],
+    ['#/workflows/dev/tasks/t1', []],
     ['#/workflows/dev/edit', ['#/workflows/dev']],
     ['#/settings', ['#/settings']],
     ['#/plugins', ['#/plugins']],
@@ -642,7 +666,7 @@ describe('Sidebar: search', () => {
     setup({ tasks: searchTasks });
     await workflowList();
 
-    await userEvent.type(searchbox(), 'Review');
+    await searchFor('Review');
 
     const found = screen.getByRole('list', { name: '워크플로' });
     expect(
@@ -650,7 +674,7 @@ describe('Sidebar: search', () => {
         .getAllByRole('link')
         .map((link) => link.getAttribute('href')),
     ).toEqual(['#/workflows/pr-review']);
-    // The original list and full view switch to result view
+    // Only search results are interactive while the dialog is open.
     expect(
       screen.queryByRole('link', { name: 'Development' }),
     ).not.toBeInTheDocument();
@@ -662,13 +686,29 @@ describe('Sidebar: search', () => {
       within(found).getByRole('link', { name: 'PR review' }),
     );
     expect(window.location.hash).toBe('#/workflows/pr-review');
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('opens search from the expanded sidebar and follows the first result with Enter', async () => {
+    setup({ tasks: searchTasks });
+    await workflowList();
+    expect(screen.queryByRole('searchbox')).toBeNull();
+    await searchFor('pay');
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() =>
+      expect(window.location.hash).toBe('#/workflows/dev/tasks/p2'),
+    );
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await userEvent.keyboard('{Control>}k{/Control}');
+    expect(searchbox()).toHaveValue('');
+    expect(searchbox()).toHaveFocus();
   });
 
   it('shows workflows in order of most recent update, including status and workflow name', async () => {
     setup({ tasks: searchTasks });
     await workflowList();
 
-    await userEvent.type(searchbox(), '  PAY ');
+    await searchFor('  PAY ');
 
     const found = screen.getByRole('list', { name: '작업' });
     const rows = within(found).getAllByRole('link');
@@ -677,26 +717,47 @@ describe('Sidebar: search', () => {
       'PAY-1 Payment, 종료 · 완료, Development',
     ]);
     expect(rows[0]).toHaveTextContent('pay-2 RefundDevelopment');
+    expect(rows[0]?.querySelector('.w-find-state svg')).toHaveClass(
+      'lucide-message-square',
+    );
+    expect(rows[1]?.querySelector('.w-find-state svg')).toHaveClass(
+      'lucide-circle-check',
+    );
     expect(rows[1]).toHaveAttribute('data-tone', 'green');
     expect(
       screen.queryByRole('list', { name: '워크플로' }),
     ).not.toBeInTheDocument();
   });
 
-  it('navigates to workflow conversation URL when a workflow is clicked, preserves search term', async () => {
+  it('opens a task from search and updates its link when it finishes', async () => {
     setup({ tasks: searchTasks });
     await workflowList();
-    await userEvent.type(searchbox(), 'PR 1');
+    await searchFor('PR 1');
 
     await userEvent.click(
       screen.getByRole('link', { name: 'PR 123, 실행 중, PR review' }),
     );
 
-    expect(window.location.hash).toBe('#/workflows/pr-review?task=r1');
-    expect(searchbox()).toHaveValue('PR 1');
-    expect(
-      screen.getByRole('link', { name: 'PR 123, 실행 중, PR review' }),
-    ).toBeInTheDocument();
+    expect(window.location.hash).toBe('#/workflows/pr-review/tasks/r1');
+    await waitFor(() =>
+      expect(currentLinks()).toEqual(['#/workflows/pr-review/tasks/r1']),
+    );
+    expect(screen.queryByRole('dialog')).toBeNull();
+    act(() =>
+      applyStreamEvent(client, {
+        type: 'task',
+        task: task({
+          id: 'r1',
+          workflow: 'pr-review',
+          title: 'PR 123',
+          status: 'finished',
+          reason: 'done',
+          updatedAt: at(4),
+        }),
+      }),
+    );
+    await screen.findByRole('link', { name: 'PR 123, 종료 · 완료' });
+    expect(currentLinks()).toEqual(['#/workflows/pr-review/history/r1']);
   });
 
   it('displays up to 20 most recently updated workflows, shows count for remaining', async () => {
@@ -713,23 +774,28 @@ describe('Sidebar: search', () => {
     });
     await workflowList();
 
-    await userEvent.type(searchbox(), 'Task');
+    await searchFor('Task');
 
     const rows = within(
       screen.getByRole('list', { name: '작업' }),
     ).getAllByRole('link');
     expect(rows).toHaveLength(20);
-    expect(rows[0]).toHaveAttribute('href', '#/workflows/pr-review?task=t22');
+    expect(rows[0]).toHaveAttribute(
+      'href',
+      '#/workflows/pr-review/history/t22',
+    );
     expect(screen.getByText('외 3개')).toBeInTheDocument();
   });
 
   it('does not confirm empty search results before workflow request completes', async () => {
     const response = Promise.withResolvers<Response>();
     setup({ workflows: () => response.promise });
-    await userEvent.type(searchbox(), 'Development');
+    await searchFor('Development');
     expect(screen.queryByText('검색 결과가 없습니다')).not.toBeInTheDocument();
     expect(
-      within(nav()).getByRole('status', { name: '불러오는 중' }),
+      within(screen.getByRole('dialog')).getByRole('status', {
+        name: '불러오는 중',
+      }),
     ).toBeInTheDocument();
     response.resolve(json([DEV]));
     expect(
@@ -741,7 +807,7 @@ describe('Sidebar: search', () => {
     setup({ tasks: searchTasks });
     await workflowList();
 
-    await userEvent.type(searchbox(), 'No matches');
+    await searchFor('No matches');
 
     expect(screen.getByText('검색 결과가 없습니다')).toHaveAttribute(
       'role',
@@ -756,29 +822,29 @@ describe('Sidebar: search', () => {
     setup({ tasks: searchTasks });
     await workflowList();
 
-    await userEvent.type(searchbox(), '   ');
+    await searchFor('   ');
 
+    expect(screen.queryByRole('list')).toBeNull();
+    await userEvent.keyboard('{Escape}');
     expect(await workflowList()).toBeInTheDocument();
   });
 
   it('returns to original list when Esc is pressed to clear search', async () => {
     setup({ tasks: searchTasks });
     await workflowList();
-    await userEvent.type(searchbox(), 'Review');
+    await searchFor('Review');
 
     await userEvent.keyboard('{Escape}');
 
-    expect(searchbox()).toHaveValue('');
+    expect(screen.queryByRole('dialog')).toBeNull();
     expect(await workflowList()).toBeInTheDocument();
-    expect(
-      screen.getByRole('link', { name: '대시보드, 진행 중 1' }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '대시보드' })).toBeInTheDocument();
   });
 
   it('returns empty search and focuses search input', async () => {
     setup({ tasks: searchTasks });
     await workflowList();
-    await userEvent.type(searchbox(), 'Review');
+    await searchFor('Review');
 
     await userEvent.click(
       screen.getByRole('button', { name: '검색어 지우기' }),
@@ -786,7 +852,7 @@ describe('Sidebar: search', () => {
 
     expect(searchbox()).toHaveValue('');
     expect(searchbox()).toHaveFocus();
-    expect(await workflowList()).toBeInTheDocument();
+    expect(screen.queryByRole('list')).not.toBeInTheDocument();
   });
 
   it('keeps focus on search input when pressing /, but maintains focus on other inputs if editing', async () => {
@@ -797,6 +863,10 @@ describe('Sidebar: search', () => {
     expect(searchbox()).toHaveFocus();
     expect(searchbox()).toHaveValue('');
 
+    await userEvent.keyboard('/');
+    expect(searchbox()).toHaveValue('/');
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).toBeNull();
     const other = document.createElement('input');
     document.body.append(other);
     other.focus();
@@ -805,6 +875,155 @@ describe('Sidebar: search', () => {
     expect(other).toHaveFocus();
     expect(other).toHaveValue('/');
     other.remove();
+  });
+});
+
+describe('Sidebar: compact mode', () => {
+  const storageKey = 'yes-chef.sidebar.compact';
+  const collapse = async () =>
+    userEvent.click(
+      await screen.findByRole('button', { name: '사이드바 접기' }),
+    );
+  afterEach(() => localStorage.removeItem(storageKey));
+
+  it('uses matching colored tiles for folders and workflows and reveals names on hover', async () => {
+    setup({
+      groups: [
+        {
+          name: 'Engineering',
+          color: 'violet',
+          workflows: ['dev', 'pr-review'],
+        },
+      ],
+      hash: '#/workflows/dev',
+    });
+    const expandedLink = await screen.findByRole('link', {
+      name: 'Development',
+    });
+    const expandedFolder = screen.getByRole('button', { name: 'Engineering' });
+    expect(expandedFolder.querySelector('.w-workflow-icon')).toHaveStyle({
+      width: '20px',
+      height: '20px',
+    });
+    expect(expandedLink.querySelector('.w-workflow-icon')).toHaveStyle({
+      width: '18px',
+      height: '18px',
+    });
+    await collapse();
+    expect(localStorage.getItem(storageKey)).toBe('true');
+    expect(screen.queryByRole('button', { name: '그룹 추가' })).toBeNull();
+    const folder = screen.getByRole('button', { name: 'Engineering' });
+    expect(folder).toHaveAttribute('aria-expanded', 'false');
+    const tile = folder.querySelector('.w-workflow-icon');
+    expect(tile).toHaveStyle({ width: '26px', height: '26px' });
+    expect(tile).toHaveAttribute('data-tone', 'violet');
+    expect(tile?.querySelector('svg')).toHaveClass('lucide-folder');
+    expect(folder.closest('[data-workflow-group]')).toHaveAttribute(
+      'data-tone',
+      'violet',
+    );
+    expect(folder.querySelector('.w-workflow-symbol')).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Development' })).toBeNull();
+    await userEvent.hover(folder);
+    expect(screen.getByRole('tooltip')).toHaveTextContent('Engineering');
+    await userEvent.click(folder);
+    expect(folder).toHaveAttribute('aria-expanded', 'true');
+    const link = screen.getByRole('link', { name: 'Development' });
+    expect(link).toHaveAttribute('aria-current', 'page');
+    expect(folder.querySelector('.w-workflow-icon svg')).toHaveClass(
+      'lucide-folder-open',
+    );
+    expect(link.querySelector('.w-workflow-icon')).toHaveStyle({
+      width: '22px',
+      height: '22px',
+    });
+    await userEvent.hover(link);
+    expect(screen.getByRole('tooltip')).toHaveTextContent('Development');
+    await userEvent.unhover(link);
+    expect(screen.queryByRole('tooltip')).toBeNull();
+    await userEvent.click(
+      screen.getByRole('button', { name: '사이드바 펼치기' }),
+    );
+    expect(
+      screen.getByRole('button', { name: '그룹 추가' }),
+    ).toBeInTheDocument();
+  });
+
+  it('expands compact folders independently and remembers each mode when toggling the sidebar', async () => {
+    setup({
+      groups: [
+        { name: 'Engineering', workflows: ['dev'] },
+        { name: 'Reviews', workflows: ['pr-review'] },
+      ],
+    });
+    await collapse();
+    const first = screen.getByRole('button', { name: 'Engineering' });
+    const second = screen.getByRole('button', { name: 'Reviews' });
+    await userEvent.click(first);
+    await userEvent.click(second);
+    expect(first).toHaveAttribute('aria-expanded', 'true');
+    expect(second).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('link', { name: 'Development' })).toBeVisible();
+    expect(screen.getByRole('link', { name: 'PR review' })).toBeVisible();
+    await userEvent.click(first);
+    expect(screen.queryByRole('link', { name: 'Development' })).toBeNull();
+    expect(second).toHaveAttribute('aria-expanded', 'true');
+    await userEvent.click(
+      screen.getByRole('button', { name: '사이드바 펼치기' }),
+    );
+    expect(screen.getByRole('link', { name: 'Development' })).toBeVisible();
+    await collapse();
+    expect(screen.getByRole('button', { name: 'Engineering' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
+    expect(screen.getByRole('button', { name: 'Reviews' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+  });
+
+  it('keeps the same chef logo above search in both sidebar modes', async () => {
+    setup();
+    await workflowList();
+    const logo = nav().querySelector('.w-side-brand img');
+    expect(logo).toHaveAttribute('src', '/chef.svg');
+    await collapse();
+    expect(nav().querySelector('.w-side-brand img')).toBe(logo);
+    expect(logo).toHaveAccessibleName('YesChef');
+    await userEvent.click(
+      screen.getByRole('button', { name: '사이드바 펼치기' }),
+    );
+    expect(nav().querySelector('.w-side-brand img')).toBe(logo);
+    expect(nav()).toHaveTextContent('YesChef');
+  });
+
+  it('restores the collapsed rail, opens search with a shortcut and navigates by keyboard', async () => {
+    localStorage.setItem(storageKey, 'true');
+    setup({
+      groups: [{ name: 'Engineering', workflows: ['dev', 'pr-review'] }],
+    });
+    await screen.findByRole('button', { name: 'Engineering' });
+    await userEvent.keyboard('/');
+    const dialog = within(
+      await screen.findByRole('dialog', { name: '워크플로와 작업 검색' }),
+    );
+    const field = dialog.getByRole('searchbox');
+    await waitFor(() => expect(field).toHaveFocus());
+    await userEvent.type(field, 'review');
+    await userEvent.keyboard('{ArrowDown}');
+    expect(dialog.getByRole('link', { name: 'PR review' })).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() =>
+      expect(window.location.hash).toBe('#/workflows/pr-review'),
+    );
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await userEvent.click(
+      screen.getByRole('button', { name: '워크플로와 작업 검색' }),
+    );
+    expect(screen.getByRole('searchbox')).toHaveValue('');
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 });
 
@@ -852,6 +1071,91 @@ describe('shows sidebar workflow group', () => {
     // Ignores clicks triggered by links when pointer capture is released
     fireEvent.click(item, { detail: 1 });
   };
+
+  it('reorders ungrouped workflows above and below a row without navigating', async () => {
+    const requests = setup({ workflows: [DEV, REVIEW] });
+    const first = await screen.findByRole('link', { name: 'Development' });
+    const second = screen.getByRole('link', { name: 'PR review' });
+    const links = () =>
+      within(screen.getByRole('list', { name: '워크플로' })).getAllByRole(
+        'link',
+      );
+    drag(first, second);
+    await waitFor(() => expect(links()[0]).toBe(second));
+    const row = second.closest('li')!;
+    row.getBoundingClientRect = () => new DOMRect(0, 140, 120, 32);
+    drag(first, second);
+    await waitFor(() => expect(links()[0]).toBe(first));
+    expect(
+      requests
+        .filter((request) => request.method === 'PUT')
+        .map((request) => request.body),
+    ).toEqual([
+      { workflowOrder: ['pr-review', 'dev'] },
+      { workflowOrder: ['dev', 'pr-review'] },
+    ]);
+    expect(window.location.hash).toBe('#/');
+  });
+
+  it('reorders folders and reorders workflows inside a folder without changing their membership', async () => {
+    const folder = { name: 'Docs', color: 'amber', workflows: [] };
+    const first = { ...team, workflows: ['dev', 'pr-review'] };
+    const requests = setup({
+      workflows: [DEV, REVIEW],
+      groups: [first, folder],
+    });
+    const source = await screen.findByRole('button', { name: team.name });
+    const other = screen.getByRole('button', { name: folder.name });
+    drag(source, other);
+    await waitFor(() =>
+      expect(
+        source.compareDocumentPosition(other) &
+          Node.DOCUMENT_POSITION_PRECEDING,
+      ).toBeTruthy(),
+    );
+    expect(source).toHaveAttribute('aria-expanded', 'true');
+    const dev = screen.getByRole('link', { name: 'Development' });
+    const review = screen.getByRole('link', { name: 'PR review' });
+    drag(dev, review);
+    await waitFor(() =>
+      expect(group(team.name).getAllByRole('link')[0]).toBe(review),
+    );
+    expect(
+      requests
+        .filter((request) => request.method === 'PUT')
+        .map((request) => request.body),
+    ).toEqual([
+      { workflowGroups: [folder, first] },
+      { workflowOrder: ['pr-review', 'dev'] },
+    ]);
+  });
+
+  it('saves a color-only edit and retains it when renaming a group', async () => {
+    const requests = setup({ groups: [team] });
+    const edit = () =>
+      screen.findByRole('button', { name: 'Backend tasks 그룹 편집' });
+    await userEvent.click(await edit());
+    await userEvent.click(screen.getByRole('radio', { name: '보라' }));
+    await userEvent.click(screen.getByRole('button', { name: '저장' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await userEvent.click(await edit());
+    expect(screen.getByRole('radio', { name: '보라' })).toBeChecked();
+    await userEvent.type(
+      screen.getByRole('textbox', { name: '그룹 이름' }),
+      ' 2{Enter}',
+    );
+    await screen.findByRole('button', { name: 'Backend tasks 2' });
+    expect(
+      requests
+        .filter((request) => request.method === 'PUT')
+        .map((request) => request.body),
+    ).toEqual([
+      { workflowGroups: [{ ...team, color: 'violet' }] },
+      {
+        workflowGroups: [{ ...team, color: 'violet', name: 'Backend tasks 2' }],
+      },
+    ]);
+  });
 
   it('preserves previously saved groups when moving groups after saving settings', async () => {
     setup({ groups: [team] });
@@ -1024,11 +1328,14 @@ describe('shows sidebar workflow group', () => {
       await screen.findByRole('button', { name: team.name }),
     );
     expect(screen.queryByRole('link', { name: 'Development' })).toBeNull();
-    await userEvent.type(searchbox(), 'Development');
+    await searchFor('Development');
     expect(
       screen.getByRole('link', { name: 'Development' }),
     ).toBeInTheDocument();
-    await userEvent.clear(searchbox());
+    await userEvent.keyboard('{Escape}');
+    const original = screen.getByRole('button', { name: team.name });
+    expect(original).toHaveAttribute('aria-expanded', 'false');
+    await userEvent.click(original);
     const move = async (target: string) => {
       await userEvent.click(
         screen.getByRole('button', { name: 'Development 그룹 이동' }),

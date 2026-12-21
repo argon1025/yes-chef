@@ -155,6 +155,94 @@ describe('WorkflowEditorScreen: input and output schemas', () => {
     );
   }, 10_000);
 
+  it('edits the repeat policy on review and the result schema only on compose', async () => {
+    const definition = workflowDefinition({
+      nodes: [
+        ...workflowDefinition().nodes,
+        {
+          id: 'inspect',
+          type: 'review',
+          name: 'Check',
+          question: 'Another round?',
+        },
+        {
+          id: 'pick',
+          type: 'compose',
+          name: 'Pick',
+          question: 'What should we keep?',
+          output: { type: 'object', properties: {} },
+        },
+        {
+          id: 'end',
+          type: 'end',
+          name: 'End',
+          outcome: 'done',
+          result: 'pick',
+        },
+      ],
+      edges: [
+        { from: 'n1', to: 'inspect' },
+        { from: 'inspect', to: 'pick' },
+        { from: 'pick', to: 'end' },
+      ],
+    });
+    const requests = await editing({ detail: workflowDetail({ definition }) });
+    await pickNode('Check');
+    expect(inPanel().queryByRole('group', { name: '결과 형식' })).toBeNull();
+    await userEvent.selectOptions(
+      inPanel().getByRole('combobox', { name: '반복 시작 노드' }),
+      'n1',
+    );
+    await userEvent.selectOptions(
+      inPanel().getByRole('combobox', { name: '반복 시 세션' }),
+      'compact',
+    );
+    await lastChecked(requests, ({ nodes, edges }) => {
+      expect(nodes[1]).toEqual(definition.nodes[1]);
+      expect(edges).toEqual([
+        ...definition.edges,
+        { from: 'inspect', to: 'n1', repeat: { session: 'compact' } },
+      ]);
+    });
+
+    await pickNode('Pick');
+    expect(
+      inPanel().queryByRole('combobox', { name: '반복 시작 노드' }),
+    ).toBeNull();
+    const group = within(inPanel().getByRole('group', { name: '결과 형식' }));
+    await userEvent.click(
+      group.getByRole('button', { name: '결과 필드 추가' }),
+    );
+    await userEvent.type(
+      await group.findByRole('textbox', { name: '항목 이름' }),
+      'slides',
+    );
+    await userEvent.selectOptions(
+      group.getByRole('combobox', { name: '유형' }),
+      'file',
+    );
+    await userEvent.click(group.getByRole('switch', { name: '배열' }));
+    await userEvent.click(group.getByRole('button', { name: '추가' }));
+    await lastChecked(requests, ({ nodes }) => {
+      expect(nodes[2]).toMatchObject({
+        output: {
+          properties: {
+            slides: {
+              type: 'array',
+              items: {
+                'x-yes-chef-type': 'file',
+                properties: { id: { readOnly: true } },
+              },
+            },
+          },
+          required: ['slides'],
+        },
+      });
+      expect(nodes[2]).not.toHaveProperty('output.properties.slides.minItems');
+      expect(nodes[0]).toEqual(definition.nodes[0]);
+    });
+  });
+
   it('Applies a JSON object with options to agent output and returns it as text', async () => {
     const requests = await editing();
     await pickNode('Review');

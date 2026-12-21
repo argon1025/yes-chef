@@ -44,6 +44,7 @@ export function config(patch: Partial<AppConfig> = {}): AppConfig {
     language: 'ko',
     theme: 'dark',
     workflowGroups: [],
+    workflowOrder: [],
     a2ui: true,
     maxConcurrentAgents: 3,
     ...patch,
@@ -90,7 +91,7 @@ export function updateInfo(patch: Partial<UpdateInfo> = {}): UpdateInfo {
   };
 }
 
-// Used by the task conversation (screens/task-dialog).
+// Used by the task conversation (screens/task).
 type CurrentRun = import('@yes-chef/core/api').CurrentRun;
 type TaskEventBody = import('@yes-chef/core/api').TaskEventBody;
 
@@ -219,11 +220,10 @@ export function reviewDefinition(
       },
       {
         id: 'n2',
-        type: 'condition',
+        type: 'switch',
         name: 'Is it mine',
         left: 'n1.mine',
-        op: 'eq',
-        right: true,
+        cases: [{ id: 'match', op: 'eq', value: true }],
       },
       {
         id: 'n3',
@@ -244,8 +244,8 @@ export function reviewDefinition(
     ],
     edges: [
       { from: 'n1', to: 'n2' },
-      { from: 'n2', to: 'n3', when: true },
-      { from: 'n2', to: 'n4', when: false },
+      { from: 'n2', to: 'n3', when: 'match' },
+      { from: 'n2', to: 'n4', when: 'default' },
       { from: 'n3', to: 'n4' },
     ],
     ...patch,

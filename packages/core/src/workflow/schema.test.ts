@@ -21,7 +21,6 @@ function example() {
         permission: 'auto',
         prompt: '…',
         session: { mode: 'new' },
-        pauseAfter: false,
         output: {
           type: 'object',
           properties: {
@@ -32,11 +31,10 @@ function example() {
       },
       {
         id: 'n2',
-        type: 'condition',
+        type: 'switch',
         name: 'Is this my PR?',
         left: 'n1.mine',
-        op: 'eq',
-        right: true,
+        cases: [{ id: 'match', op: 'eq', value: true }],
       },
       {
         id: 'n3',
@@ -46,7 +44,6 @@ function example() {
         model: 'sonnet',
         prompt: '…',
         session: { mode: 'continue', from: 'n1', compact: true },
-        pauseAfter: true,
       },
       {
         id: 'n4',
@@ -59,8 +56,8 @@ function example() {
     ],
     edges: [
       { from: 'n1', to: 'n2' },
-      { from: 'n2', when: true, to: 'n3' },
-      { from: 'n2', when: false, to: 'n4' },
+      { from: 'n2', when: 'match', to: 'n3' },
+      { from: 'n2', when: 'default', to: 'n4' },
       { from: 'n3', to: 'n4' },
     ],
   };
@@ -133,7 +130,7 @@ describe('parseDefinition', () => {
       'name: Expected a string.',
       'nodes: Expected an array.',
       'edges[0].to: Expected a string.',
-      'edges[0].when: Expected a boolean or a branch ID.',
+      'edges[0].when: Expected a string.',
       'edges[1]: Expected an object.',
     ]);
   });
@@ -162,14 +159,14 @@ describe('parseDefinition', () => {
 describe('parses node definition', () => {
   it('reports unknown type as one error', () => {
     expect(messagesOfNode({ id: 'n1', type: 'loop', name: 'Loop' })).toEqual([
-      'nodes[0].type: Choose one of agent, user-input, switch, end, condition, plugin.',
+      'nodes[0].type: Choose one of agent, review, compose, switch, end, plugin.',
     ]);
   });
 
   it('rejects script and notify as node types', () => {
     for (const type of ['script', 'notify']) {
       expect(messagesOfNode({ id: 'n1', type, name: 'Report' })).toEqual([
-        'nodes[0].type: Choose one of agent, user-input, switch, end, condition, plugin.',
+        'nodes[0].type: Choose one of agent, review, compose, switch, end, plugin.',
       ]);
     }
   });
@@ -232,12 +229,10 @@ describe('parses node definition', () => {
         ...node,
         profile: 'profile_1',
         inputs: { title: { value: 'Done' } },
-        pauseAfter: true,
       }),
     ).toEqual([]);
-    expect(messagesOfNode({ ...node, profile: 3, pauseAfter: 'yes' })).toEqual([
+    expect(messagesOfNode({ ...node, profile: 3 })).toEqual([
       'nodes[0].profile: Expected a string.',
-      'nodes[0].pauseAfter: Expected true or false.',
     ]);
   });
 
@@ -258,11 +253,10 @@ describe('parses node definition', () => {
 
   it('keeps left op right for condition node', () => {
     expect(
-      messagesOfNode({ id: 'n1', type: 'condition', name: 'Condition' }),
+      messagesOfNode({ id: 'n1', type: 'switch', name: 'Condition' }),
     ).toEqual([
-      'nodes[0].right: This field is required.',
       'nodes[0].left: This field is required.',
-      'nodes[0].op: This field is required.',
+      'nodes[0].cases: This field is required.',
     ]);
   });
 
@@ -297,10 +291,15 @@ describe('parses node definition', () => {
   );
 
   it('accepts twelve condition operators', () => {
-    const node = { id: 'n1', type: 'condition', name: 'Condition', left: 'n0' };
+    const node = { id: 'n1', type: 'switch', name: 'Condition', left: 'n0' };
 
-    expect(messagesOfNode({ ...node, op: 'matches', right: 1 })).toEqual([
-      'nodes[0].op: Choose one of eq, ne, contains, not-contains, starts-with, ends-with, gt, gte, lt, lte, empty, not-empty.',
+    expect(
+      messagesOfNode({
+        ...node,
+        cases: [{ id: 'c', op: 'matches', value: 1 }],
+      }),
+    ).toEqual([
+      'nodes[0].cases[0].op: Choose one of eq, ne, contains, not-contains, starts-with, ends-with, gt, gte, lt, lte, empty, not-empty.',
     ]);
     for (const op of [
       'eq',
@@ -314,27 +313,31 @@ describe('parses node definition', () => {
       'lt',
       'lte',
     ]) {
-      expect(messagesOfNode({ ...node, op, right: 1 })).toEqual([]);
+      expect(
+        messagesOfNode({ ...node, cases: [{ id: 'c', op, value: 1 }] }),
+      ).toEqual([]);
     }
   });
 
   it('allows omitting the comparison value only for empty and not-empty', () => {
     const node = {
       id: 'n1',
-      type: 'condition',
+      type: 'switch',
       name: 'Condition',
       left: 'n0.x',
     };
 
     for (const op of ['empty', 'not-empty']) {
-      expect(messagesOfNode({ ...node, op })).toEqual([]);
-      expect(messagesOfNode({ ...node, op, right: '' })).toEqual([
-        'nodes[0].right: Omit this field for empty and not-empty operators.',
+      expect(messagesOfNode({ ...node, cases: [{ id: 'c', op }] })).toEqual([]);
+      expect(
+        messagesOfNode({ ...node, cases: [{ id: 'c', op, value: '' }] }),
+      ).toEqual([
+        'nodes[0].cases[0].value: Omit this field for empty and not-empty operators.',
       ]);
     }
     for (const op of ['eq', 'contains', 'starts-with', 'gt']) {
-      expect(messagesOfNode({ ...node, op })).toEqual([
-        'nodes[0].right: This field is required.',
+      expect(messagesOfNode({ ...node, cases: [{ id: 'c', op }] })).toEqual([
+        'nodes[0].cases[0].value: This field is required.',
       ]);
     }
   });
@@ -345,11 +348,10 @@ describe('parses node definition', () => {
       expect(
         messagesOfNode({
           id: 'n1',
-          type: 'condition',
+          type: 'switch',
           name: 'Condition',
           left: 'n0.author',
-          op: 'eq',
-          right,
+          cases: [{ id: 'c', op: 'eq', value: right }],
         }),
       ).toEqual([]);
     },
@@ -454,11 +456,10 @@ describe('parses node definition', () => {
     expect(
       messagesOfNode({
         id: 'n1',
-        type: 'condition',
+        type: 'switch',
         name: 'Condition',
         left: { template: '{{n0}}' },
-        op: 'eq',
-        right: 1,
+        cases: [{ id: 'c', op: 'eq', value: 1 }],
       }),
     ).toEqual(['nodes[0].left: Expected a string.']);
   });

@@ -79,7 +79,7 @@ describe('messageBlock', () => {
     });
   });
 
-  it.each<NodeType>(['plugin', 'condition', 'user-input', 'switch', 'end'])(
+  it.each<NodeType>(['plugin', 'compose', 'switch', 'end'])(
     'cannot send to %s node',
     (type) => {
       expect(

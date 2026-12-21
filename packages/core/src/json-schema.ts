@@ -1,6 +1,7 @@
 import { Ajv, type ErrorObject } from 'ajv';
 import { diagnostic, errorMessage, type Diagnostic } from './errors.js';
-import { isObject, pointerParts, type JsonSchema } from './json.js';
+import { FILE_KIND, fileSchema, isFileSchema } from '@yes-chef/workflow';
+import { sameValue, isObject, pointerParts, type JsonSchema } from './json.js';
 
 // Custom schemas accumulate over time if Ajv cache is shared. Password is a secret field.
 function compile(schema: unknown) {
@@ -15,6 +16,61 @@ function compile(schema: unknown) {
 export function checkSchema(schema: unknown) {
   const result = compile(schema);
   return typeof result === 'string' ? result : null;
+}
+
+// File metadata is meaningful only where a value has a deterministic path. Data examples are never schemas.
+export function checkOutputSchema(schema: unknown): string | null {
+  const problem = checkSchema(schema);
+  if (problem || !isObject(schema)) return problem;
+  function walk(s: unknown, direct: boolean): string | null {
+    if (!isObject(s)) return null;
+    if (Object.hasOwn(s, FILE_KIND)) {
+      const structural = Object.fromEntries(Object.entries(s).filter(([k]) => !['title', 'description'].includes(k)));
+      if (
+        !direct ||
+        !isFileSchema(s) ||
+        !Array.isArray(s.required) ||
+        !sameValue({ ...structural, required: [...s.required].sort() }, fileSchema())
+      )
+        return 'Use the standard file object in a property or array item, with read-only id, path and optional name.';
+      return null;
+    }
+    if (typeof s.minItems === 'number' && typeof s.maxItems === 'number' && s.minItems > s.maxItems)
+      return 'maxItems must be at least minItems.';
+    for (const key of ['properties', 'patternProperties', 'definitions', '$defs', 'dependentSchemas', 'dependencies']) {
+      const children = s[key];
+      if (isObject(children))
+        for (const sub of Object.values(children)) {
+          const issue = walk(sub, direct && key === 'properties' && s.type === 'object');
+          if (issue) return issue;
+        }
+    }
+    for (const key of [
+      'items',
+      'prefixItems',
+      'additionalItems',
+      'contains',
+      'additionalProperties',
+      'propertyNames',
+      'unevaluatedProperties',
+      'unevaluatedItems',
+      'allOf',
+      'anyOf',
+      'oneOf',
+      'not',
+      'if',
+      'then',
+      'else',
+    ]) {
+      const v = s[key];
+      for (const sub of Array.isArray(v) ? v : [v]) {
+        const issue = walk(sub, direct && key === 'items' && s.type === 'array' && !Array.isArray(v));
+        if (issue) return issue;
+      }
+    }
+    return null;
+  }
+  return walk(schema, true);
 }
 
 // Keep the JSON pointer and the constraint, never the failing value or Ajv's entire params object.

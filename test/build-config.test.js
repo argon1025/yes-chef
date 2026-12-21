@@ -9,7 +9,7 @@ import {
   nodeCli,
 } from '../packages/cli/src/build-config.generated.ts';
 import { nodeCli as adapterCommands } from '../packages/core/src/agents/node-cli.ts';
-import { ID_PATTERN } from '../packages/core/src/identifiers.ts';
+import { ID_PATTERN } from '../packages/workflow/src/identifiers.ts';
 import { buildConfig as view } from '../packages/view/src/build-config.generated.ts';
 import { buildConfig as desktop } from '../packages/desktop/src/build-config.generated.ts';
 

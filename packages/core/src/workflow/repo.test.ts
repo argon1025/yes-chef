@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createWorkflowRepo } from './repo.js';
-import type { WorkflowDefinition } from './types.js';
+import type { WorkflowDefinition } from '@yes-chef/workflow';
 
 /** data folder */
 let root: string;

@@ -1,0 +1,11 @@
+{
+  "name": "@yes-chef/workflow",
+  "private": true,
+  "version": "0.0.3",
+  "license": "MIT",
+  "type": "module",
+  "exports": "./src/index.ts",
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  }
+}

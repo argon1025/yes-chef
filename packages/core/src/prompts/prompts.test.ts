@@ -7,8 +7,6 @@ describe('agent instructions', () => {
     [
       'task start',
       prompts.nodeStart({
-        workflow: 'w',
-        node: 'n',
         input: 'i',
         prompt: 'p',
         previous: { node: 'a', result: 'r' },
@@ -70,28 +68,32 @@ describe('nodeStart', () => {
     const result = { labels: ['a b', 'c'] };
     const outputSchema = { type: 'object', required: ['name'] };
     const message = prompts.nodeStart({
-      workflow: 'w',
-      node: 'n',
       input,
       previous: { node: 'first', result },
-      outputSchema,
       prompt: 'p',
     });
-    for (const value of [input, result, outputSchema]) {
+    expect(
+      prompts.system({
+        contract: { workflow: 'w', node: 'n', output: outputSchema },
+      }),
+    ).toContain(JSON.stringify(outputSchema));
+    for (const value of [input, result]) {
       expect(message).toContain(`\n${JSON.stringify(value)}\n`);
     }
   });
 
-  it('holds workflow, node, input, and prompt', () => {
+  it('separates node metadata from the message and leads with the rendered prompt', () => {
     const text = prompts.nodeStart({
-      workflow: 'PR review',
-      node: 'Review',
       input: { pr: 'https://example.com/pr/1' },
       prompt: 'Review this PR',
     });
 
-    expect(text).toContain('PR review');
-    expect(text).toContain('Review');
+    const system = prompts.system({
+      contract: { workflow: 'PR review', node: 'Review' },
+    });
+    expect(system).toContain('"workflow":"PR review","node":"Review"');
+    expect(text).not.toContain('PR review');
+    expect(text.startsWith('Review this PR')).toBe(true);
     expect(text).toContain('https://example.com/pr/1');
     expect(text).toContain('Review this PR');
   });
@@ -109,21 +111,19 @@ describe('nodeStart', () => {
 
   it('keeps text input without quotes as is', () => {
     const text = prompts.nodeStart({
-      workflow: 'w',
-      node: 'n',
       input: 'PROJ-123',
       prompt: 'p',
     });
 
     expect(text).toContain('PROJ-123');
     expect(text).not.toContain('"PROJ-123"');
-    expect(text).toContain('Output: plain text');
+    expect(
+      prompts.system({ contract: { workflow: 'w', node: 'n' } }),
+    ).toContain('Output: plain text');
   });
 
   it('includes previous node name along with result if available', () => {
     const text = prompts.nodeStart({
-      workflow: 'w',
-      node: 'Fix',
       input: 'x',
       previous: { node: 'Review', result: { mine: true, summary: 'Summary' } },
       prompt: 'p',
@@ -135,15 +135,11 @@ describe('nodeStart', () => {
 
   it('omits the section if no previous result exists', () => {
     const withPrevious = prompts.nodeStart({
-      workflow: 'w',
-      node: 'n',
       input: 'x',
       previous: { node: 'Before', result: 'r' },
       prompt: 'p',
     });
     const without = prompts.nodeStart({
-      workflow: 'w',
-      node: 'n',
       input: 'x',
       prompt: 'p',
     });
@@ -153,20 +149,30 @@ describe('nodeStart', () => {
     );
   });
 
-  it('returns JSON if output schema is present', () => {
-    const text = prompts.nodeStart({
-      workflow: 'w',
-      node: 'n',
-      input: 'x',
-      outputSchema: {
-        type: 'object',
-        properties: { mine: { type: 'boolean' } },
+  it('shows how to retrieve a round without including a history in the prompt', () => {
+    const system = prompts.system({
+      contract: {
+        workflow: 'w',
+        node: 'n',
+        output: { type: 'object', properties: { mine: { type: 'boolean' } } },
+        inLoop: true,
       },
-      prompt: 'p',
     });
-
-    expect(text).toContain('"mine"');
-    expect(text).not.toContain('yes-chef done');
+    expect(system).toContain('"mine"');
+    expect(system).toContain('yes-chef context');
+    expect(system).toContain('yes-chef task --round <n>');
+    expect(
+      prompts.system({ contract: { workflow: 'w', node: 'n' } }),
+    ).not.toContain('--round');
+    expect(
+      prompts.nodeStart({
+        input: 'x',
+        prompt: 'Initial task',
+        roundInput: 'Edit\nwith care',
+      }),
+    ).toBe(
+      'Initial task\n\n## Input\nx\n\n## Current request\nEdit\nwith care',
+    );
   });
 });
 

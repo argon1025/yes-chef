@@ -1,6 +1,6 @@
 import { expectTypeOf, it } from 'vitest';
 import type { InstalledPlugins } from './ports.js';
-import type { TaskContext } from './task-state.js';
+import type { TaskContext } from './tasks/state.js';
 import type { createLists } from './lists.js';
 import type { createWorkflows } from './workflows.js';
 import type { createPlugins } from './plugins.js';
@@ -41,12 +41,12 @@ it('provides only agent ID and last query result for workflow validation, and on
     >
   >().toEqualTypeOf<'agentIds' | 'agentInfo'>();
   expectTypeOf<keyof Workflow['tasks']>().toEqualTypeOf<
-    'get' | 'list' | 'removeWorkflow'
+    'get' | 'list' | 'removeWorkflow' | 'removeTask'
   >();
   expectTypeOf<keyof Workflow['lists']>().toEqualTypeOf<'removeWorkflow'>();
 });
 
-it('reads only target lookup for assistant conversation, and only execution definition for list and task', () => {
+it('keeps in-flight tasks independent of live workflow definitions', () => {
   type Reading<T> = Extract<
     keyof T,
     | 'workflowName'
@@ -63,9 +63,7 @@ it('reads only target lookup for assistant conversation, and only execution defi
   expectTypeOf<Reading<Lists>>().toEqualTypeOf<
     'readDefinition' | 'requireDefinition'
   >();
-  expectTypeOf<Reading<TaskContext>>().toEqualTypeOf<
-    'tasks' | 'readDefinition' | 'requireDefinition'
-  >();
+  expectTypeOf<Reading<TaskContext>>().toEqualTypeOf<'tasks'>();
 });
 
 it('isolates plugins from language settings and prevents lists or tasks from deleting workflows', () => {
@@ -75,6 +73,9 @@ it('isolates plugins from language settings and prevents lists or tasks from del
     Extract<keyof Plugin, 'config' | 'getConfig' | 'language' | 'agents'>
   >().toBeNever();
   expectTypeOf<
-    Extract<keyof Lists['lists'] | keyof TaskContext['tasks'], 'removeWorkflow'>
+    Extract<
+      keyof Lists['lists'] | keyof TaskContext['tasks'],
+      'removeWorkflow' | 'removeTask'
+    >
   >().toBeNever();
 });

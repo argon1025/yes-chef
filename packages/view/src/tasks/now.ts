@@ -1,10 +1,7 @@
 import { useSyncExternalStore } from 'react';
 
-/**
- * Interval to re-read the current time. Since duration and relative time are measured in minutes, 30 seconds is
- * sufficient
- */
-export const NOW_TICK_MS = 30_000;
+// Live durations and relative timestamps share one clock.
+export const NOW_TICK_MS = 1000;
 
 const listeners = new Set<() => void>();
 let now = Date.now();
@@ -34,8 +31,8 @@ function subscribe(listener: () => void): () => void {
 const getNow = () => now;
 
 /**
- * Current time in milliseconds. The entire screen shares a single timer, redrawn every `NOW_TICK_MS`. This avoids
- * maintaining a separate timer per card. The timer stops if no view is active.
+ * Current time in milliseconds. The elapsed times share a single timer, updated every `NOW_TICK_MS`. This avoids
+ * maintaining a separate timer per row. The timer stops if no view is active.
  */
 export function useNow(): number {
   return useSyncExternalStore(subscribe, getNow);

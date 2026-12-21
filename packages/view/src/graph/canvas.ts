@@ -36,10 +36,19 @@ function useGraphViewport(
   const stores = XY.useReactFlowStoreApi();
   const [reveal, setReveal] = useState<{ id: string; focus: boolean } | null>(null);
   const [fitting, setFitting] = useState<'initial' | 'arrange' | null>('initial');
-  // If the editor's task instructions load late, the visible height changes. After interaction begins, the zoom
-  // and position are preserved.
+  // Follow sidebar resizes while showing the whole graph. Task updates alone must not reset the viewport.
+  const width = XY.useViewportStore((view) => view.width);
+  const followWidth = useRef(true);
+  const setAutoFit = (enabled: boolean) => {
+    followWidth.current = enabled;
+    if (!enabled) setFitting(null);
+  };
+  const interact = () => setAutoFit(false);
+  useEffect(() => {
+    if (width && followWidth.current) setFitting('initial');
+  }, [width]);
+  // Instructions arriving late can also change the editor height.
   const height = XY.useViewportStore((view) => (editable && fitting === 'initial' ? view.height : 0));
-  const interact = () => setFitting(null);
   // Remember the known nodes so that a node added while editing can be scrolled into view.
   const known = useRef<ReadonlySet<string> | null>(null);
   useEffect(() => {
@@ -55,6 +64,7 @@ function useGraphViewport(
   // screen.
   useEffect(() => {
     if (!editable || !selected) return;
+    followWidth.current = false;
     setFitting(null);
     setReveal((current) => (current?.id === selected ? current : { id: selected, focus: false }));
   }, [editable, selected]);
@@ -80,14 +90,14 @@ function useGraphViewport(
   }, [reveal, root, shown, sizes, flow, stores]);
 
   useEffect(() => {
-    if (!fitting || Object.keys(shown).some((id) => !own(sizes, id))) return;
+    if (!fitting || !width || Object.keys(shown).some((id) => !own(sizes, id))) return;
     const arrange = fitting === 'arrange';
     if (!arrange && editable && (selected || !height)) return;
     if (arrange || !editable) setFitting(null);
     void flow.fitView({ ...FIT_VIEW, duration: arrange ? flowDuration() : 0 });
-  }, [fitting, flow, editable, selected, height, shown, sizes]);
+  }, [fitting, flow, editable, selected, width, height, shown, sizes]);
 
-  return { setReveal, fit: () => setFitting('arrange'), interact };
+  return { setReveal, fit: () => setFitting('arrange'), interact, setAutoFit };
 }
 
 // Only update the position on the screen during drag. Only redefine the coordinates when the mouse is released.
@@ -108,7 +118,7 @@ export function useCanvas(
   );
   const shown = useMemo(() => ({ ...placed, ...dragging }), [placed, dragging]);
   const lanes = useMemo(() => routeLanes(definition, placed, sizes), [definition, placed, sizes]);
-  const { setReveal, fit, interact } = useGraphViewport(root, definition, editable, selected, sizes, shown);
+  const { setReveal, fit, interact, setAutoFit } = useGraphViewport(root, definition, editable, selected, sizes, shown);
   const pin = (next = definition) => pinNodes(next, shown);
   function change(next: WorkflowDefinition) {
     if (editable && next !== definition) onChange?.(next);
@@ -215,6 +225,7 @@ export function useCanvas(
     pin,
     change,
     arrange,
+    setAutoFit,
     setReveal,
     chosenEdges,
     setHovered,
@@ -223,8 +234,11 @@ export function useCanvas(
       nodes,
       edges,
       onNodeDragStart: interact,
-      onKeyDownCapture: interact,
-      onPointerDownCapture: interact,
+      onKeyDownCapture: editable ? interact : undefined,
+      onPointerDownCapture: editable ? interact : undefined,
+      onMoveStart: (event: MouseEvent | TouchEvent | null) => {
+        if (event) interact();
+      },
       onWheelCapture: interact,
       onNodesChange,
       onEdgesChange,

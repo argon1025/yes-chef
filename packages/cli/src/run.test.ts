@@ -848,9 +848,12 @@ describe('workflow node commands', () => {
         const help = setup({ env: scope });
         expect(await run(['help'], help.io)).toBe(0);
         expect(help.output.stdout).toContain(args.join(' '));
-        const example = args.map((value) =>
-          value === '<command>' ? 'done' : value === '<node>' ? 'plan' : value,
-        );
+        const examples: Record<string, string> = {
+          '<command>': 'done',
+          '<node>': 'plan',
+          '<n>': '1',
+        };
+        const example = args.map((value) => examples[value] ?? value);
         const { io, calls } = setup({ env: scope, stdin: '[]' });
         expect(await run(example, io)).toBe(0);
         expect(calls).toHaveLength(args[0] === 'help' ? 0 : 1);
@@ -878,6 +881,8 @@ describe('workflow node commands', () => {
         'context --map',
         'context --output',
         'task --result <node>',
+        'task --round <n>',
+        'task --history',
         'done',
         'stdin',
         'ask',
@@ -920,6 +925,8 @@ describe('workflow node commands', () => {
     { argv: ['context'], path: 'context' },
     { argv: ['context', '--map'], path: 'context?view=map' },
     { argv: ['context', '--output'], path: 'context?view=output' },
+    { argv: ['task', '--round', '2'], path: 'rounds/2' },
+    { argv: ['task', '--history'], path: 'history' },
     { argv: ['task', '--result', 'plan_1-a'], path: 'results/plan_1-a' },
     { argv: ['task', '--result', '-plan'], path: 'results/-plan' },
     { argv: ['task', '--result', '--plan'], path: 'results/--plan' },
@@ -956,6 +963,20 @@ describe('workflow node commands', () => {
     'task --result ..',
     'task --result a/b',
     'task --result',
+    'task --round',
+    'task --round 0',
+    'task --round -1',
+    'task --round 1.5',
+    'task --round 02',
+    'task --round a/b',
+    'task --round 9007199254740992',
+    'task --round 1 --result n1',
+    'task --round 1 --events',
+    'task t1 --round 1',
+    'task t1 --history',
+    'task --history --round 1',
+    'task --result n1 --history',
+    'task --history --events',
   ])('rejects %s without exposing administrative usage', async (command) => {
     const { io, calls, output } = setup({ env });
     expect(await run(command.split(' '), io)).toBe(64);
@@ -964,7 +985,7 @@ describe('workflow node commands', () => {
     expect(output.stderr).not.toContain('workflow save');
   });
 
-  it.each(['context', 'task --result n1'])(
+  it.each(['context', 'task --result n1', 'task --round 1', 'task --history'])(
     'requires a run for %s',
     async (command) => {
       const { io, calls } = setup();
@@ -975,6 +996,16 @@ describe('workflow node commands', () => {
 });
 
 describe('shows help and version', () => {
+  it('distinguishes the review and compose contracts in workflow schema help', async () => {
+    const { io, output, calls } = setup();
+    expect(await run(['help', 'workflow', 'schema'], io)).toBe(0);
+    expect(output.stdout).toContain(
+      'review node needs one normal exit and one repeat edge',
+    );
+    expect(output.stdout).toContain('Use compose to build a new value');
+    expect(calls).toEqual([]);
+  });
+
   it.each(['help', '--help', '-h'])(
     '%s writes usage to stdout',
     async (flag) => {

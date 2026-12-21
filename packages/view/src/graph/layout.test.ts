@@ -41,7 +41,7 @@ describe('layoutGraph', () => {
   it('places true branches at the same height, false branches below', () => {
     const definition = definitionOf({
       nodes: [condition('c'), agent('no'), agent('yes')],
-      edges: edges('c>no:false', 'c>yes:true'),
+      edges: edges('c>no:default', 'c>yes:match'),
     });
 
     const positions = layoutGraph(definition);
@@ -53,7 +53,7 @@ describe('layoutGraph', () => {
   it('places nodes where branches reconnect at the end of the longest path', () => {
     const definition = definitionOf({
       nodes: [condition('c'), agent('t'), agent('m')],
-      edges: edges('c>t:true', 't>m', 'c>m:false'),
+      edges: edges('c>t:match', 't>m', 'c>m:default'),
     });
 
     expect(layoutGraph(definition).m?.x).toBe(STEP * 2);
@@ -86,7 +86,7 @@ describe('layoutGraph', () => {
   it('lowers subsequent nodes by the height amount (to avoid overlap with drawn tasks)', () => {
     const definition = definitionOf({
       nodes: [condition('c'), agent('yes'), agent('no')],
-      edges: edges('c>yes:true', 'c>no:false'),
+      edges: edges('c>yes:match', 'c>no:default'),
     });
 
     const positions = layoutGraph(definition, {
@@ -218,7 +218,7 @@ describe('sets starting block position', () => {
   it('places node one unit left of leftmost node at same height as first node', () => {
     const definition = definitionOf({
       nodes: [agent('a'), condition('c'), agent('b')],
-      edges: edges('a>c', 'c>b:false'),
+      edges: edges('a>c', 'c>b:default'),
     });
 
     const positions = nodePositions(definition, {}, { avoidOverlap: false });

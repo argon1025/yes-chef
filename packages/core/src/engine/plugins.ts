@@ -3,7 +3,7 @@ import { problems } from './problems.js';
 import { checkPluginChange } from './plugin-policy.js';
 import type { PluginManager } from '../plugins/types.js';
 import { pluginShapes } from '../plugins/shapes.js';
-import { useOf } from '../identifiers.js';
+import { useOf } from '@yes-chef/workflow';
 import { CoreError, diagnostic, errorMessage } from '../errors.js';
 import type * as Api from './contracts.js';
 import { defined, type JsonObject, type JsonSchema } from '../json.js';

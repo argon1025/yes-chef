@@ -15,6 +15,7 @@ import type { ProfileStore } from '../profiles/types.js';
 import { createChatStore } from '../store/chat-store.js';
 import { createListStore } from '../store/list-store.js';
 import { createPluginDataStore } from '../store/plugin-data.js';
+import { parseDefinition } from '../workflow/schema.js';
 import { createTaskStore } from '../store/task-store.js';
 import type {
   ChatEvent,
@@ -23,10 +24,8 @@ import type {
   TaskRecord,
 } from '../records.js';
 import type { ChatStore, TaskStore } from '../store/types.js';
-import type {
-  ValidateWorkflow,
-  WorkflowDefinition,
-} from '../workflow/types.js';
+import type { WorkflowDefinition } from '@yes-chef/workflow';
+import type { ValidateWorkflow } from '../workflow/types.js';
 import { FakeAdapter } from './fake-adapter.js';
 import {
   FakeCron,
@@ -139,6 +138,7 @@ export async function createTestEngine(
       : new FakePluginRepo(options.plugins ?? [testPlugin()]);
   const adapters = options.adapters ?? [new FakeAdapter()];
   const tasks = createTaskStore({
+    parseDefinition,
     workflowsDir: paths.workflows,
     now: clock.now,
   });

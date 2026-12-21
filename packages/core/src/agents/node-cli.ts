@@ -17,7 +17,7 @@ const task = [
   {
     args: ['context'],
     access: 'read',
-    summary: 'Task, progress, position, session and folders.',
+    summary: 'Task, progress, node, round, session and folders.',
     detail:
       'paths.workspace is the working directory for this task. paths.shared spans tasks in this workflow. Progress counts the longest remaining branch.',
   },
@@ -26,17 +26,29 @@ const task = [
     access: 'read',
     summary: 'Workflow graph and actual path.',
     detail:
-      'Edges with when=true or false are alternatives. The graph reflects the latest definition. The completed path lists actual completions in order, including repeats.',
+      'The graph is fixed at task creation. A branch selects a case ID or default via when. A review can repeat a segment or continue without output. Compose publishes a value from any completed runs. Completed lists the active path.',
   },
   {
     args: ['context', '--output'],
     access: 'read',
-    summary: 'Live output schema and references.',
+    summary: 'Task output schema and references.',
     detail:
       'Consumers list explicit references. The next agent also receives the latest result from another node, skipping nodes without results.',
   },
+  {
+    args: ['task', '--history'],
+    access: 'read',
+    summary: 'Read the completed steps of this task, including previous rounds.',
+    detail: 'Each entry identifies an immutable result by runID. A target uses that ID and a JSON pointer.',
+  },
   { args: ['task'], access: 'approval', summary: 'Task details and history.' },
   { args: ['task', '--result', '<node>'], access: 'approval', summary: 'Latest result by node ID.' },
+  {
+    args: ['task', '--round', '<n>'],
+    access: 'read',
+    summary: 'Read all completed steps of one earlier round of this loop.',
+    detail: 'Rounds start at 1. Use a number below node.round from yes-chef context. File paths refer to that version.',
+  },
   {
     args: ['done'],
     access: 'declare',

@@ -1,11 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { JsonSchema } from '../json.js';
-import type {
-  TriggerDefinition,
-  RuleIssue,
-  ValidateContext,
-  WorkflowDefinition,
-} from '../workflow/types.js';
+import type { TriggerDefinition, WorkflowDefinition } from '@yes-chef/workflow';
+import type { RuleIssue, ValidateContext } from '../workflow/types.js';
 import { checkTrigger } from './index.js';
 
 /**

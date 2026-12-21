@@ -4,6 +4,7 @@ import { useAgents, useCreateChat } from '../../api';
 import { errorText, useT } from '../../i18n';
 import { navigate } from '../../router';
 import { Button, Icons } from '../../ui';
+import { renderMarkdownPreview } from '../../ui/MarkdownText';
 import { AgentSelect, ChatComposer } from './ChatComposer';
 import { useTargets } from './Targets';
 import { agentStatus, isUsable } from '../../forms';
@@ -45,6 +46,7 @@ export function NewChat() {
           <NoAgent agents={agents.data} />
         ) : null}
         <ChatComposer
+          renderPreview={renderMarkdownPreview}
           workflows={workflows}
           suggest={suggest}
           agentField={

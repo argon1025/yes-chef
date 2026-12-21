@@ -39,6 +39,8 @@ const options = {
   after: string,
   limit: string,
   result: string,
+  round: string,
+  history: { type: 'boolean' },
 } as const;
 function parse(argv: string[]) {
   // Bind literal IDs to their options before parseArgs interprets a leading dash as another flag.
@@ -113,6 +115,18 @@ function query(values: Values, keys: (keyof Values)[]) {
 }
 
 function task({ io, values, args: [id], runId }: Args) {
+  if (values.history) {
+    if (!runId || id !== undefined || Object.keys(values).length > 1)
+      return usage(io, 'task --history is only available to the current node without other arguments');
+    return { path: `runs/${segment(runId)}/history` };
+  }
+  if (values.round !== undefined) {
+    if (!runId || id !== undefined || Object.keys(values).length > 1)
+      return usage(io, 'task --round <n> only accepts a round number for the current node');
+    if (!/^[1-9]\d*$/.test(values.round) || !Number.isSafeInteger(Number(values.round)))
+      return usage(io, 'round must be a positive integer');
+    return { path: `runs/${segment(runId)}/rounds/${values.round}` };
+  }
   if (values.result !== undefined) {
     if (!runId || id !== undefined || Object.keys(values).length > 1)
       return usage(io, 'task --result <node> only accepts a node ID in the current task');
@@ -215,7 +229,7 @@ const commands: Record<string, Command> = {
   profiles: list('profiles'),
   profile: editor('profile'),
   tasks: list('tasks', 'workflow', 'status'),
-  task: { max: 1, flags: ['events', 'after', 'limit', 'result'], request: task },
+  task: { max: 1, flags: ['events', 'after', 'limit', 'result', 'round', 'history'], request: task },
   trigger: { max: 1, flags: ['input'], request: trigger },
   ask: declaration('ask'),
   done: declaration('done'),

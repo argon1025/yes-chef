@@ -1,21 +1,21 @@
 import { diagnostic } from '../errors.js';
 import { sameValue, defined, toText, type JsonValue } from '../json.js';
-import { EMPTY_OPS, type ConditionNode, type ConditionOp } from '../workflow/types.js';
+import { EMPTY_OPS, type SwitchNode, type ConditionOp } from '@yes-chef/workflow';
 import { resolveRef, type Resolved, type ValueLookup } from './bindings.js';
 
-interface ConditionJudgement {
-  left?: JsonValue;
-  result: boolean;
-}
-
-export function judgeCondition(node: ConditionNode, lookup: ValueLookup): Resolved<ConditionJudgement> {
+/** Evaluate in display order. Equality without an operator is type-sensitive. */
+export function selectBranch(node: SwitchNode, lookup: ValueLookup): Resolved<{ left?: JsonValue; branch: string }> {
   const found = resolveRef(node.left, lookup);
-  if (!found.ok && !(found.missing && EMPTY_OPS.includes(node.op))) {
+  if (!found.ok && !(found.missing && node.cases.some((c) => c.op && EMPTY_OPS.includes(c.op))))
     return { ok: false, error: found.error };
-  }
   const left = found.ok ? found.value : undefined;
-  const result = evaluateCondition(left, node.op, node.right);
-  return result.ok ? { ok: true, value: defined({ left, result: result.value }) } : result;
+  for (const { id, op, value } of node.cases) {
+    if (left === undefined && !(op && EMPTY_OPS.includes(op))) continue;
+    const match = op ? evaluateCondition(left, op, value) : { ok: true as const, value: sameValue(left, value) };
+    if (!match.ok) return match;
+    if (match.value) return { ok: true, value: defined({ left, branch: id }) };
+  }
+  return { ok: true, value: defined({ left, branch: 'default' }) };
 }
 
 export function evaluateCondition(

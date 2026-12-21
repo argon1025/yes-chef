@@ -54,6 +54,7 @@ export interface WorkflowApi {
   createWorkflow(id: string | undefined, definition: unknown, origin?: RequestOrigin): Promise<Api.WorkflowDetail>;
   updateWorkflow(id: string, definition: unknown, origin?: RequestOrigin): Promise<Api.WorkflowDetail>;
   getWorkflowSchema(): Api.JsonSchema;
+  deleteTaskHistory(workflow: string, taskIds: readonly string[]): Promise<void>;
   deleteWorkflow(id: string): Promise<void>;
 }
 
@@ -67,16 +68,23 @@ export interface TriggerApi {
 export interface ConversationApi extends ChatApi {
   listTasks(filter?: { workflow?: string; status?: Api.TaskStatus }): Api.TaskRecord[];
   getTask(id: string): Api.TaskDetail;
+  getTaskFile(
+    id: string,
+    run: string,
+    fileID: string,
+  ): { file: Api.ResultFile; open(range?: { start: number; end: number }): Promise<ReadableStream<Uint8Array>> };
   getTaskByRunId(run: string): Api.TaskDetail;
   getRunContext(run: string, view: Api.RunContextView): Promise<Api.RunContext>;
+  getRunHistory(run: string, round?: number): Api.HistoryEntry[];
   getRunResult(run: string, node: string): Api.TaskDetail['results'][string];
   getTaskEvents(id: string, after?: number, limit?: number): Promise<Api.TaskEvent[]>;
-  sendMessage(task: string, text: string, display?: string): Promise<Api.TaskRecord>;
+  sendMessage(task: string, run: string, text: string, display?: string): Promise<Api.TaskRecord>;
   answerApproval(task: string, approval: string, reply: Api.UserReply): Promise<Api.TaskRecord>;
-  proceed(task: string): Promise<Api.TaskRecord>;
+  proceed(task: string, run: string): Promise<Api.TaskRecord>;
   rerun(task: string): Promise<Api.TaskRecord>;
   close(task: string, memo?: string): Promise<Api.TaskRecord>;
-  submitInput(task: string, run: string, value: string): Promise<Api.TaskRecord>;
+  submitComposition(task: string, run: string, draft: Api.Draft): Promise<Api.TaskRecord>;
+  submitReview(task: string, run: string, decision: Api.ReviewDecision): Promise<Api.TaskRecord>;
   resume(task: string): Promise<Api.TaskRecord>;
   interrupt(task: string, memo?: string): Promise<Api.TaskRecord>;
 

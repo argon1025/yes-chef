@@ -1,4 +1,13 @@
-import { own, propertyNames, isObjectSchema, schemaProperties, inputTitle, requiredNames } from '../json';
+import {
+  own,
+  propertyNames,
+  propertySchema,
+  isObjectSchema,
+  schemaProperties,
+  inputTitle,
+  isMultiline,
+  requiredNames,
+} from '../json';
 import type * as Api from '@yes-chef/core/api';
 import type { Translate } from '../i18n';
 import type { PluginIndex } from '../plugins/model';
@@ -11,29 +20,38 @@ interface CardRow {
   value: string;
   quiet?: boolean;
   warning?: boolean;
+  tone?: 'green' | 'red';
+  parts?: workflow.PromptPart[];
 }
 
-export type SectionKind = 'session' | 'pause' | 'profile' | 'inputs' | 'output' | 'trigger';
+export type SectionKind =
+  | 'session'
+  | 'profile'
+  | 'inputs'
+  | 'output'
+  | 'trigger'
+  | 'permission'
+  | 'text'
+  | 'prompt'
+  | 'question'
+  | 'reason'
+  | 'result'
+  | 'initial'
+  | 'choices'
+  | 'target'
+  | 'params'
+  | 'mapping'
+  | 'values';
 
 export interface CardSection {
   kind: SectionKind;
   icon?: Api.TriggerOn;
   label: string;
   rows: CardRow[];
-  more: number;
-}
-
-interface CardBody {
-  text: string;
-  parts?: workflow.PromptPart[];
-  title: string;
-  lines: 1 | 3;
-  empty?: boolean;
 }
 
 export interface NodeCard {
   subtitle: string;
-  body?: CardBody;
   sections: CardSection[];
   branches?: number;
 }
@@ -42,21 +60,19 @@ export const MAX_ROWS = 5;
 
 const BLANK = '—';
 
-function section(t: Translate, kind: SectionKind, rows: CardRow[]): CardSection {
-  return {
-    kind,
-    label: t(`graph.card.${kind}`),
-    rows: rows.slice(0, MAX_ROWS),
-    more: Math.max(0, rows.length - MAX_ROWS),
-  };
+function section(t: Translate, kind: Exclude<SectionKind, 'text'>, rows: CardRow[]): CardSection {
+  return { kind, label: t(`graph.card.${kind}`), rows };
 }
 
-export function hasDivider(section: CardSection, index: number) {
-  return index > 0 && (section.kind === 'inputs' || section.kind === 'output');
-}
-
-function pauseSection(node: Api.AgentNode | Api.PluginNode, t: Translate) {
-  return node.pauseAfter ? [section(t, 'pause', [{ value: t('graph.card.pauseAfter') }])] : [];
+export function isText(kind: SectionKind) {
+  return (
+    kind === 'text' ||
+    kind === 'values' ||
+    kind === 'prompt' ||
+    kind === 'question' ||
+    kind === 'reason' ||
+    kind === 'initial'
+  );
 }
 
 function schemaRows(schema: Api.JsonSchema, t: Translate): CardRow[] {
@@ -68,32 +84,25 @@ function schemaRows(schema: Api.JsonSchema, t: Translate): CardRow[] {
   });
 }
 
-const PROMPT_LINES = 3;
+function reference(part: workflow.ReferencePart): CardRow {
+  return { value: workflow.partsText([part]), parts: [part] };
+}
 
-function promptBody(definition: Api.WorkflowDefinition, node: Api.AgentNode, t: Translate): CardBody {
-  const prompt = workflow.promptParts(definition, node.prompt, t);
-  const title = workflow.partsText(prompt).trim();
-  if (!title) {
-    const text = t('graph.card.noPrompt');
-    return { text, title: text, lines: PROMPT_LINES, empty: true };
+function bindingRow(definition: Api.WorkflowDefinition, binding: Api.NodeBinding, t: Translate): CardRow {
+  if (typeof binding === 'string') return reference(workflow.referencePart(definition, binding, t));
+  if (workflow.isTemplateBinding(binding)) {
+    const parts = workflow.promptParts(definition, binding, t);
+    return { value: workflow.partsText(parts), parts };
   }
-  const parts: workflow.PromptPart[] = [];
-  let left = PROMPT_LINES;
-  for (const [index, part] of prompt.entries()) {
-    if (part.kind === 'chip') {
-      parts.push(part);
-      continue;
-    }
-    let text = index === 0 ? part.text.trimStart() : part.text;
-    if (index === prompt.length - 1) text = text.trimEnd();
-    const lines = text.split('\n', left + 1);
-    const shown = lines.slice(0, left).join('\n');
-    if (shown) parts.push({ kind: 'text', text: shown });
-    left -= lines.length - 1;
-    if (left <= 0) break;
-  }
-  const chips = parts.some((part) => part.kind === 'chip');
-  return { text: workflow.partsText(parts), title, lines: PROMPT_LINES, ...(chips && { parts }) };
+  if (typeof binding.value === 'string') return { value: '"' + binding.value + '"' };
+  return { value: workflow.bindingText(definition, binding, t) };
+}
+
+function textSection(t: Translate, kind: 'prompt' | 'question' | 'reason' | 'initial', parts: workflow.PromptPart[]) {
+  const value = workflow.partsText(parts).trim();
+  if (!value)
+    return section(t, kind, [{ value: t(kind === 'prompt' ? 'graph.card.noPrompt' : 'graph.card.none'), quiet: true }]);
+  return section(t, kind, [{ value, ...(parts.some((p) => p.kind === 'chip') && { parts }) }]);
 }
 
 function sessionText(definition: Api.WorkflowDefinition, { session }: Api.AgentNode, t: Translate) {
@@ -106,27 +115,12 @@ function sessionText(definition: Api.WorkflowDefinition, { session }: Api.AgentN
 function agentCard(definition: Api.WorkflowDefinition, node: Api.AgentNode, t: Translate): NodeCard {
   return {
     subtitle: [t('nodeType.agent'), node.agent, node.model || t('agent.model.select')].filter(Boolean).join(' · '),
-    body: promptBody(definition, node, t),
     sections: [
+      ...(node.permission ? [section(t, 'permission', [{ value: node.permission }])] : []),
       section(t, 'session', [{ value: sessionText(definition, node, t) }]),
-      ...pauseSection(node, t),
+      textSection(t, 'prompt', workflow.promptParts(definition, node.prompt, t)),
       section(t, 'output', node.output ? schemaRows(node.output, t) : [{ value: t('form.markdown') }]),
     ],
-  };
-}
-
-function conditionCard(definition: Api.WorkflowDefinition, node: Api.ConditionNode, t: Translate): NodeCard {
-  // `empty` and `not-empty` take no comparison value.
-  const expression = [
-    workflow.refText(definition, node.left, t),
-    t(`graph.op.${node.op}`),
-    ...(node.right === undefined ? [] : [JSON.stringify(node.right)]),
-  ].join(' ');
-  return {
-    subtitle: t('nodeType.condition'),
-    body: { text: expression, title: expression, lines: 1 },
-    // Condition nodes do not return a result
-    sections: [section(t, 'output', [{ value: t('graph.card.none'), quiet: true }])],
   };
 }
 
@@ -143,19 +137,29 @@ function pluginCard(
   const names = propertyNames(schema);
   const required = requiredNames(schema);
   const rows: CardRow[] = [];
+  const texts: CardSection[] = [];
   for (const name of new Set([...names, ...Object.keys(inputs)])) {
     const title = inputTitle(schema, name);
     const value = own(inputs, name);
-    if (value !== undefined) rows.push({ name: title, value: workflow.bindingText(definition, value, t) });
-    else if (required.includes(name)) rows.push({ name: title, value: BLANK, quiet: true });
+    if (value === undefined && !required.includes(name)) continue;
+    const field = propertySchema(schema, name);
+    const multiline = isMultiline(field);
+    let row: CardRow;
+    if (value === undefined) row = { value: BLANK, quiet: true };
+    else if (field?.format === 'password') row = { value: '••••••' };
+    else if (multiline && typeof value === 'object' && 'value' in value && typeof value.value === 'string')
+      row = { value: value.value };
+    else row = bindingRow(definition, value, t);
+    if (multiline) texts.push({ kind: 'text', label: title, rows: [row] });
+    else rows.push({ name: title, ...row });
   }
   const sections: CardSection[] = [];
   if (node.profile !== undefined) {
     const value = catalog.profileName(node.profile);
     sections.push(section(t, 'profile', [{ value }]));
   }
-  sections.push(...pauseSection(node, t));
   if (rows.length) sections.push(section(t, 'inputs', rows));
+  sections.push(...texts);
   const output = found?.node.output;
   const none = { value: found ? t('graph.card.none') : BLANK, quiet: true };
   sections.push(section(t, 'output', output ? schemaRows(output, t) : [none]));
@@ -194,10 +198,44 @@ export function triggerCard(
           : 'trigger.inputFrom.field',
     );
   }
-  return {
-    subtitle: info || t(`trigger.mode.${trigger.on}`),
-    sections: [{ ...section(t, 'trigger', [{ value }]), icon: trigger.on }],
+  const sections: CardSection[] = [{ ...section(t, 'trigger', [{ value }]), icon: trigger.on }];
+  const { from } = trigger;
+  const texts: CardSection[] = [];
+  if (from && 'use' in from) {
+    const schema = catalog.source(from.use)?.source.params;
+    if (from.profile) sections.push(section(t, 'profile', [{ value: catalog.profileName(from.profile) }]));
+    const params: CardRow[] = [];
+    for (const [name, item] of Object.entries(from.params ?? {})) {
+      const label = inputTitle(schema, name);
+      const field = propertySchema(schema, name);
+      if (isMultiline(field) && typeof item === 'string') texts.push({ kind: 'text', label, rows: [{ value: item }] });
+      else params.push({ name: label, value: field?.format === 'password' ? '••••••' : JSON.stringify(item) });
+    }
+    if (params.length) sections.push(section(t, 'params', params));
+  } else if (from && 'agent' in from) {
+    if (from.agent.permission) sections.push(section(t, 'permission', [{ value: from.agent.permission }]));
+    texts.push(textSection(t, 'prompt', [{ kind: 'text', text: from.agent.prompt }]));
+  } else if (from && 'values' in from && from.values.length) {
+    const value = from.values.map((item) => (typeof item === 'string' ? item : JSON.stringify(item))).join('\n');
+    texts.push(section(t, 'values', [{ value }]));
+  }
+  const mappedValue = (binding: Api.Binding): CardRow => {
+    if (typeof binding !== 'string') return { value: JSON.stringify(binding.value) };
+    return reference({ kind: 'chip', origin: 'trigger', label: binding });
   };
+  const mapping: CardRow[] = Object.entries(trigger.inputs ?? {}).map(([name, binding]) => ({
+    name,
+    code: true,
+    ...mappedValue(binding),
+  }));
+  if (!from && trigger.on === 'cron' && typeof trigger.input === 'object' && typeof trigger.input.value === 'string') {
+    texts.push({ kind: 'text', label: t('graph.card.fixedInput'), rows: [{ value: trigger.input.value }] });
+  } else if (trigger.input !== undefined) {
+    mapping.push({ name: t('graph.ref.whole'), ...mappedValue(trigger.input) });
+  }
+  if (mapping.length) sections.push(section(t, 'mapping', mapping));
+  sections.push(...texts);
+  return { subtitle: info || t(`trigger.mode.${trigger.on}`), sections };
 }
 
 export function startCard(definition: Api.WorkflowDefinition, t: Translate): NodeCard {
@@ -221,57 +259,71 @@ export function nodeCard(
   switch (node.type) {
     case 'agent':
       return agentCard(definition, node, t);
-    case 'switch': {
-      const text = workflow.refText(definition, node.left, t);
-      return { subtitle: kind, body: { text, title: text, lines: 1 }, sections: [], branches: node.cases.length + 1 };
-    }
-    case 'user-input':
-    case 'end': {
-      const text = workflow.promptText(definition, node.type === 'user-input' ? node.question : (node.memo ?? ''), t);
-      const subtitle =
-        node.type === 'end' ? t(`outcome.${node.outcome}`) : t(node.options ? 'input.choice' : 'input.text');
+    case 'switch':
       return {
-        subtitle: kind + ' · ' + subtitle,
-        body: text ? { text, title: text, lines: 3 } : undefined,
-        sections: [],
+        subtitle: kind,
+        sections: [section(t, 'target', [reference(workflow.referencePart(definition, node.left, t))])],
+        branches: node.cases.length + 1,
+      };
+    case 'review': {
+      const repeat = definition.edges.find((e) => e.from === node.id && e.repeat);
+      const start = definition.nodes.find((n) => n.id === repeat?.to);
+      return {
+        subtitle: kind,
+        sections: [
+          textSection(t, 'question', workflow.promptParts(definition, node.question, t)),
+          section(t, 'session', [
+            { name: t('review.loopStart'), value: start ? workflow.nodeName(start) : t('review.start') },
+            ...(repeat?.repeat
+              ? [{ name: t('review.session'), value: t(`review.session.${repeat.repeat.session}`) }]
+              : []),
+          ]),
+        ],
       };
     }
-    case 'condition':
-      return conditionCard(definition, node, t);
+    case 'compose':
+      return {
+        subtitle: kind,
+        sections: [
+          textSection(t, 'question', workflow.promptParts(definition, node.question, t)),
+          section(t, 'output', node.output ? schemaRows(node.output, t) : [{ value: t('graph.type.string') }]),
+        ],
+      };
+    case 'end':
+      return {
+        subtitle: kind,
+        sections: [
+          section(t, 'result', [
+            { value: t(`outcome.${node.outcome}`), tone: node.outcome === 'failed' ? 'red' : 'green' },
+          ]),
+          ...(node.result
+            ? [section(t, 'output', [reference(workflow.referencePart(definition, node.result, t))])]
+            : []),
+          textSection(t, 'reason', workflow.promptParts(definition, node.memo ?? '', t)),
+        ],
+      };
     case 'plugin':
       return pluginCard(definition, node, t, kind, catalog);
   }
 }
 
-const CARD = { padding: 12, head: 34, gap: 10, bodyFrame: 14, line: 18, rowGap: 2, divider: 13 } as const;
-
-/**
- * Approximate number of characters per line. Used only to estimate the height of prompts that overflow to new
- * lines
- */
-const CHARS_PER_LINE = 30;
-
-function bodyLines(body: CardBody): number {
-  if (body.lines === 1 || body.empty) return 1;
-  const wrapped = body.text
-    .split('\n')
-    .reduce((sum, line) => sum + Math.max(1, Math.ceil(line.length / CHARS_PER_LINE)), 0);
-  return Math.min(3, wrapped);
-}
-
-/**
- * Estimated card height before drawing. Used to find a suitable position below existing nodes when placing a new
- * node, ensuring no overlap. The actual height is recorded after drawing
- */
+// Only used before React Flow measures a new node. Keep in sync with the collapsed card in graph.css.
 export function cardHeight(card: NodeCard): number {
-  let height = CARD.padding * 2 + CARD.head;
-  if (card.body) {
-    height += CARD.gap + CARD.bodyFrame + CARD.line * bodyLines(card.body);
+  let height = 24 + 34;
+  if (card.branches) height += 48 + card.branches * 28;
+  for (const item of card.branches ? card.sections.slice(1) : card.sections) {
+    if (isText(item.kind)) {
+      const lines = item.rows[0]!.value.split('\n').reduce(
+        (n, line) => n + Math.max(1, Math.ceil(line.length / 30)),
+        0,
+      );
+      height += 10 + 18 + 5 + 14 + Math.min(4, lines) * 20;
+    } else if (item.rows.some((row) => row.name !== undefined) || item.rows.length > 1) {
+      const count = item.kind === 'output' ? item.rows.length : Math.min(item.rows.length, MAX_ROWS);
+      height += 10 + 18 + count * 22 + (item.rows.length > count ? 22 : 0);
+    } else {
+      height += 10 + 18;
+    }
   }
-  card.sections.forEach((item, index) => {
-    const lines = item.rows.length + (item.more > 0 ? 1 : 0);
-    height += index === 0 ? CARD.gap : hasDivider(item, index) ? CARD.divider : CARD.rowGap;
-    height += lines * CARD.line + Math.max(0, lines - 1) * CARD.rowGap;
-  });
-  return Math.max(NODE_HEIGHT, height + (card.branches ?? 0) * 28);
+  return Math.max(NODE_HEIGHT, height);
 }

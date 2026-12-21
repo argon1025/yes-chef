@@ -1,4 +1,5 @@
-import type { TriggerDefinition, TriggerOn, ValidateContext } from '../workflow/types.js';
+import type { TriggerDefinition, TriggerOn } from '@yes-chef/workflow';
+import type { ValidateContext } from '../workflow/types.js';
 import { fieldIssues, listIssues } from './check.js';
 import { cliKind } from './cli.js';
 import { cronKind } from './cron.js';

@@ -5,7 +5,7 @@ import { problems } from './problems.js';
  * Storage and deletion occur within a `workflowLock`, preventing other requests from saving or deleting a
  * workflow after it has been removed.
  */
-import { ID_PATTERN } from '../identifiers.js';
+import { ID_PATTERN } from '@yes-chef/workflow';
 import type { WorkflowDetail, WorkflowSummary } from './contracts.js';
 import { TASK_GROUP, canInterrupt } from '../records.js';
 import { checkTrigger, kindOf } from '../triggers/index.js';
@@ -24,7 +24,7 @@ type WorkflowServices = Pick<Execution, 'emit' | 'lock' | 'newId' | 'signal'> &
     agentIds: string[];
     agentInfo: ValidateContext['agentInfo'];
     workflows: Omit<EngineDeps['workflows'], 'get'>;
-    tasks: Pick<EngineDeps['tasks'], 'get' | 'list' | 'removeWorkflow'>;
+    tasks: Pick<EngineDeps['tasks'], 'get' | 'list' | 'removeWorkflow' | 'removeTask'>;
     lists: Pick<EngineDeps['lists'], 'removeWorkflow'>;
     cron: ReturnType<EngineDeps['createCron']>;
   };
@@ -156,6 +156,41 @@ export function createWorkflows(ctx: WorkflowServices, lists: WorkflowLists, onS
       return ctx.lock(workflowLock(id), async () => {
         if (!(await ctx.getWorkflow(id))) throw notFound(id);
         return save(id, definition, false, origin);
+      });
+    },
+    async deleteTaskHistory(workflow, taskIds) {
+      const ids = [...new Set(taskIds)];
+      if (!ids.length || ids.some((id) => !ID_PATTERN.test(id))) {
+        throw new CoreError('INVALID', diagnostic('HISTORY_SELECTION', 'Select finished tasks to delete.'));
+      }
+      await ctx.lock(workflowLock(workflow), async () => {
+        if (!(await ctx.getWorkflow(workflow))) throw notFound(workflow);
+        const conflict = () =>
+          new CoreError('CONFLICT', diagnostic('HISTORY_CHANGED', 'Select only finished tasks in this workflow.'));
+        // Never take locks belonging to another workflow, even if a request mixes IDs.
+        if (ids.some((id) => ctx.tasks.get(id)?.workflow !== workflow)) throw conflict();
+        await holdTasks(ids, async () => {
+          // Validate the entire selection while tasks cannot change state.
+          if (ids.some((id) => ctx.tasks.get(id)?.status !== 'finished')) throw conflict();
+          const removed: string[] = [];
+          try {
+            for (const id of ids) {
+              await ctx.tasks.removeTask(id);
+              removed.push(id);
+            }
+          } catch {
+            throw new CoreError(
+              'FAILED',
+              diagnostic(
+                'HISTORY_DELETE_FAILED',
+                `Deleted ${removed.length} of ${ids.length} tasks. Check the remaining task folders and file permissions.`,
+                { count: removed.length, total: ids.length },
+              ),
+            );
+          } finally {
+            if (removed.length) ctx.emit({ type: 'tasks-deleted', taskIds: removed });
+          }
+        });
       });
     },
     // Reject deletion while a task can still be interrupted or an agent is fetching a trigger list. Both use the

@@ -17,12 +17,18 @@ interface DialogProps {
   actions?: ReactNode;
   footer?: ReactNode;
   confirm?: Confirmation;
-  size?: 'sm' | 'md' | 'lg' | 'xl';
+  size?: keyof typeof widths;
   bodyLayout?: 'fit' | 'fill';
   wrapTitle?: boolean;
 }
 
-const widths = { sm: 'max-w-[400px]', md: 'max-w-[520px]', lg: 'max-w-[880px]', xl: 'w-dialog-xl' };
+const widths = {
+  sm: 'max-w-[400px]',
+  md: 'max-w-[520px]',
+  lg: 'max-w-[880px]',
+  xl: 'w-dialog-xl',
+  palette: 'w-dialog-palette',
+};
 
 export function Dialog({ open, ...props }: DialogProps) {
   return open ? <DialogPanel {...props} /> : null;
@@ -40,6 +46,7 @@ function DialogPanel({
 }: Omit<DialogProps, 'open'>) {
   const t = useT();
   const xl = size === 'xl';
+  const palette = size === 'palette';
   const body = useRef<HTMLDivElement>(null);
   // Keeps track of a return element before mounting the main body that has autoFocus.
   const [opener] = useState(() => document.activeElement);
@@ -53,8 +60,9 @@ function DialogPanel({
       <Modal.Portal>
         <Modal.Overlay
           className={cx(
-            'fixed inset-0 z-60 flex items-start justify-center overflow-y-auto bg-(--w-dim) backdrop-blur-[1.5px]',
-            xl ? 'w-backdrop-xl' : 'px-4 pt-[10vh] pb-6',
+            'fixed inset-0 z-60 flex items-start justify-center overflow-y-auto',
+            palette ? 'w-backdrop-palette' : 'bg-(--w-dim) backdrop-blur-[1.5px]',
+            xl ? 'w-backdrop-xl' : !palette && 'px-4 pt-[10vh] pb-6',
           )}
         >
           <Modal.Content
@@ -80,27 +88,31 @@ function DialogPanel({
               if (document.activeElement === document.body && opener instanceof HTMLElement) opener.focus();
             }}
           >
-            <header className={cx('w-dialog-head', wrapTitle && 'h-auto min-h-12 py-2.5')}>
-              <Modal.Title
-                className={cx(
-                  'min-w-0 flex-1 truncate text-[14px] font-semibold',
-                  wrapTitle && 'wrap-anywhere whitespace-normal',
-                )}
-              >
-                {title}
-              </Modal.Title>
-              {actions}
-              <IconButton label={t('common.close')} onClick={onClose}>
-                <Icons.X />
-              </IconButton>
-            </header>
+            {palette ? (
+              <Modal.Title className="sr-only">{title}</Modal.Title>
+            ) : (
+              <header className={cx('w-dialog-head', wrapTitle && 'h-auto min-h-12 py-2.5')}>
+                <Modal.Title
+                  className={cx(
+                    'min-w-0 flex-1 truncate text-[14px] font-semibold',
+                    wrapTitle && 'wrap-anywhere whitespace-normal',
+                  )}
+                >
+                  {title}
+                </Modal.Title>
+                {actions}
+                <IconButton label={t('common.close')} onClick={onClose}>
+                  <Icons.X />
+                </IconButton>
+              </header>
+            )}
             <div
               ref={body}
               className={cx(
                 'w-scroll min-h-0',
                 xl && bodyLayout === 'fit' && 'flex flex-col',
                 bodyLayout === 'fit' ? 'flex-initial' : 'flex-1',
-                bodyLayout === 'fill' ? 'overflow-hidden' : 'overflow-y-auto p-4',
+                palette || bodyLayout === 'fill' ? 'overflow-hidden' : 'overflow-y-auto p-4',
               )}
             >
               {children}

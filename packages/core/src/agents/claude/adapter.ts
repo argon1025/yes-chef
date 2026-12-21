@@ -6,7 +6,7 @@ import {
   type HookCallback,
   type PermissionMode,
   type Query,
-  type SDKResultMessage,
+  type SDKMessage,
   type SDKUserMessage,
 } from '@anthropic-ai/claude-agent-sdk';
 import {
@@ -126,6 +126,9 @@ function start(query: QueryFn, baseEnv: Env, options: StartOptions, handlers: Ha
   }
 
   let ended = false;
+  let latestMessage: UUID | undefined;
+  let tracksBatches = false;
+  const waiting: string[] = [];
   let compaction: { id: UUID; promise: Promise<void>; resolve: () => void } | null = null;
 
   const finish = (message: string | null) => {
@@ -136,25 +139,52 @@ function start(query: QueryFn, baseEnv: Env, options: StartOptions, handlers: Ha
     handlers.onEvent({ type: 'closed', message });
   };
 
-  const settleCompaction = (result: SDKResultMessage): boolean => {
-    if (!compaction) return false;
+  function submit(text: string) {
+    latestMessage = randomUUID();
+    input.push(userMessage(text, latestMessage));
+  }
+
+  const handleInput = (result: SDKMessage): boolean => {
+    // Older CLIs do not identify the inputs consumed by a turn. Serialize until we see batch IDs.
+    if (
+      result.type === 'assistant' &&
+      !tracksBatches &&
+      latestMessage &&
+      result.user_message_uuids?.includes(latestMessage)
+    ) {
+      tracksBatches = true;
+      for (const text of waiting.splice(0)) submit(text);
+    }
+    if (result.type !== 'result') return false;
     const ids = result.user_message_uuids ?? (result.user_message_uuid ? [result.user_message_uuid] : []);
-    // A result may list the messages it answers. Skip results for other messages. Without that list, treat the result
-    // as the compaction, because the engine compacts a reused session before it sends the prompt.
-    if (ids.length > 0 && !ids.includes(compaction.id)) return false;
-    compaction.resolve();
-    compaction = null;
-    return true;
+    if (compaction && (!ids.length || ids.includes(compaction.id))) {
+      compaction.resolve();
+      compaction = null;
+      return true;
+    }
+    // Claude can fold several messages into one turn or start another turn after this result.
+    // Closing on an earlier success aborts the queued response. Never replay input already sent to the SDK.
+    if (result.subtype === 'success' && !result.is_error) {
+      const next = waiting.shift();
+      if (next !== undefined) submit(next);
+      if (next !== undefined || (latestMessage && ids.length && !ids.includes(latestMessage))) {
+        handlers.onEvent({ type: 'turn-continued' });
+        return true;
+      }
+    }
+    latestMessage = undefined;
+    return false;
   };
 
-  void pump(running, handlers, settleCompaction).then(
+  void pump(running, handlers, handleInput).then(
     () => finish(null),
     (error: unknown) => finish(abortController.signal.aborted ? null : errorMessage(error)),
   );
 
   return {
     send(text) {
-      input.push(userMessage(text));
+      if (latestMessage && !tracksBatches) waiting.push(text);
+      else submit(text);
     },
     compact() {
       if (compaction) return compaction.promise;
@@ -218,15 +248,11 @@ function stopHook(handlers: Handlers): HookCallback {
   };
 }
 
-function userMessage(text: string, uuid = randomUUID()): SDKUserMessage {
+function userMessage(text: string, uuid: UUID): SDKUserMessage {
   return { type: 'user', message: { role: 'user', content: text }, parent_tool_use_id: null, session_id: '', uuid };
 }
 
-async function pump(
-  running: Query,
-  handlers: Handlers,
-  settleCompaction: (result: SDKResultMessage) => boolean,
-): Promise<void> {
+async function pump(running: Query, handlers: Handlers, handleInput: (message: SDKMessage) => boolean): Promise<void> {
   let sessionId: string | null = null;
   const subagents = new SubagentTracker();
   const meter = new ContextMeter();
@@ -250,10 +276,7 @@ async function pump(
       handlers.onEvent({ type: 'session', sessionId });
     }
 
-    // The command execution completes in one turn, but the node's turn has not ended, so no turn-end notification
-    // is sent.
-    const swallowed = message.type === 'result' && settleCompaction(message);
-    if (!swallowed) {
+    if (!handleInput(message)) {
       for (const event of toAgentEvents(message)) handlers.onEvent(event);
     }
 

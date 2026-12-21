@@ -143,8 +143,8 @@ function InfoRow({
         {t(trigger.on === 'cron' ? 'screen.detail.trigger.cronHint' : 'screen.detail.trigger.cliHint')}
       </p>
       <span className="flex items-center gap-2">
-        <code className="w-mono min-w-0 flex-1 truncate rounded-w-sm bg-w-sunken px-2 py-1 select-all">{code}</code>
-        {trigger.on === 'cli' ? <CopyButton text={code} /> : null}
+        <code className="w-mono min-w-0 flex-1 truncate rounded-w-sm bg-w-sunken px-2 py-1">{code}</code>
+        <CopyButton text={code} label={trigger.on === 'cron' ? t('screen.detail.trigger.copyCron') : undefined} />
       </span>
     </li>
   );

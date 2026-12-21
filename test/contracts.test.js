@@ -1,5 +1,4 @@
-// The UI imports only types from Core, so some logic exists in both packages.
-// These tests keep the two copies in sync.
+// Public contracts shared by the editor, host, and task UI.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as core from '../packages/core/src/records.ts';
@@ -7,25 +6,29 @@ import { byRecentChat as coreByRecentChat } from '../packages/core/src/order.ts'
 import {
   ID_PATTERN,
   splitUse as coreSplitUse,
-} from '../packages/core/src/identifiers.ts';
-import * as definition from '../packages/core/src/workflow/types.ts';
-import { parseTemplate as parseCore } from '../packages/core/src/workflow/template.ts';
-import { parseTemplate as parseView } from '../packages/view/src/workflow/template.ts';
-import * as view from '../packages/view/src/workflow/definition.ts';
+} from '../packages/workflow/src/identifiers.ts';
+import {
+  parseTemplate,
+  templateRefs,
+  BUILTIN_REFS,
+  INPUT_REF,
+  TRIGGER_KINDS,
+  CONDITION_OPS,
+  EMPTY_OPS,
+} from '../packages/workflow/src/index.ts';
 import { TASK_GROUP } from '../packages/view/src/tasks/status.ts';
 import { resumeMode, taskActions } from '../packages/view/src/tasks/actions.ts';
 import { byRecentChat } from '../packages/view/src/api/cache.ts';
 import { splitUse } from '../packages/view/src/plugins/lookup.ts';
 
-test('matches trigger condition operators and input references between engine and editor', () => {
-  for (const key of [
-    'INPUT_REF',
-    'BUILTIN_REFS',
-    'CONDITION_OPS',
-    'EMPTY_OPS',
-    'TRIGGER_KINDS',
+test('shares unique reserved references, operators, and trigger kinds', () => {
+  for (const keys of [
+    [INPUT_REF, ...BUILTIN_REFS],
+    CONDITION_OPS,
+    TRIGGER_KINDS,
   ])
-    assert.deepEqual(view[key], definition[key], key);
+    assert.equal(new Set(keys).size, keys.length);
+  for (const op of EMPTY_OPS) assert.ok(CONDITION_OPS.includes(op));
 });
 
 test('reads whitespace, Hangul, incomplete placeholders, and adjacent references identically', () => {
@@ -46,7 +49,17 @@ test('reads whitespace, Hangul, incomplete placeholders, and adjacent references
   for (const left of samples)
     for (const right of samples) {
       const text = left + right;
-      assert.deepEqual(parseCore(text), parseView(text), text);
+      const parts = parseTemplate(text);
+      assert.equal(
+        parts
+          .map((part) => (part.kind === 'text' ? part.text : part.written))
+          .join(''),
+        text,
+      );
+      assert.deepEqual(
+        parts.filter((x) => x.kind === 'ref'),
+        templateRefs(text),
+      );
     }
 });
 
@@ -104,7 +117,8 @@ test('matches plugin polling and resume controls between Core and View', () => {
     { ...plugin, state: { job: 1 } },
     { ...plugin, state: 0, done: true },
     { type: 'agent', session: 'S' },
-    { type: 'user-input' },
+    { type: 'review' },
+    { type: 'compose' },
   ]) {
     assert.equal(
       resumeMode(current) === 'poll',

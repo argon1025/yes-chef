@@ -1,15 +1,16 @@
+import { WorkflowGraph, textAnswer } from '@yes-chef/workflow';
 import type { PluginIndex } from '../../plugins/model';
 import { schemaProperties } from '../../json';
 import type { AgentNode, JsonSchema, NodeDefinition, WorkflowDefinition } from '@yes-chef/core/api';
 import {
   nodeName,
-  sessionProblem,
   ancestors,
   adjacency,
   distances,
   INPUT_REF,
   BUILTIN_REFS,
-  refText,
+  referencePart,
+  type ReferencePart,
   schemaTypeLabel,
   triggerLabel,
 } from '../../workflow';
@@ -17,6 +18,7 @@ import type { Translate } from '../../i18n';
 
 interface RefOption {
   ref: string;
+  reference: ReferencePart;
   label: string;
   detail: string;
   type?: string;
@@ -37,8 +39,7 @@ export interface RefSource {
 }
 
 function resultOf(node: NodeDefinition, plugins: PluginIndex) {
-  if (node.type === 'user-input')
-    return { node, schema: { type: 'string', ...(node.options && { enum: node.options }) } };
+  if (node.type === 'compose') return { node, schema: node.output ?? textAnswer };
   if (node.type === 'agent') return { node, schema: node.output };
   const schema = node.type === 'plugin' && plugins.node(node.use)?.node.output;
   return schema ? { node, schema } : undefined;
@@ -66,17 +67,21 @@ export function refOptions(
     if (result) results.set(node.id, result);
   }
   const nearest = distances(parents, nodeId, (id) => results.has(id));
-  const option = (ref: string, detail: string, schema: JsonSchema | undefined) => ({
-    ref,
-    ...(typeof schema?.type === 'string' && { type: schema.type }),
-    ...(Array.isArray(schema?.enum) && {
-      values: schema.enum.filter(
-        (value): value is string | number => typeof value === 'string' || typeof value === 'number',
-      ),
-    }),
-    label: refText(definition, ref, t),
-    detail,
-  });
+  const option = (ref: string, detail: string, schema: JsonSchema | undefined) => {
+    const reference = referencePart(definition, ref, t);
+    return {
+      ref,
+      ...(typeof schema?.type === 'string' && { type: schema.type }),
+      ...(Array.isArray(schema?.enum) && {
+        values: schema.enum.filter(
+          (value): value is string | number => typeof value === 'string' || typeof value === 'number',
+        ),
+      }),
+      reference,
+      label: reference.label,
+      detail,
+    };
+  };
   const options = (id: string, schema: JsonSchema | undefined) => {
     const properties = schemaProperties(schema);
     const fields =
@@ -130,7 +135,19 @@ export function refOptions(
     id: '$',
     label: t('screen.editor.value.builtins'),
     nearest: false,
-    options: BUILTIN_REFS.map((ref) => option(ref, t(`builtin.${ref}.hint`), { type: 'string' })),
+    options: BUILTIN_REFS.map((ref) =>
+      option(
+        ref,
+        t(`builtin.${ref}.hint`),
+        ref === '$history'
+          ? { type: 'array' }
+          : ref === '$round.number'
+            ? { type: 'integer' }
+            : ref === '$round.input'
+              ? {}
+              : { type: 'string' },
+      ),
+    ),
     open: false,
   };
   return [...nodes.filter((source) => source.nearest), input, builtins, ...far];
@@ -150,10 +167,12 @@ export function isKnownRef(sources: readonly RefSource[], ref: string): boolean 
 }
 
 export function sessionSources(definition: WorkflowDefinition, node: AgentNode, t: Translate) {
+  const graph = new WorkflowGraph(definition);
+  const required = graph.requiredBefore(node.id);
   const before = ancestors(definition, node.id);
   return definition.nodes.flatMap((source) => {
     if (source.type !== 'agent' || source.id === node.id || !before.has(source.id)) return [];
-    const problem = sessionProblem(definition, node, source);
+    const problem = graph.sessionProblem(node, source, required);
     const name = nodeName(source);
     return [
       {

@@ -5,6 +5,7 @@ import { body, originOf, text, value, object } from './body.js';
 
 const workflow = z.object({ definition: value });
 const create = workflow.extend({ id: text.optional() });
+const history = z.object({ taskIds: z.array(text.min(1)).min(1) });
 const task = z.object({ trigger: text, items: z.array(text).min(1).optional(), input: value.optional() });
 
 export function registerWorkflowRoutes(app: Hono, engine: WorkflowApi & TriggerApi) {
@@ -24,6 +25,11 @@ export function registerWorkflowRoutes(app: Hono, engine: WorkflowApi & TriggerA
   });
   app.delete('/api/workflows/:id', async (c) => {
     await engine.deleteWorkflow(c.req.param('id'));
+    return c.body(null, 204);
+  });
+  app.post('/api/workflows/:id/history/delete', async (c) => {
+    const { taskIds } = await body(c, history);
+    await engine.deleteTaskHistory(c.req.param('id'), taskIds);
     return c.body(null, 204);
   });
   app.post('/api/workflows/:id/tasks', async (c) =>

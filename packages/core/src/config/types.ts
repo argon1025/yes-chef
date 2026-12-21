@@ -2,6 +2,7 @@ import type { Language } from '../languages.js';
 
 export interface WorkflowGroup {
   name: string;
+  color?: string;
   workflows: string[];
 }
 
@@ -10,6 +11,7 @@ export interface AppConfig {
   language: Language;
   theme: string;
   workflowGroups: WorkflowGroup[];
+  workflowOrder: string[];
   a2ui: boolean;
   maxConcurrentAgents: number;
 }

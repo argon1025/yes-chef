@@ -1,3 +1,4 @@
+import { branchLabel } from '../workflow';
 import { indexPlugins, type PluginIndex as Catalog } from '../plugins/model';
 import { describe, expect, it } from 'vitest';
 import { createT } from '../i18n';
@@ -12,7 +13,7 @@ import {
   type NodeCard,
 } from './card';
 import { agent, condition, definitionOf, plugin } from './fixtures';
-import { FALSE_HANDLE_Y, HANDLE_Y, NODE_HEIGHT } from './layout';
+import { switchHandleY, HANDLE_Y, NODE_HEIGHT } from './layout';
 
 const t = createT('ko');
 const catalog: Catalog = indexPlugins(
@@ -51,61 +52,39 @@ describe('nodeCard returns an agent node', () => {
     );
   });
 
-  it('body is the first three lines of the prompt and is blank if empty, otherwise a transparent text placeholder', () => {
-    const card = cardOf(
-      agent('a', {
-        prompt: '  Find a topic\nCollect sources\nSummarize\nSend\n',
-      }),
+  it('retains all prompt lines including references beyond the preview', () => {
+    const prompt = {
+      template: 'Visit {{agent_k3f9x2ab.url}}\nCheck\nReport\n{{input}}',
+    };
+    const row = section(cardOf(agent('a', { prompt })), '프롬프트')!.rows[0]!;
+    expect(row.value).toBe(
+      'Visit {Research.url}\nCheck\nReport\n{트리거 입력.텍스트}',
     );
-    expect(card.body).toEqual({
-      text: 'Find a topic\nCollect sources\nSummarize',
-      title: 'Find a topic\nCollect sources\nSummarize\nSend',
-      lines: 3,
-    });
-    expect(cardOf(agent('a')).body).toEqual({
-      text: '프롬프트 없음',
-      title: '프롬프트 없음',
-      lines: 3,
-      empty: true,
-    });
-  });
-
-  it('string template prompt body splits chip sections by chip values with property names, and hides the node ID section', () => {
-    const card = cardOf(
-      agent('a', {
-        prompt: {
-          template:
-            '{{agent_k3f9x2ab.url}}로 가서\n결과를 확인하세요\n{{input}}\n끝',
-        },
-      }),
-    );
-    expect(card.body).toEqual({
-      text: '[Research 결과 · url]로 가서\n결과를 확인하세요\n[트리거 입력 · 텍스트]',
-      // The main body draws this piece. The lines from the fourth line onward are omitted.
-      parts: [
-        { kind: 'chip', label: 'Research 결과 · url' },
-        { kind: 'text', text: '로 가서\n결과를 확인하세요\n' },
-        { kind: 'chip', label: '트리거 입력 · 텍스트' },
-      ],
-      title:
-        '[Research 결과 · url]로 가서\n결과를 확인하세요\n[트리거 입력 · 텍스트]\n끝',
-      lines: 3,
-    });
-    expect(card.body?.title).not.toContain('agent_k3f9x2ab');
-    // The {{}} in the text prompt are kept exactly as written.
-    const plain = cardOf(agent('a', { prompt: '{{agent_b}} example' })).body;
-    expect(plain?.text).toBe('{{agent_b}} example');
-    // A body without chips does not include the piece.
-    expect(plain?.parts).toBeUndefined();
-    // A composition with only chips is not empty.
+    expect(row.parts).toEqual([
+      { kind: 'text', text: 'Visit ' },
+      {
+        kind: 'chip',
+        label: 'Research 결과 · url',
+        source: 'Research',
+        field: 'url',
+        origin: 'agent',
+      },
+      { kind: 'text', text: '\nCheck\nReport\n' },
+      {
+        kind: 'chip',
+        label: '트리거 입력 · 텍스트',
+        source: '트리거 입력',
+        field: '텍스트',
+        origin: 'trigger',
+      },
+    ]);
+    expect(section(cardOf(agent('a')), '프롬프트')?.rows).toEqual([
+      { value: '프롬프트 없음', quiet: true },
+    ]);
     expect(
-      cardOf(agent('a', { prompt: { template: ' {{agent_b}} ' } })).body,
-    ).toEqual({
-      text: '[정리 결과 · 본문]',
-      parts: [{ kind: 'chip', label: '정리 결과 · 본문' }],
-      title: '[정리 결과 · 본문]',
-      lines: 3,
-    });
+      section(cardOf(agent('a', { prompt: '{{agent_b}} example' })), '프롬프트')
+        ?.rows,
+    ).toEqual([{ value: '{{agent_b}} example' }]);
   });
 
   it("session shows either a new session or the node's session name and compact mode", () => {
@@ -134,11 +113,8 @@ describe('nodeCard returns an agent node', () => {
     ).toEqual([{ value: '재사용 · 노드 선택' }]);
   });
 
-  it('confirmation after completion is shown only when enabled', () => {
+  it('shows no implicit pause on an agent', () => {
     expect(section(cardOf(agent('a')), '완료 후')).toBeUndefined();
-    expect(
-      section(cardOf(agent('a', { pauseAfter: true })), '완료 후')?.rows,
-    ).toEqual([{ value: '확인 요청' }]);
   });
 
   it('output schema is text (Markdown) if no output schema is provided', () => {
@@ -182,61 +158,66 @@ describe('nodeCard returns an agent node', () => {
   });
 });
 
-describe('has nodeCard with condition node', () => {
-  it('has subtitle as condition and body as value · operator · comparison value with no output', () => {
-    const card = cardOf(
-      condition('c', { left: 'agent_k3f9x2ab.mine', op: 'ne', right: true }),
-    );
-
-    expect(card.subtitle).toBe('조건');
-    expect(card.body).toEqual({
-      text: 'Research 결과 · mine ≠ true',
-      title: 'Research 결과 · mine ≠ true',
-      lines: 1,
+describe('branch and end nodes', () => {
+  it('labels the target on the card and the typed comparison at the port', () => {
+    const node = condition('c', {
+      left: 'agent_k3f9x2ab.mine',
+      cases: [
+        { id: 'first', op: 'ne', value: true },
+        { id: 'second', op: 'gte', value: '80' },
+      ],
     });
-    expect(card.sections).toEqual([
+    const card = cardOf(node);
+    expect(card.sections.map((s) => [s.label, s.rows[0]?.value])).toEqual([
+      ['비교 대상', '{Research.mine}'],
+    ]);
+    expect(card.branches).toBe(3);
+    expect(branchLabel(node, 'first', t)).toBe('다름 (≠) true');
+    expect(branchLabel(node, 'second', t)).toBe('이상 (≥) "80"');
+  });
+  it.each(['empty', 'not-empty'] as const)(
+    'omits the comparison value for %s',
+    (op) => {
+      const node = condition('c', { cases: [{ id: 'test', op }] });
+      expect(branchLabel(node, 'test', t)).toBe(t(`condition.${op}`));
+    },
+  );
+  it('labels outcome and reason, preserving references and blank reasons', () => {
+    const end = {
+      id: 'end',
+      name: 'Done',
+      type: 'end',
+      outcome: 'failed',
+    } as const;
+    const card = cardOf({
+      ...end,
+      memo: { template: '{{agent_k3f9x2ab.url}}' },
+    });
+    expect(section(card, '결과')?.rows).toEqual([
+      { value: '실패', tone: 'red' },
+    ]);
+    expect(section(card, '사유')?.rows[0]?.parts).toEqual([
       {
-        kind: 'output',
-        label: '출력',
-        rows: [{ value: '없음', quiet: true }],
-        more: 0,
+        kind: 'chip',
+        label: 'Research 결과 · url',
+        source: 'Research',
+        field: 'url',
+        origin: 'agent',
       },
     ]);
-    expect(
-      cardOf(condition('c', { left: 'input', op: 'contains', right: 'fix' }))
-        .body?.text,
-    ).toBe('트리거 입력 · 텍스트 포함 "fix"');
+    expect(section(cardOf(end), '사유')?.rows).toEqual([
+      { value: '없음', quiet: true },
+    ]);
   });
-
-  it('size comparison shows operator, text operation shows natural language', () => {
-    const text = (patch: Parameters<typeof condition>[1]) =>
-      cardOf(condition('c', { left: 'agent_k3f9x2ab.mine', ...patch })).body
-        ?.text;
-
-    expect(text({ op: 'gte', right: '80' })).toBe(
-      'Research 결과 · mine ≥ "80"',
-    );
-    expect(text({ op: 'lt', right: 3 })).toBe('Research 결과 · mine < 3');
-    expect(text({ op: 'not-contains', right: 'wip' })).toBe(
-      'Research 결과 · mine 미포함 "wip"',
-    );
-    expect(text({ op: 'starts-with', right: 'feat' })).toBe(
-      'Research 결과 · mine 다음으로 시작 "feat"',
-    );
-  });
-
-  it('empty, not-empty show only comparison value and operator without comparison value', () => {
-    const text = (op: 'empty' | 'not-empty') =>
-      cardOf(
-        condition('c', {
-          left: 'agent_k3f9x2ab.mine',
-          op,
-          right: undefined,
-        }),
-      ).body?.text;
-
-    expect(text('empty')).toBe('Research 결과 · mine 비어 있음');
-    expect(text('not-empty')).toBe('Research 결과 · mine 비어 있지 않음');
+  it('shows the question and its independent output contract', () => {
+    const card = cardOf({
+      id: 'pick',
+      name: 'Choose',
+      type: 'compose',
+      question: 'Where?',
+      output: { type: 'string', enum: ['QA', 'Production'], default: 'QA' },
+    });
+    expect(card.sections.map((s) => s.kind)).toEqual(['question', 'output']);
   });
 });
 
@@ -245,7 +226,7 @@ describe('has nodeCard with plugin node', () => {
     const card = cardOf(plugin('p'), { kind: '알림 보내기' });
 
     expect(card.subtitle).toBe('셰프의 도구 · 알림 보내기');
-    expect(card.body).toBeUndefined();
+    expect(section(card, '프롬프트')).toBeUndefined();
   });
 
   it('if display name matches type, subtitle shows only plugin name', () => {
@@ -253,6 +234,58 @@ describe('has nodeCard with plugin node', () => {
       cardOf(plugin('p', { name: '알림 보내기' }), { kind: '알림 보내기' })
         .subtitle,
     ).toBe('셰프의 도구');
+  });
+
+  it('places all multiline fields below ordinary options and before outputs without exposing passwords', () => {
+    const pluginInfo = corePlugin();
+    pluginInfo.nodes[0]!.input = {
+      type: 'object',
+      properties: {
+        filename: { type: 'string' },
+        content: { type: 'string', title: 'Contents', 'x-multiline': true },
+        shared: { type: 'boolean' },
+        note: { type: 'string', 'x-multiline': true },
+        password: { type: 'string', format: 'password', 'x-multiline': true },
+      },
+    };
+    const card = cardOf(
+      plugin('save', {
+        inputs: {
+          filename: { value: 'summary.md' },
+          content: { template: 'Report\n{{agent_k3f9x2ab.url}}' },
+          shared: { value: true },
+          note: { value: 'First\nSecond' },
+          password: { value: 'do-not-show' },
+        },
+      }),
+      { catalog: indexPlugins([pluginInfo]) },
+    );
+    expect(card.sections.map((s) => s.kind)).toEqual([
+      'inputs',
+      'text',
+      'text',
+      'output',
+    ]);
+    expect(card.sections[0]?.rows.map((r) => r.name)).toEqual([
+      'filename',
+      'shared',
+      'password',
+    ]);
+    expect(section(card, 'Contents')?.rows[0]?.parts).toMatchObject([
+      { kind: 'text', text: 'Report\n' },
+      { kind: 'chip', source: 'Research', field: 'url' },
+    ]);
+    expect(section(card, 'note')?.rows[0]?.value).toBe('First\nSecond');
+    expect(JSON.stringify(card)).not.toContain('do-not-show');
+  });
+
+  it('shows the prompt after session settings', () => {
+    const card = cardOf(agent('run', { prompt: 'Review' }));
+    expect(card.sections.map((s) => s.kind)).toEqual([
+      'session',
+      'prompt',
+      'output',
+    ]);
   });
 
   it('shows input values from input schema and only missing required fields', () => {
@@ -266,7 +299,20 @@ describe('has nodeCard with plugin node', () => {
     );
     expect(section(card, '입력')?.rows).toEqual([
       { name: '제목', value: '"Research complete"' },
-      { name: '내용', value: 'Result: [Research 결과 · summary]' },
+      {
+        name: '내용',
+        value: 'Result: {Research.summary}',
+        parts: [
+          { kind: 'text', text: 'Result: ' },
+          {
+            kind: 'chip',
+            label: 'Research 결과 · summary',
+            source: 'Research',
+            field: 'summary',
+            origin: 'agent',
+          },
+        ],
+      },
     ]);
 
     expect(section(cardOf(plugin('p')), '입력')?.rows).toEqual([
@@ -274,7 +320,7 @@ describe('has nodeCard with plugin node', () => {
     ]);
   });
 
-  it('reference shows node name · property, full result, trigger input', () => {
+  it('reference shows the source and property for nodes and trigger inputs', () => {
     const card = cardOf(
       plugin('p', {
         use: 'telegram/send-message',
@@ -283,8 +329,32 @@ describe('has nodeCard with plugin node', () => {
     );
 
     expect(section(card, '입력')?.rows).toEqual([
-      { name: '채팅방 ID', value: '트리거 입력 · chat' },
-      { name: '텍스트', value: 'Research 결과 · 본문' },
+      {
+        name: '채팅방 ID',
+        value: '{트리거 입력.chat}',
+        parts: [
+          {
+            kind: 'chip',
+            label: '트리거 입력 · chat',
+            source: '트리거 입력',
+            field: 'chat',
+            origin: 'trigger',
+          },
+        ],
+      },
+      {
+        name: '텍스트',
+        value: '{Research.본문}',
+        parts: [
+          {
+            kind: 'chip',
+            label: 'Research 결과 · 본문',
+            source: 'Research',
+            field: '본문',
+            origin: 'agent',
+          },
+        ],
+      },
     ]);
   });
 
@@ -294,7 +364,19 @@ describe('has nodeCard with plugin node', () => {
     );
 
     expect(section(card, '입력')?.rows).toEqual([
-      { name: '제목', value: '트리거 입력 · 텍스트' },
+      {
+        name: '제목',
+        value: '{트리거 입력.텍스트}',
+        parts: [
+          {
+            kind: 'chip',
+            label: '트리거 입력 · 텍스트',
+            source: '트리거 입력',
+            field: '텍스트',
+            origin: 'trigger',
+          },
+        ],
+      },
       { name: 'extra', value: '3' },
     ]);
   });
@@ -318,7 +400,19 @@ describe('has nodeCard with plugin node', () => {
     );
 
     expect(section(card, '입력')?.rows).toEqual([
-      { name: 'issue', value: '트리거 입력 · key' },
+      {
+        name: 'issue',
+        value: '{트리거 입력.key}',
+        parts: [
+          {
+            kind: 'chip',
+            label: '트리거 입력 · key',
+            source: '트리거 입력',
+            field: 'key',
+            origin: 'trigger',
+          },
+        ],
+      },
     ]);
     expect(section(cardOf(plugin('p', { use: 'jira/comment' })), '입력')).toBe(
       undefined,
@@ -330,11 +424,10 @@ describe('has nodeCard with plugin node', () => {
       plugin('p', {
         use: 'telegram/send-message',
         profile: 'p-2',
-        pauseAfter: true,
       }),
     );
     expect(section(card, '프로필')?.rows).toEqual([{ value: 'Team bot' }]);
-    expect(section(card, '완료 후')?.rows).toEqual([{ value: '확인 요청' }]);
+    expect(section(card, '완료 후')).toBeUndefined();
     expect(
       section(cardOf(plugin('p', { profile: 'gone' })), '프로필')?.rows,
     ).toEqual([{ value: 'gone' }]);
@@ -355,7 +448,7 @@ describe('has nodeCard with plugin node', () => {
 });
 
 describe('nodeCard: row count', () => {
-  it(`shows up to ${MAX_ROWS} rows per group, rest reduced to N others`, () => {
+  it(`keeps all rows beyond the ${MAX_ROWS}-row preview`, () => {
     const properties = Object.fromEntries(
       Array.from({ length: 8 }, (_, index) => [
         `p${index}`,
@@ -371,8 +464,10 @@ describe('nodeCard: row count', () => {
       'p2',
       'p3',
       'p4',
+      'p5',
+      'p6',
+      'p7',
     ]);
-    expect(output.more).toBe(3);
   });
 });
 
@@ -424,6 +519,40 @@ describe('individual trigger and start block', () => {
       ).subtitle,
     ).toBe('jira/issues');
   });
+  it('keeps trigger mappings above multiline sources and marks item references', () => {
+    const card = triggerCard(
+      {
+        id: 'pick',
+        on: 'manual',
+        from: { values: ['First', 'Second'] },
+        input: 'item.path',
+      },
+      { t, catalog },
+    );
+    expect(card.sections.map((s) => s.kind)).toEqual([
+      'trigger',
+      'mapping',
+      'values',
+    ]);
+    expect(card.sections[1]?.rows[0]?.parts).toMatchObject([
+      { kind: 'chip', origin: 'trigger', label: 'item.path' },
+    ]);
+    expect(card.sections[2]?.rows[0]?.value).toBe('First\nSecond');
+    const fixed = triggerCard(
+      {
+        id: 'fixed',
+        on: 'cron',
+        cron: '0 9 * * *',
+        input: { value: 'One\nTwo' },
+      },
+      { t, catalog },
+    );
+    expect(fixed.sections[1]).toMatchObject({
+      kind: 'text',
+      rows: [{ value: 'One\nTwo' }],
+    });
+  });
+
   it('returns task unit and output format from start block', () => {
     const input = {
       type: 'object',
@@ -434,7 +563,7 @@ describe('individual trigger and start block', () => {
       { name: 'pr', code: true, value: 'PR 주소', quiet: true },
     ]);
     expect(single.subtitle).toBe('항목당 작업 1개');
-    expect(cardHeight(single)).toBe(NODE_HEIGHT);
+    expect(cardHeight(single)).toBeGreaterThan(NODE_HEIGHT);
     const batch = startCard(definitionOf({ input, taskMode: 'batch' }), t);
     expect(batch.sections[0]?.rows).toEqual([{ value: '객체 배열' }]);
     expect(batch.subtitle).toBe('호출당 작업 1개');
@@ -454,19 +583,17 @@ describe('cardHeight', () => {
     );
   });
 
-  it('increases height by amount of line between body and group', () => {
-    // Title 34 + top and bottom padding 24 + body (one line 32 + spacing 10) + two rows (session, output) with a
-    // line between the group 13 + spacing 0.
-    expect(cardHeight(cardOf(agent('a')))).toBe(
-      24 + 34 + 42 + 10 + 18 + 13 + 18,
+  it('includes labeled prompt height and caps the preview at four lines', () => {
+    const height = (prompt: string) =>
+      cardHeight(cardOf(agent('a', { prompt })));
+    expect(height('One\nTwo\nThree\nFour')).toBe(height('One') + 60);
+    expect(height('One\nTwo\nThree\nFour\nFive')).toBe(
+      height('One\nTwo\nThree\nFour'),
     );
-    expect(
-      cardHeight(cardOf(agent('a', { prompt: 'One\nTwo\nThree\nFour' }))),
-    ).toBe(24 + 34 + 10 + 14 + 54 + 10 + 18 + 13 + 18);
   });
 
-  it('sets output point height to center between title line and condition expression box', () => {
-    expect(HANDLE_Y).toBe(12 + 34 / 2);
-    expect(FALSE_HANDLE_Y).toBe(12 + 34 + 10 + 32 / 2);
+  it('keeps the connection ports independent of wrapped text', () => {
+    expect(HANDLE_Y).toBe(29);
+    expect(switchHandleY(1)).toBe(136);
   });
 });

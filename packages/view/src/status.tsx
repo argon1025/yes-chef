@@ -55,6 +55,8 @@ export function stateLabel(t: Translate, task: TaskStateLike) {
 }
 
 export function stateCaption(t: Translate, task: TaskStateLike) {
+  if (task.reason === 'question' && task.current?.review) return t('review.title');
+  if (task.reason === 'question' && task.current?.composition) return t('compose.title');
   const reason = displayReason(task);
   if (reason === 'question' || reason === 'approval' || reason === 'review') return t(`tasks.label.${reason}`);
   if (reason === 'error' || reason === 'undeclared') return t(`reason.${reason}`);

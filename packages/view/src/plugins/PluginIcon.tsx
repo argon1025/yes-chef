@@ -12,6 +12,7 @@ export interface PluginIconProps {
   size?: number;
   /** Shows the icon in a box, which the image fills completely. Without an icon, the box holds the default one. */
   tile?: boolean;
+  fallback?: Icons.LucideIcon;
   className?: string;
 }
 
@@ -28,7 +29,7 @@ function iconSource({ plugin, node, source }: PluginIconProps) {
  * is not read.
  */
 export function PluginIcon(props: PluginIconProps) {
-  const { size = 16, tile = false, className } = props;
+  const { size = 16, tile = false, className, fallback: Fallback = Icons.Puzzle } = props;
   const src = iconSource(props);
   const [failed, setFailed] = useState<string | null>(null);
   // The corners of the box scale proportionally to the size. If the icon image's corners are smaller than the
@@ -37,14 +38,14 @@ export function PluginIcon(props: PluginIconProps) {
 
   if (src === null || failed === src) {
     if (!tile) {
-      return <Icons.Puzzle size={size} className={cx('shrink-0', className)} />;
+      return <Fallback size={size} className={cx('shrink-0', className)} />;
     }
     return (
       <span
         className={cx('grid shrink-0 place-items-center border border-w-line bg-w-sunken text-w-fg-3', className)}
         style={{ ...box, width: size, height: size }}
       >
-        <Icons.Puzzle size={Math.round(size / 2)} />
+        <Fallback size={Math.round(size / 2)} />
       </span>
     );
   }

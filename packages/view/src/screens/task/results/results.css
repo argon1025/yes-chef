@@ -1,0 +1,105 @@
+@reference '../../../index.css';
+
+.w-detail:not([data-narrow]):not([data-sidebar='false'])
+  .w-detail-body:has([data-composing]) {
+  grid-template-columns: clamp(242px, 24%, 320px) minmax(0, 1fr);
+}
+.cp-gallery {
+  @apply grid min-w-0 gap-2;
+  grid-template-columns: repeat(auto-fill, minmax(min(116px, 100%), 1fr));
+}
+.cp-attachment {
+  @apply block min-w-0 overflow-hidden rounded-w border border-w-line bg-w-panel text-left transition-colors hover:border-w-line-2 hover:bg-w-hover;
+}
+.cp-attachment > span:last-child {
+  @apply px-2 py-1.5 text-w-sm font-medium text-w-fg-2;
+}
+.cp-thumbnail {
+  @apply flex aspect-[5/4] w-full items-center justify-center overflow-hidden bg-w-sunken text-w-fg-3;
+}
+.cp-thumbnail img {
+  @apply h-full w-full object-contain;
+}
+.cp-preview {
+  @apply min-h-0 flex-1 overflow-auto overscroll-contain bg-w-sunken p-4;
+}
+.cp-canvas {
+  @apply grid min-h-0 w-full flex-1 place-items-center;
+  container-type: size;
+}
+.cp-image {
+  @apply relative overflow-hidden;
+}
+.cp-image[data-select='true'] {
+  @apply cursor-crosshair touch-none select-none;
+}
+.cp-image img {
+  @apply pointer-events-none block;
+  max-height: 100cqh;
+  max-width: 100cqw;
+}
+.cp-marker {
+  @apply pointer-events-none absolute inset-0;
+}
+.cp-marker[data-active='true'] {
+  @apply z-10;
+}
+.cp-area {
+  @apply absolute rounded-sm border-2 border-w-blue/80 bg-w-blue/10;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 28%);
+}
+.cp-marker[data-active='true'] .cp-area {
+  @apply border-white bg-w-blue/15;
+  box-shadow: 0 0 0 1.5px var(--color-w-blue);
+}
+.cp-marker[data-draft='true'] .cp-area {
+  box-shadow:
+    0 0 0 1.5px var(--color-w-blue),
+    0 0 0 100vmax rgb(0 0 0 / 18%);
+}
+.cp-pin {
+  @apply absolute inline-grid size-6 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border-2 border-white text-xs font-semibold text-white;
+  background: #2768dc;
+  box-shadow: 0 1px 5px rgb(0 0 0 / 35%);
+}
+button.cp-pin {
+  @apply pointer-events-auto cursor-pointer;
+}
+.cp-marker[data-active='true'] .cp-pin,
+.cp-pin:hover {
+  background: #144db8;
+  box-shadow:
+    0 0 0 4px rgb(44 116 255 / 40%),
+    0 2px 5px rgb(0 0 0 / 25%);
+}
+.cp-marker[data-draft='true'] .cp-pin {
+  background: #24262f;
+}
+.cp-page {
+  @apply select-text;
+}
+.cp-raw {
+  @apply font-w-mono text-[13px] leading-6 wrap-anywhere whitespace-pre-wrap select-text;
+}
+.cp-document mark {
+  @apply cursor-pointer rounded-sm bg-w-blue/15 text-w-fg underline decoration-w-blue/70 underline-offset-4;
+}
+.cp-document mark[data-active='true'] {
+  @apply bg-w-amber/30 decoration-w-amber;
+}
+.cp-table button[data-marked='true'] {
+  @apply underline decoration-w-blue decoration-2 underline-offset-4;
+}
+.cp-table {
+  @apply border-collapse bg-w-panel;
+}
+.cp-table td {
+  @apply border border-w-line;
+}
+.cp-table button {
+  @apply block min-h-8 w-full min-w-10 px-2 py-1 text-left whitespace-pre;
+}
+.cp-table button:enabled:hover,
+.cp-table button[aria-pressed='true'] {
+  @apply bg-w-blue/15 text-w-blue;
+}

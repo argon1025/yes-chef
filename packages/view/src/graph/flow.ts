@@ -12,40 +12,24 @@ import type { SessionGroup } from './session-groups';
 
 export type Mark = 'error' | 'warning';
 
-export type OutputSlot = 'next' | 'true' | 'false' | `case:${string}`;
+export type OutputSlot = 'next' | `case:${string}`;
 
 export function outputSlots(node?: NodeDefinition): OutputSlot[] {
   if (node?.type === 'end') return [];
-  if (node?.type === 'condition') return ['true', 'false'];
   if (node?.type === 'switch') return [...node.cases.map((entry) => `case:${entry.id}` as const), 'case:default'];
   return ['next'];
 }
 export function branchOf(slot?: string | null) {
-  return slot?.startsWith('case:') ? slot.slice(5) : slot === 'true' ? true : slot === 'false' ? false : undefined;
+  return slot?.startsWith('case:') ? slot.slice(5) : undefined;
 }
-export function branchLabel(node: NodeDefinition | undefined, when: boolean | string | undefined, t: Translate) {
-  if (when === undefined) return null;
-  if (typeof when === 'boolean') return t(when ? 'form.true' : 'form.false');
-  if (when === 'default') return t('switch.default');
-  if (node?.type !== 'switch') return null;
-  const value = node.cases.find((entry) => entry.id === when)?.value;
-  if (value === '' || value === undefined) return '—';
-  if (
-    typeof value === 'string' &&
-    (value === t('switch.default') || node.cases.some((entry) => entry.value === Number(value)))
-  ) {
-    return JSON.stringify(value);
-  }
-  return String(value);
-}
-
-type CardData = { plugins?: PluginIndex; mark?: Mark; card: NodeCard; free: OutputSlot[] };
+import { branchLabel } from '../workflow';
+type CardData = { source?: string; plugins?: PluginIndex; mark?: Mark; card: NodeCard; free: OutputSlot[] };
 type NodeData = CardData & { node: NodeDefinition; kind: string; session?: { tone: Tone; label: string } };
 type EntryData = CardData & { node?: never; session?: never; title: string };
 type WorkflowFlowNode = Node<NodeData, 'workflow'>;
 type EntryFlowNode = Node<EntryData, 'trigger' | 'start'>;
 export type FlowNode = WorkflowFlowNode | EntryFlowNode;
-export type FlowEdge = Edge<{ label: string | null; lane: number | null }, 'workflow'>;
+export type FlowEdge = Edge<{ label: string | null; lane: number | null; repeat?: boolean }, 'workflow'>;
 
 type PluginTitle = (use: string) => string | undefined;
 
@@ -59,7 +43,9 @@ export function freeOutputs(
   node: NodeDefinition,
   out = definition.edges.filter((edge) => edge.from === node.id),
 ): OutputSlot[] {
-  return outputSlots(node).filter((slot) => !out.some((edge) => slot === 'next' || edge.when === branchOf(slot)));
+  return outputSlots(node).filter(
+    (slot) => !out.some((edge) => !edge.repeat && (slot === 'next' || edge.when === branchOf(slot))),
+  );
 }
 
 const NO_CATALOG = indexPlugins();
@@ -119,6 +105,7 @@ export function toTriggerNodes(definition: WorkflowDefinition, options: NodeOpti
         title: triggerLabel(trigger, t, definition.triggers),
         mark,
         card: triggerCard(trigger, { t, catalog }),
+        ...(trigger.from && 'use' in trigger.from && { source: trigger.from.use, plugins: catalog }),
         free: [],
       },
       ariaLabel: ariaLabel(triggerCaption(trigger, t, definition.triggers), mark, t),
@@ -178,22 +165,23 @@ export function toFlowEdges(
   const { selectedEdges, editable, t, lanes = {} } = options;
   const selected = new Set(selectedEdges);
   const { start, links } = diagramEdges(definition);
-  const edges = [...start, ...links].map(({ id, from, to, source, target, when }): FlowEdge => {
+  const edges = [...start, ...links].map(({ id, from, to, source, target, when, repeat }): FlowEdge => {
     const names = { from: source ? nodeName(source) : t('start.title'), to: nodeName(target) };
-    const label = branchLabel(source, when, t);
+    const branch = branchLabel(source, when, t);
+    const label = repeat ? t('repeat.label') : branch;
     return {
       id,
       type: 'workflow',
       source: from,
       target: to,
-      sourceHandle: when === undefined ? null : typeof when === 'string' ? 'case:' + when : String(when),
+      sourceHandle: when === undefined ? null : 'case:' + when,
       markerEnd: { type: MarkerType.ArrowClosed, width: 16, height: 16 },
       selected: selected.has(id),
       selectable: editable,
       focusable: editable,
       deletable: editable,
-      reconnectable: editable ? 'target' : false,
-      data: { label, lane: lanes[id] ?? null },
+      reconnectable: editable && !repeat ? 'target' : false,
+      data: { label, lane: lanes[id] ?? null, ...(repeat && { repeat: true }) },
       ariaLabel: label === null ? t('graph.edgeLabel', names) : t('graph.edgeBranchLabel', { ...names, branch: label }),
     };
   });

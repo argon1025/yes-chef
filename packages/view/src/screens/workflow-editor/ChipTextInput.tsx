@@ -1,4 +1,16 @@
-import { useEffect, useImperativeHandle, useLayoutEffect, useRef, type KeyboardEvent, type Ref } from 'react';
+import { createPortal } from 'react-dom';
+import { ReferenceLabel } from '../../graph/NodeIcon';
+import type { ReferencePart } from '../../workflow';
+import {
+  useCallback,
+  useState,
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  type KeyboardEvent,
+  type Ref,
+} from 'react';
 import { cx } from '../../ui';
 import { placeCaret, readEditor, selectionRange, syncFiller, writeParts } from './chip-dom';
 import { chipAt, partsKey, partsLength, spliceParts, type ValuePart } from './value';
@@ -22,7 +34,7 @@ interface ChipTextInputProps {
   onMention?(): void;
   parts: readonly ValuePart[];
   onChange(parts: ValuePart[]): void;
-  chipLabel(ref: string): string;
+  reference(ref: string): ReferencePart;
   chipProblem(ref: string): boolean;
   problemTitle: string;
   className?: string;
@@ -32,18 +44,31 @@ interface ChipTextInputProps {
 // break, and paste operations work on tokens.
 export function ChipTextInput({ ref, parts, onMention, ...props }: ChipTextInputProps) {
   const root = useRef<HTMLDivElement>(null);
+  // The browser owns editable text. React owns only the labels inside the atomic, noneditable spans.
+  const [chips, setChips] = useState<HTMLElement[]>([]);
   const composing = useRef(false);
   const caret = useRef<ReturnType<typeof selectionRange>>(null);
   // Invalid drafts remain in the DOM until the parent value changes.
   const shown = useRef<string | null>(null);
   const given = useRef<string | null>(null);
 
-  function decorate(chip: HTMLElement, id: string) {
-    const label = props.chipLabel(id);
-    if (chip.textContent !== label) chip.textContent = label;
-    if (chip.toggleAttribute('data-problem', props.chipProblem(id))) chip.title = props.problemTitle;
-    else chip.removeAttribute('title');
-  }
+  const { chipProblem, problemTitle } = props;
+  const decorate = useCallback(
+    (chip: HTMLElement, id: string) => {
+      if (chip.toggleAttribute('data-problem', chipProblem(id))) chip.title = problemTitle;
+      else chip.removeAttribute('title');
+    },
+    [chipProblem, problemTitle],
+  );
+
+  // A paste or a selection replacement can rebuild the DOM without changing the saved value.
+  const syncChips = useCallback(
+    (el: HTMLElement) => {
+      const next = Array.from(el.querySelectorAll<HTMLElement>('[data-ref]'));
+      if (next.length !== chips.length || next.some((chip, index) => chip !== chips[index])) setChips(next);
+    },
+    [chips],
+  );
 
   useLayoutEffect(() => {
     const el = root.current;
@@ -57,16 +82,18 @@ export function ChipTextInput({ ref, parts, onMention, ...props }: ChipTextInput
       shown.current = key;
       el.toggleAttribute('data-empty', parts.length === 0);
       if (at) placeCaret(el, Math.min(at.end, partsLength(parts)));
+      syncChips(el);
     } else {
-      el.querySelectorAll<HTMLElement>('[data-ref]').forEach((chip) => decorate(chip, chip.dataset.ref!));
+      chips.forEach((chip) => decorate(chip, chip.dataset.ref!));
     }
-  });
+  }, [parts, chips, decorate, syncChips]);
 
   function remember() {
     if (root.current && !composing.current) caret.current = selectionRange(root.current) ?? caret.current;
   }
 
   function publish(el: HTMLElement, next: ValuePart[], at?: number) {
+    syncChips(el);
     if (at !== undefined) {
       placeCaret(el, at);
       caret.current = { start: at, end: at };
@@ -150,45 +177,50 @@ export function ChipTextInput({ ref, parts, onMention, ...props }: ChipTextInput
   }
 
   return (
-    <div
-      ref={root}
-      id={props.id}
-      role="textbox"
-      aria-multiline="true"
-      aria-labelledby={props.labelledBy}
-      aria-describedby={props.describedBy}
-      aria-invalid={props.invalid ? true : undefined}
-      aria-placeholder={props.placeholder}
-      data-placeholder={props.placeholder}
-      contentEditable
-      suppressContentEditableWarning
-      spellCheck={false}
-      autoCorrect="off"
-      autoCapitalize="off"
-      className={cx('w-input vf-editor', props.className)}
-      onInput={(event) => {
-        if (!composing.current) commit(event.currentTarget, event.nativeEvent as InputEvent);
-      }}
-      onCompositionStart={() => {
-        composing.current = true;
-      }}
-      onCompositionEnd={(event) => {
-        composing.current = false;
-        commit(event.currentTarget);
-      }}
-      onKeyDown={onKeyDown}
-      onKeyUp={remember}
-      onMouseUp={remember}
-      onSelect={remember}
-      onFocus={remember}
-      onBlur={remember}
-      onPaste={(event) => {
-        event.preventDefault();
-        if (composing.current) return;
-        const text = event.clipboardData.getData('text/plain').replace(/\r\n?/g, '\n');
-        if (text !== '') insert({ kind: 'text', text });
-      }}
-      onDrop={(event) => event.preventDefault()}
-    />
+    <>
+      <div
+        ref={root}
+        id={props.id}
+        role="textbox"
+        aria-multiline="true"
+        aria-labelledby={props.labelledBy}
+        aria-describedby={props.describedBy}
+        aria-invalid={props.invalid ? true : undefined}
+        aria-placeholder={props.placeholder}
+        data-placeholder={props.placeholder}
+        contentEditable
+        suppressContentEditableWarning
+        spellCheck={false}
+        autoCorrect="off"
+        autoCapitalize="off"
+        className={cx('w-input vf-editor', props.className)}
+        onInput={(event) => {
+          if (!composing.current) commit(event.currentTarget, event.nativeEvent as InputEvent);
+        }}
+        onCompositionStart={() => {
+          composing.current = true;
+        }}
+        onCompositionEnd={(event) => {
+          composing.current = false;
+          commit(event.currentTarget);
+        }}
+        onKeyDown={onKeyDown}
+        onKeyUp={remember}
+        onMouseUp={remember}
+        onSelect={remember}
+        onFocus={remember}
+        onBlur={remember}
+        onPaste={(event) => {
+          event.preventDefault();
+          if (composing.current) return;
+          const text = event.clipboardData.getData('text/plain').replace(/\r\n?/g, '\n');
+          if (text !== '') insert({ kind: 'text', text });
+        }}
+        onDrop={(event) => event.preventDefault()}
+      />
+      {chips.map((chip, index) =>
+        createPortal(<ReferenceLabel part={props.reference(chip.dataset.ref!)} />, chip, String(index)),
+      )}
+    </>
   );
 }

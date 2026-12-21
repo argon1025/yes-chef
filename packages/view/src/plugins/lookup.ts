@@ -1,9 +1,7 @@
 import type { PluginInfo, PluginProfileType, ProfileInfo } from '@yes-chef/core/api';
 
-export function splitUse(use: string): { plugin: string; name: string } | null {
-  const match = /^([A-Za-z0-9_-]+)\/([A-Za-z0-9_-]+)$/.exec(use);
-  return match ? { plugin: match[1]!, name: match[2]! } : null;
-}
+import { splitUse } from '@yes-chef/workflow';
+export { splitUse };
 
 export type PluginIndex = ReturnType<typeof indexPlugins>;
 

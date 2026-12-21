@@ -10,7 +10,7 @@ import { kindOf } from '../triggers/index.js';
 import { inputProblems } from '../triggers/input.js';
 import { fixedItems, itemInput, newItems, parseItems, sourceKey } from '../triggers/items.js';
 import { validateValue } from '../json-schema.js';
-import type * as W from '../workflow/types.js';
+import type * as W from '@yes-chef/workflow';
 import { triggerKey, workflowLock, type WorkflowExecution } from './runtime.js';
 import { AgentTurn, reminders, type DeclareCommand } from './turn.js';
 import { runNotFound } from './types.js';

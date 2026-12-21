@@ -110,7 +110,7 @@ describe('TriggerControl', () => {
     },
   );
 
-  it('shows trigger type and name, CLI call allows copying command, Cron shows cron expression', async () => {
+  it('shows the trigger type and name and copies the command and cron expression', async () => {
     const user = userEvent.setup();
     const button = setup([cron, manual, cli, list]);
     expect(button).toHaveAttribute('aria-expanded', 'false');
@@ -122,8 +122,8 @@ describe('TriggerControl', () => {
     expect(
       within(panel)
         .getAllByRole('button')
-        .map((item) => item.textContent),
-    ).toEqual(['직접 입력', '목록 선택 My PRs', '복사']);
+        .map((item) => item.getAttribute('aria-label') ?? item.textContent),
+    ).toEqual(['직접 입력', '목록 선택 My PRs', 'cron 표현식 복사', '복사']);
     // Focus on the initial selection
     expect(
       within(panel).getByRole('button', { name: '직접 입력' }),
@@ -137,6 +137,10 @@ describe('TriggerControl', () => {
       within(panel).getByText('yes-chef trigger pr-review'),
     ).toBeInTheDocument();
 
+    await user.click(
+      within(panel).getByRole('button', { name: 'cron 표현식 복사' }),
+    );
+    expect(await navigator.clipboard.readText()).toBe('0 3 * * *');
     await user.click(within(panel).getByRole('button', { name: '복사' }));
 
     expect(await navigator.clipboard.readText()).toBe(
@@ -233,7 +237,7 @@ describe('TriggerControl', () => {
     expect(panel).toHaveTextContent(
       '직접 입력이나 목록 선택으로 실행할 수 있는 트리거가 없습니다.',
     );
-    expect(within(panel).getAllByRole('button')).toHaveLength(1); // Copy
+    expect(within(panel).getAllByRole('button')).toHaveLength(2); // Copy command and cron expression
     expect(
       within(panel).getByText('yes-chef trigger pr-review'),
     ).toBeInTheDocument();

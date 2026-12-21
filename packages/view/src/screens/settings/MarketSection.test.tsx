@@ -124,5 +124,11 @@ it('explains the runtime override and hides editing controls', async () => {
   expect(
     await screen.findByText(/YES_CHEF_PLUGIN_MARKETS/),
   ).toBeInTheDocument();
-  expect(screen.queryByRole('button')).toBeNull();
+  const user = userEvent.setup();
+  const copy = screen.getByRole('button', {
+    name: 'Official 저장소 주소 복사',
+  });
+  expect(screen.getAllByRole('button')).toEqual([copy]);
+  await user.click(copy);
+  expect(await navigator.clipboard.readText()).toBe(official.url);
 });

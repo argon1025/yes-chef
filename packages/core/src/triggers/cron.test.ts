@@ -1,10 +1,7 @@
 import type { Cron, CronCallback, CronOptions } from 'croner';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type {
-  TriggerDefinition,
-  ValidateContext,
-  WorkflowDefinition,
-} from '../workflow/types.js';
+import type { TriggerDefinition, WorkflowDefinition } from '@yes-chef/workflow';
+import type { ValidateContext } from '../workflow/types.js';
 import { checkCron, createCronScheduler } from './scheduler.js';
 import { cronKind } from './cron.js';
 import type { CronScheduler } from './types.js';

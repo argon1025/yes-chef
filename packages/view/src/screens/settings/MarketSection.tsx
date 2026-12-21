@@ -2,7 +2,7 @@ import { useId, useState } from 'react';
 import type { PluginMarket, MarketChange } from '@yes-chef/core/api';
 import { useChangeMarket, useMarketSettings } from '../../api';
 import { errorText, useLanguage, useT } from '../../i18n';
-import { Alert, Badge, Button, Icons, Input, Menu, QueryStatus } from '../../ui';
+import { Alert, Badge, Button, CopyButton, Icons, Input, Menu, QueryStatus } from '../../ui';
 import { Dialog } from '../../ui/Dialog';
 import { Section } from './parts';
 
@@ -27,10 +27,11 @@ export function MarketSection() {
                 const name = lang === 'en' && market.nameEn ? market.nameEn : market.name;
                 return (
                   <div key={market.id} className="flex items-center justify-between gap-3 py-2.5">
-                    <div className="min-w-0">
+                    <div className="min-w-0 flex-1">
                       <p className="font-medium wrap-anywhere">{name}</p>
-                      <p className="mt-1 text-w-sm wrap-anywhere text-w-fg-3 select-all">{market.url}</p>
+                      <p className="mt-1 text-w-sm wrap-anywhere text-w-fg-3">{market.url}</p>
                     </div>
+                    <CopyButton text={market.url} label={t('stores.copy', { name })} />
                     {data.defaults.includes(market) ? (
                       <Badge className="shrink-0">{t(data.custom ? 'stores.default' : 'stores.managed')}</Badge>
                     ) : (

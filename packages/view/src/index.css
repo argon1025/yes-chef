@@ -52,7 +52,7 @@
   }
 
   body {
-    @apply m-0 overscroll-none bg-w-page font-w text-w-base font-[450] tracking-[-0.01em] text-w-fg tabular-nums;
+    @apply m-0 overscroll-none bg-w-page font-w text-w-base font-[450] tracking-[-0.01em] text-w-fg tabular-nums select-none;
     text-rendering: optimizeLegibility;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
@@ -74,6 +74,18 @@
   button:not(:disabled),
   [role='button']:not([aria-disabled='true']) {
     cursor: pointer;
+  }
+
+  input,
+  textarea,
+  [contenteditable='true'],
+  [contenteditable='plaintext-only'] {
+    user-select: text;
+  }
+
+  a,
+  img {
+    -webkit-user-drag: none;
   }
 
   ::selection {
@@ -185,17 +197,47 @@
     transition: transform var(--w-motion);
   }
 
+  .w-icon-options {
+    @apply grid gap-1.5 pt-2;
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+  }
+  .w-icon-colors {
+    grid-template-columns: none;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+  }
+  .w-icon-options label {
+    @apply grid h-9 cursor-pointer place-items-center rounded-w border border-transparent text-w-fg-2;
+    transition:
+      transform var(--w-motion),
+      background var(--w-motion),
+      color var(--w-motion);
+  }
+  .w-icon-options label:hover {
+    @apply bg-w-hover text-w-fg;
+    transform: translateY(-2px);
+  }
+  .w-icon-options label:has(:checked) {
+    color: var(--tone);
+    border-color: --alpha(var(--tone) / 45%);
+    background: --alpha(var(--tone) / 10%);
+  }
+  .w-icon-options label:has(:focus-visible) {
+    outline: 2px solid var(--color-w-blue);
+    outline-offset: 2px;
+  }
+  .w-icon-color span {
+    @apply grid size-[21px] place-items-center rounded-full bg-(--tone) text-w-panel;
+  }
+  .w-icon-options :checked + svg,
+  .w-icon-color :checked + span {
+    animation: w-pop var(--w-enter);
+  }
+
   .w-workflow-icon {
     @apply inline-grid shrink-0 place-items-center text-(--tone);
-    @apply rounded-[26%] border border-(--tone)/22;
-    background:
-      linear-gradient(
-        160deg,
-        --alpha(var(--tone) / 18%),
-        --alpha(var(--tone) / 8%)
-      ),
-      var(--color-w-panel);
-    box-shadow: var(--w-shadow-sm);
+    @apply rounded-[22%];
+    background: --alpha(var(--tone) / 17%);
   }
 
   /* Task line indented under workflow line. */
@@ -322,9 +364,83 @@
     @apply font-w-mono text-[12px] tracking-normal;
   }
 
+  .w-detail {
+    @apply flex h-full min-h-0 flex-col;
+  }
+  .w-detail-path {
+    @apply flex min-h-11 shrink-0 items-center gap-2 border-b border-w-line px-2.5 py-1;
+    container-type: inline-size;
+  }
+  .w-detail-path > a {
+    @apply max-w-[35%] truncate rounded-w-sm px-1 py-1 text-w-fg-2 hover:bg-w-hover;
+  }
+  .w-detail-body {
+    @apply grid min-h-0 flex-1 grid-rows-1;
+    grid-template-columns: clamp(270px, 31.5%, 438px) minmax(0, 1fr);
+  }
+  .w-detail-side {
+    @apply flex min-h-0 min-w-0 flex-col border-r border-w-line bg-w-panel;
+  }
+  .w-detail-scroll {
+    @apply flex min-h-0 flex-1 flex-col;
+  }
+  .w-detail-summary {
+    @apply max-h-[58%] shrink-0 overflow-y-auto overscroll-contain border-b border-w-line px-5 py-4 short:py-2;
+  }
+  .w-detail-summary dl {
+    @apply mt-4 grid grid-cols-[minmax(80px,35%)_minmax(0,1fr)] gap-x-2 gap-y-2 text-[12.5px] wrap-anywhere short:mt-2 short:gap-y-1;
+  }
+  .w-detail-summary dt {
+    @apply text-w-fg-3;
+  }
+  .w-detail:is([data-sidebar='false'], [data-narrow]) .w-detail-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .w-detail[data-sidebar='false'] .w-detail-side,
+  .w-detail[data-narrow][data-sidebar='true'] .w-detail-side + * {
+    display: none;
+  }
+  .w-detail[data-narrow] .w-detail-side {
+    @apply border-0;
+  }
+
   .w-scroll {
     scrollbar-width: thin;
     scrollbar-color: var(--color-w-line-2) transparent;
+  }
+
+  .w-composer-box {
+    @apply rounded-[14px] border border-w-line-2 bg-w-raised;
+    box-shadow: var(--w-shadow-card);
+    transition:
+      border-color var(--w-motion),
+      box-shadow var(--w-motion);
+  }
+
+  .w-composer-box:focus-within {
+    border-color: color-mix(
+      in srgb,
+      var(--color-w-blue) 70%,
+      var(--color-w-line-2)
+    );
+    box-shadow: var(--w-focus-ring), var(--w-shadow-card);
+  }
+
+  .w-composer-input {
+    @apply block max-h-[200px] min-h-[58px] w-full resize-none border-0 bg-transparent px-3.5 pt-3 pb-1 text-w-fg;
+    @apply text-[14px] leading-[21px];
+    field-sizing: content;
+    outline: none;
+  }
+
+  .w-composer-input::placeholder {
+    color: var(--color-w-fg-3);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .w-composer-box {
+      transition: none;
+    }
   }
 
   /* Input */
@@ -389,6 +505,30 @@
     @apply flex max-h-[80vh] w-full flex-col overflow-hidden rounded-w-lg border border-w-line-2 bg-w-raised;
     @apply shadow-(--w-shadow-dialog) outline-none;
     animation: w-rise var(--w-enter);
+  }
+  .w-backdrop-palette {
+    @apply px-4;
+    padding-top: clamp(24px, 20vh, 220px);
+    background: light-dark(rgb(23 27 44 / 0.12), rgb(0 0 6 / 0.27));
+  }
+  .w-dialog-palette {
+    @apply max-h-[72vh] max-w-[660px] rounded-[21px];
+    background: linear-gradient(
+      120deg,
+      --alpha(var(--color-w-overlay) / 86%),
+      --alpha(var(--color-w-raised-2) / 70%)
+    );
+    backdrop-filter: blur(30px) saturate(165%);
+    border-color: light-dark(rgb(255 255 255 / 0.82), rgb(255 255 255 / 0.17));
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.09),
+      0 0 0 1px rgb(0 0 0 / 0.1),
+      var(--w-shadow-dialog);
+  }
+  @media (prefers-reduced-transparency: reduce) {
+    .w-dialog-palette {
+      background: var(--color-w-overlay);
+    }
   }
   .w-dialog-head {
     @apply flex h-12 shrink-0 items-center gap-2 border-b border-w-line pr-2 pl-4;

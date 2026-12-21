@@ -21,10 +21,10 @@ const pluginTitle = (use: string) =>
 const definition = definitionOf({
   nodes: [
     agent('n1', { name: 'Review' }),
-    condition('n2', { name: 'Is it mine', left: 'n1.mine', right: true }),
+    condition('n2', { name: 'Is it mine', left: 'n1.mine' }),
     plugin('n3', { name: 'Report', use: 'telegram/send-message' }),
   ],
-  edges: edges('n1>n2', 'n2>n3:true', 'n2>ghost:false'),
+  edges: edges('n1>n2', 'n2>n3:match', 'n2>ghost:default'),
 });
 
 describe('freeOutputs', () => {
@@ -36,10 +36,10 @@ describe('freeOutputs', () => {
   it('keeps empty branches only when condition node has no connections', () => {
     const one = definitionOf({
       nodes: [condition('c'), agent('a')],
-      edges: edges('c>a:true'),
+      edges: edges('c>a:match'),
     });
 
-    expect(freeOutputs(one, one.nodes[0]!)).toEqual(['false']);
+    expect(freeOutputs(one, one.nodes[0]!)).toEqual(['case:default']);
     expect(freeOutputs(definition, definition.nodes[1]!)).toEqual([]);
   });
 });
@@ -47,7 +47,7 @@ describe('freeOutputs', () => {
 describe('nodeKind', () => {
   it('identifies agent and condition node types by name, plugin node by plugin name', () => {
     expect(nodeKind(agent('a'), t)).toBe('에이전트');
-    expect(nodeKind(condition('c'), t)).toBe('조건');
+    expect(nodeKind(condition('c'), t)).toBe('분기');
     expect(
       nodeKind(plugin('p', { use: 'telegram/send-message' }), t, pluginTitle),
     ).toBe('메시지 전송');
@@ -102,14 +102,17 @@ describe('toFlowNodes', () => {
     expect(nodes[2]?.data.mark).toBe('error');
     expect(nodes.map((node) => node.data.kind)).toEqual([
       '에이전트',
-      '조건',
+      '분기',
       '메시지 전송',
     ]);
   });
 
   it('holds subtitle and row data for card content', () => {
     expect(nodes[0]?.data.card.subtitle).toBe('에이전트 · claude · sonnet');
-    expect(nodes[1]?.data.card.body?.text).toBe('Review 결과 · mine = true');
+    expect(nodes[1]?.data.card.sections.map((s) => s.rows[0]?.value)).toEqual([
+      '{Review.mine}',
+    ]);
+    expect(nodes[1]?.data.card.branches).toBe(2);
     expect(nodes[2]?.data.card.subtitle).toBe('메시지 전송');
   });
 
@@ -254,7 +257,7 @@ describe('toFlowEdges', () => {
     expect(flowEdges.map((edge) => edge.id)).toEqual([
       START_EDGE_ID,
       'n1>n2',
-      'n2>n3:true',
+      'n2>n3:match',
       '@trigger:t1>entry',
     ]);
     expect(flowEdges.at(-1)).toMatchObject({
@@ -285,17 +288,17 @@ describe('toFlowEdges', () => {
           { ...definition, start },
           { selectedEdges: [], editable: true, t },
         ).map((edge) => edge.id),
-      ).toEqual(['n1>n2', 'n2>n3:true', '@trigger:t1>entry']);
+      ).toEqual(['n1>n2', 'n2>n3:match', '@trigger:t1>entry']);
     }
   });
 
   it('keeps conditional branch connections exiting branch output and appends true/false labels', () => {
     expect(flowEdges[2]).toMatchObject({
       source: 'n2',
-      sourceHandle: 'true',
+      sourceHandle: 'case:match',
       target: 'n3',
-      data: { label: '참' },
-      ariaLabel: 'Is it mine에서 Report까지, 참일 때',
+      data: { label: 'true' },
+      ariaLabel: 'Is it mine에서 Report까지, true일 때',
     });
     expect(flowEdges[1]).toMatchObject({
       sourceHandle: null,
@@ -315,7 +318,7 @@ describe('toFlowEdges', () => {
       selectedEdges: [],
       editable: false,
       t,
-      lanes: { 'n2>n3:true': 120 },
+      lanes: { 'n2>n3:match': 120 },
     });
 
     expect(routed.map((edge) => edge.data?.lane)).toEqual([

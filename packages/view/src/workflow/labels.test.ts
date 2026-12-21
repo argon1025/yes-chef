@@ -79,29 +79,29 @@ describe('bindingText', () => {
 
   it('reference shows as node name', () => {
     expect(bindingText(definition, 'agent_k3f9x2ab.summary', t)).toBe(
-      'Research 결과 · summary',
+      '{Research.summary}',
     );
   });
 
-  it('composition replaces {{reference}} placeholder with reference name in brackets', () => {
+  it('composition replaces {{reference}} placeholder with the display path in braces', () => {
     expect(
       bindingText(
         definition,
         { template: 'Result: {{agent_k3f9x2ab.summary}} ({{ input.pr }})' },
         t,
       ),
-    ).toBe('Result: [Research 결과 · summary] ([트리거 입력 · pr])');
+    ).toBe('Result: {Research.summary} ({트리거 입력.pr})');
   });
 
   it('composition field follows same rules as core: open {{, empty field shows as plain text', () => {
     expect(bindingText(definition, { template: '{{input}} {{ 끝' }, t)).toBe(
-      '[트리거 입력 · 텍스트] {{ 끝',
+      '{트리거 입력.텍스트} {{ 끝',
     );
     expect(bindingText(definition, { template: 'a {{}} b' }, t)).toBe(
       'a {{}} b',
     );
     expect(bindingText(definition, { template: '{{ghost x}}' }, t)).toBe(
-      '[ghost x · 전체]',
+      '{ghost x.전체}',
     );
   });
 
@@ -122,9 +122,21 @@ describe('promptParts', () => {
         t,
       ),
     ).toEqual([
-      { kind: 'chip', label: 'Research 결과 · url' },
+      {
+        kind: 'chip',
+        label: 'Research 결과 · url',
+        source: 'Research',
+        field: 'url',
+        origin: 'agent',
+      },
       { kind: 'text', text: '로 가서\n확인 (' },
-      { kind: 'chip', label: '트리거 입력 · pr' },
+      {
+        kind: 'chip',
+        label: '트리거 입력 · pr',
+        source: '트리거 입력',
+        field: 'pr',
+        origin: 'trigger',
+      },
       { kind: 'text', text: ', ' },
       // Empty slots have no target, so they remain as plain text.
       { kind: 'text', text: '{{}}' },
@@ -141,7 +153,7 @@ describe('promptParts', () => {
 });
 
 describe('promptText', () => {
-  it('string template prompt uses bracketed value names like input rows, line breaks are suppressed', () => {
+  it('keeps line breaks and the same placeholders as input rows', () => {
     expect(
       promptText(
         definition,
@@ -151,9 +163,7 @@ describe('promptText', () => {
         },
         t,
       ),
-    ).toBe(
-      '[Research 결과 · url]로 가서\n결과를 확인하세요 ([트리거 입력 · pr], {{}})',
-    );
+    ).toBe('{Research.url}로 가서\n결과를 확인하세요 ({트리거 입력.pr}, {{}})');
   });
 
   it('text prompts with {{ }} remain unchanged as text', () => {

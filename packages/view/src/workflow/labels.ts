@@ -1,8 +1,8 @@
+import { isFileSchema, BUILTIN_REFS, INPUT_REF, nodeById, parseTemplate } from '@yes-chef/workflow';
 import { isRecord } from '../json';
 import type { AgentNode, JsonSchema, NodeDefinition, TriggerDefinition, WorkflowDefinition } from '@yes-chef/core/api';
 import type { Translate } from '../i18n';
-import { BUILTIN_REFS, INPUT_REF, nodeById, nodeName } from './definition';
-import { parseTemplate } from './template';
+import { nodeName } from './definition';
 
 type RefParts =
   | { source: 'input'; id: string; property?: string }
@@ -18,25 +18,50 @@ export function refParts(definition: WorkflowDefinition, ref: string): RefParts 
   return node ? { source: 'node', id, node, ...property } : { source: 'unknown', id, ...property };
 }
 
+export type ReferencePart = {
+  kind: 'chip';
+  label: string;
+  origin?: NodeDefinition['type'] | 'trigger';
+  source?: string;
+  field?: string;
+};
+
+export function referencePath({ source, field, label }: ReferencePart): string {
+  return source && field !== undefined ? source + '.' + field : label;
+}
+
 export function refText(definition: WorkflowDefinition, ref: string, t: Translate): string {
+  return referencePart(definition, ref, t).label;
+}
+
+export function referencePart(definition: WorkflowDefinition, ref: string, t: Translate): ReferencePart {
   const builtin = BUILTIN_REFS.find((name) => name === ref);
-  if (builtin) return t(`builtin.${builtin}`);
-  if (ref.startsWith('$')) return ref;
+  if (ref.startsWith('$')) return { kind: 'chip', label: builtin ? t(`builtin.${builtin}`) : ref };
   const parts = refParts(definition, ref);
   if (parts.source === 'input') {
     const scope =
       parts.property ??
       t(definition.taskMode === 'batch' ? 'graph.type.array' : definition.input ? 'graph.ref.whole' : 'form.text');
-    return t('graph.ref.input') + ' · ' + scope;
+    const source = t('graph.ref.input');
+    return { kind: 'chip', origin: 'trigger', source, field: scope, label: source + ' · ' + scope };
   }
-  if (parts.source === 'unknown') return parts.id + ' · ' + (parts.property ?? t('graph.ref.whole'));
+  if (parts.source === 'unknown') {
+    const field = parts.property ?? t('graph.ref.whole');
+    return { kind: 'chip', source: parts.id, field, label: parts.id + ' · ' + field };
+  }
   const { node } = parts;
   const base = nodeName(node);
   const same = definition.nodes.filter((item) => nodeName(item) === base);
   const name = same.length > 1 ? base + ' (' + (same.indexOf(node) + 1) + ')' : base;
   const plain = node.type === 'agent' && !node.output;
   const scope = parts.property ?? t(plain ? 'graph.ref.body' : 'graph.ref.whole');
-  return t('graph.ref.node', { name }) + ' · ' + scope;
+  return {
+    kind: 'chip',
+    origin: node.type,
+    source: name,
+    field: scope,
+    label: t('graph.ref.node', { name }) + ' · ' + scope,
+  };
 }
 
 export function isTemplateBinding(binding: unknown): binding is { template: string } {
@@ -50,7 +75,7 @@ function isFixedBinding(binding: unknown): binding is { value: unknown } {
 const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim();
 
 export function bindingText(definition: WorkflowDefinition, binding: unknown, t: Translate): string {
-  if (typeof binding === 'string') return refText(definition, binding, t);
+  if (typeof binding === 'string') return partsText([referencePart(definition, binding, t)]);
   if (isTemplateBinding(binding)) {
     return oneLine(promptText(definition, binding, t));
   }
@@ -62,7 +87,7 @@ export function bindingText(definition: WorkflowDefinition, binding: unknown, t:
   return JSON.stringify(binding) ?? '';
 }
 
-export type PromptPart = { kind: 'text'; text: string } | { kind: 'chip'; label: string };
+export type PromptPart = { kind: 'text'; text: string } | ReferencePart;
 
 export function promptParts(definition: WorkflowDefinition, prompt: AgentNode['prompt'], t: Translate): PromptPart[] {
   if (typeof prompt === 'string') {
@@ -75,7 +100,7 @@ export function promptParts(definition: WorkflowDefinition, prompt: AgentNode['p
       : // Empty placeholders (`{{}}`) have no target, so they are left unchanged.
         part.ref === ''
         ? { kind: 'text', text: part.written }
-        : { kind: 'chip', label: refText(definition, part.ref, t) },
+        : referencePart(definition, part.ref, t),
   );
 }
 
@@ -84,7 +109,7 @@ export function promptText(definition: WorkflowDefinition, prompt: AgentNode['pr
 }
 
 export const partsText = (parts: readonly PromptPart[]) =>
-  parts.map((p) => (p.kind === 'text' ? p.text : `[${p.label}]`)).join('');
+  parts.map((p) => (p.kind === 'text' ? p.text : '{' + referencePath(p) + '}')).join('');
 
 export function triggerLabel(
   trigger: Pick<TriggerDefinition, 'name' | 'on'>,
@@ -106,6 +131,8 @@ export function triggerCaption(trigger: TriggerDefinition, t: Translate, all: re
 }
 
 export function schemaTypeLabel(schema: JsonSchema, t: Translate): string {
+  if (isFileSchema(schema)) return t('graph.type.file');
+  if (schema.type === 'array' && isFileSchema(schema.items)) return t('graph.type.files');
   if (Array.isArray(schema.enum) || 'const' in schema) return t('graph.type.enum');
   const type = Array.isArray(schema.type) ? schema.type.find((item) => item !== 'null') : schema.type;
   switch (type) {
@@ -125,4 +152,21 @@ export function schemaTypeLabel(schema: JsonSchema, t: Translate): string {
   if (isRecord(schema.properties)) return t('graph.type.object');
   if ('items' in schema) return t('graph.type.array');
   return t('graph.type.any');
+}
+
+export function branchLabel(node: NodeDefinition | undefined, when: string | undefined, t: Translate) {
+  if (when === undefined) return null;
+  if (when === 'default') return t('switch.default');
+  if (node?.type !== 'switch') return null;
+  const entry = node.cases.find((entry) => entry.id === when);
+  const value = entry?.value;
+  if (entry?.op) return [t(`condition.${entry.op}`), value === undefined ? '' : JSON.stringify(value)].join(' ').trim();
+  if (value === '' || value === undefined) return '—';
+  if (
+    typeof value === 'string' &&
+    (value === t('switch.default') || node.cases.some((entry) => entry.value === Number(value)))
+  ) {
+    return JSON.stringify(value);
+  }
+  return typeof value === 'string' ? value : JSON.stringify(value);
 }

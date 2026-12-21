@@ -1,10 +1,7 @@
-import type { AgentInfo, TaskLast, TaskRecord } from '@yes-chef/core/api';
+import type { TaskLast, TaskRecord } from '@yes-chef/core/api';
 import type { Language, Translate } from '../i18n';
 
 const SECOND = 1000;
-const MINUTE = 60 * SECOND;
-const HOUR = 60 * MINUTE;
-const DAY = 24 * HOUR;
 
 export function taskTriggerText(trigger: TaskRecord['trigger'], t: Translate) {
   const { on, selection } = trigger;
@@ -36,51 +33,6 @@ export function formatDuration(ms: number, t: Translate): string {
   return h > 0 ? t('tasks.duration.dh', { d: days, h }) : t('tasks.duration.d', { d: days });
 }
 
-const yearIfOther = (date: Date, now: number, timeZone?: string) => {
-  const format = timeZone ? new Intl.DateTimeFormat('en', { year: 'numeric', timeZone }) : null;
-  const same = format ? format.format(date) === format.format(now) : date.getFullYear() === new Date(now).getFullYear();
-  return same ? {} : { year: 'numeric' as const };
-};
-
-export function formatRelative(iso: string, now: number, t: Translate, language: Language, timeZone?: string): string {
-  const date = new Date(iso);
-  const diff = now - date.getTime();
-  if (diff < MINUTE) return t('tasks.time.now');
-  if (diff < HOUR) {
-    return t('tasks.time.minutes', { count: Math.floor(diff / MINUTE) });
-  }
-  if (diff < DAY) {
-    return t('tasks.time.hours', { count: Math.floor(diff / HOUR) });
-  }
-  return new Intl.DateTimeFormat(language, {
-    ...yearIfOther(date, now, timeZone),
-    month: 'short',
-    day: 'numeric',
-    timeZone,
-  }).format(date);
-}
-
-export function isSameDay(iso: string, now: number, timeZone?: string): boolean {
-  // Called once per task in the dashboard. Local date formatting is unnecessary for local dates
-  if (!timeZone) return new Date(iso).toDateString() === new Date(now).toDateString();
-  const day = new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit', timeZone });
-  return day.format(new Date(iso)) === day.format(now);
-}
-
-export function formatFinishedAt(iso: string, now: number, language: Language, timeZone?: string): string {
-  const date = new Date(iso);
-  const time = { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone } as const;
-  if (isSameDay(iso, now, timeZone)) {
-    return new Intl.DateTimeFormat(language, time).format(date);
-  }
-  return new Intl.DateTimeFormat(language, {
-    ...yearIfOther(date, now, timeZone),
-    month: 'numeric',
-    day: 'numeric',
-    ...time,
-  }).format(date);
-}
-
 const USD = new Intl.NumberFormat('en-US', {
   style: 'currency',
   currency: 'USD',
@@ -97,30 +49,13 @@ export function formatCost(usd: number): string {
   return USD.format(usd);
 }
 
-/** Progress to be displayed on the card */
-export interface ProgressPosition {
-  done: number;
-  position: number;
-  total: number;
-}
-
-export function progressOf(task: Pick<TaskRecord, 'progress' | 'current'>): ProgressPosition | null {
+export function progressOf(task: Pick<TaskRecord, 'progress' | 'current'>) {
   const { progress } = task;
   if (!progress || progress.total <= 0) return null;
   const total = progress.total;
   const done = Math.min(Math.max(progress.done, 0), total);
   const position = task.current?.done ? done : Math.min(done + 1, total);
-  return { done, position, total };
-}
-
-export function modelLabel(agents: readonly AgentInfo[] | undefined, agent: string | undefined, model: string): string {
-  if (!agents) return model;
-  const own = agents.find((item) => item.id === agent);
-  for (const item of own ? [own, ...agents] : agents) {
-    const found = item.models.find((option) => option.id === model);
-    if (found) return found.label;
-  }
-  return model;
+  return { position, total };
 }
 
 export function lastText(last: TaskLast, t: Translate): string {

@@ -2,14 +2,8 @@ import { messages } from '../errors.js';
 import { validateValue } from '../json-schema.js';
 import { isLiteral, parseRef } from '../workflow/refs.js';
 import { agentIssues, error, inputIssues, permitsProperty, profileIssues, warning } from '../workflow/rules.js';
-import {
-  ITEM_REF,
-  type FixedSource,
-  type TriggerDefinition,
-  type RuleIssue,
-  type ValidateContext,
-  type WorkflowDefinition,
-} from '../workflow/types.js';
+import { ITEM_REF, type FixedSource, type TriggerDefinition, type WorkflowDefinition } from '@yes-chef/workflow';
+import { type RuleIssue, type ValidateContext } from '../workflow/types.js';
 import { toText as fixedItemId } from '../json.js';
 
 export function fieldIssues({ on, cron, from, each, input, inputs }: TriggerDefinition) {

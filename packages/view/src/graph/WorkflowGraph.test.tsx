@@ -37,11 +37,11 @@ const STEP = NODE_WIDTH + COLUMN_GAP;
 const REVIEW = definitionOf({
   nodes: [
     agent('n1', { name: 'Review', agent: 'claude', model: 'opus' }),
-    condition('n2', { name: 'Is it mine', left: 'n1.mine', right: true }),
+    condition('n2', { name: 'Is it mine', left: 'n1.mine' }),
     agent('n3', { name: 'Fix' }),
     agent('n4', { name: 'Report' }),
   ],
-  edges: edges('n1>n2', 'n2>n3:true', 'n2>n4:false'),
+  edges: edges('n1>n2', 'n2>n3:match', 'n2>n4:default'),
 });
 
 /** Creates a new node in the graph using '+'; IDs are assigned sequentially as new1, new2, etc. */
@@ -51,8 +51,7 @@ function nodeMaker() {
     count += 1;
     const id = `new${count}`;
     if (choice.type === 'agent') return agent(id, { name: '새 에이전트' });
-    if (choice.type === 'condition') return condition(id, { name: '새 조건' });
-    if (choice.type === 'user-input')
+    if (choice.type === 'compose' || choice.type === 'review')
       return {
         id,
         type: choice.type,
@@ -156,7 +155,9 @@ describe('WorkflowGraph: view', () => {
           : { width: 800, height },
     });
     await draw(<WorkflowGraph definition={REVIEW} editable />);
-    await screen.findByText('42%');
+    await screen.findByText(
+      Math.round(((800 - 2 * 36) * 100) / (STEP * 4 + NODE_WIDTH)) + '%',
+    );
     const before = viewportOf();
     height -= 36;
     await remeasure();
@@ -172,6 +173,41 @@ describe('WorkflowGraph: view', () => {
     await remeasure();
     expect(viewportOf()).toBe(adjusted);
   });
+
+  it.each([false, true])(
+    'follows sidebar resizes in fit mode and preserves manual zoom (editable %s)',
+    async (editable) => {
+      let width = 1280;
+      stubFlowDom({
+        size: (el) =>
+          el.classList.contains('react-flow__node')
+            ? { width: NODE_WIDTH, height: NODE_HEIGHT }
+            : { width, height: 600 },
+      });
+      await draw(<WorkflowGraph definition={REVIEW} editable={editable} />);
+      const tools = within(screen.getByRole('group', { name: '그래프 조작' }));
+      const fitted = () =>
+        tools.findByText(
+          Math.round(((width - 72) * 100) / (STEP * 4 + NODE_WIDTH)) + '%',
+        );
+      await fitted();
+      width -= 188;
+      await remeasure();
+      await fitted();
+      const initial = viewportOf();
+      await userEvent.click(tools.getByRole('button', { name: '축소' }));
+      await waitFor(() => expect(viewportOf()).not.toBe(initial));
+      const manual = viewportOf();
+      width += 188;
+      await remeasure();
+      expect(viewportOf()).toBe(manual);
+      await userEvent.click(tools.getByRole('button', { name: '전체 보기' }));
+      await fitted();
+      width -= 188;
+      await remeasure();
+      await fitted();
+    },
+  );
 
   it('Returns nodes to original scale when expanding and then clicking full view', async () => {
     await draw(<WorkflowGraph definition={REVIEW} />);
@@ -192,6 +228,33 @@ describe('WorkflowGraph: view', () => {
     await tools.findByText(initial);
   });
 
+  it.each([
+    ['failed', '실패', 'red'],
+    ['done', '정상 종료', 'green'],
+  ] as const)(
+    'shows the %s outcome as colored text in both views',
+    async (outcome, label, tone) => {
+      const definition = definitionOf({
+        nodes: [{ id: 'finish', type: 'end', name: 'Finish', outcome }],
+      });
+      await draw(<WorkflowGraph definition={definition} />);
+      const node = nodeNamed('Finish');
+      fireEvent.click(
+        within(node).getByRole('button', { name: 'Finish 상세 보기' }),
+      );
+      const dialog = await screen.findByRole('dialog', { name: 'Finish' });
+      for (const container of [node, dialog]) {
+        const result = container.querySelector('[data-kind="result"] dd');
+        expect(result).toHaveTextContent(label);
+        expect(result?.querySelector('[data-tone]')).toHaveAttribute(
+          'data-tone',
+          tone,
+        );
+        expect(result?.querySelector('.w-dot, svg')).toBeNull();
+      }
+    },
+  );
+
   it('Displays node card with name, subtitle, body, settings, and output', async () => {
     await draw(<WorkflowGraph definition={REVIEW} />);
 
@@ -208,14 +271,119 @@ describe('WorkflowGraph: view', () => {
       '프롬프트 없음',
     );
     expect(review).toHaveTextContent('세션새 세션');
-    expect(review.querySelectorAll('.yc-node-label svg')).toHaveLength(2);
+    expect(review.querySelectorAll('.yc-node-label svg')).toHaveLength(3);
     expect(review).toHaveTextContent('출력텍스트 (Markdown)');
 
-    const mine = nodeNamed(/^조건 노드 Is it mine$/);
-    expect(mine.querySelector('.yc-node-body')).toHaveTextContent(
-      'Review 결과 · mine = true',
+    const mine = nodeNamed(/^분기 노드 Is it mine$/);
+    expect(mine).toHaveTextContent('비교 대상{Review.mine}');
+    expect(mine.querySelector('.yc-node-chip')).toHaveTextContent(
+      '{Review.mine}',
     );
-    expect(mine).toHaveTextContent('출력없음');
+    expect(mine).toHaveTextContent('true');
+    expect(mine).toHaveTextContent('그 외');
+  });
+
+  it('selects an editable card from its prompt and shows no detail overlays', async () => {
+    const onChange = vi.fn();
+    const onSelect = vi.fn();
+    const properties = Object.fromEntries(
+      Array.from({ length: 7 }, (_, i) => ['field' + i, { type: 'string' }]),
+    );
+    const nodes = [
+      agent('test', {
+        prompt: 'First\nSecond\nThird\nLast',
+        output: { type: 'object', properties },
+      }),
+    ];
+    await draw(
+      <WorkflowGraph
+        editable
+        onChange={onChange}
+        onSelect={onSelect}
+        definition={definitionOf({ nodes })}
+      />,
+    );
+    const node = within(nodeNamed(/^에이전트 노드 test$/));
+    expect(node.getByText('field6')).toBeInTheDocument();
+    expect(node.getByText(/Last/)).toHaveClass('line-clamp-4');
+    expect(node.queryByRole('button', { name: '2개 더 보기' })).toBeNull();
+    expect(
+      screen.queryAllByRole('button', { name: /상세 보기$/ }),
+    ).toHaveLength(0);
+    fireEvent.click(node.getByText(/Last/));
+    expect(onSelect).toHaveBeenLastCalledWith('test');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('shows complete brace references in one-line options and four-line text previews', async () => {
+    const plugins = pluginList();
+    const info = plugins.find((plugin) => plugin.id === 'chef-core')!;
+    info.nodes[0]!.input = {
+      type: 'object',
+      properties: {
+        title: { type: 'string' },
+        body: { type: 'string', 'x-multiline': true },
+      },
+    };
+    const nodes = [
+      agent('review', { name: 'Change review' }),
+      plugin('summary', {
+        inputs: {
+          title: 'review.approved',
+          body: {
+            template: 'First\nSecond\nThird\nFourth\n{{review.description}}',
+          },
+        },
+      }),
+    ];
+    await draw(
+      <Graph
+        catalog={indexPlugins(plugins)}
+        definition={definitionOf({ nodes, edges: edges('review>summary') })}
+      />,
+    );
+    const node = nodeNamed(/노드 summary$/);
+    const field = node.querySelector('.yc-option .yc-node-chip')!;
+    expect(field).toHaveTextContent('{Change review.approved}');
+    expect(field.querySelector('svg')).toHaveClass('lucide-bot');
+    const content = node.querySelector('.yc-node-body')!;
+    expect(content.firstElementChild).toHaveClass('line-clamp-4');
+    expect(content).toHaveTextContent('{Change review.description}');
+    fireEvent.click(
+      within(node).getByRole('button', { name: 'summary 상세 보기' }),
+    );
+    const dialog = await screen.findByRole('dialog', { name: 'summary' });
+    expect(dialog.querySelector('.line-clamp-4,.yc-option')).toBeNull();
+    expect(dialog).toHaveTextContent('{Change review.description}');
+  });
+
+  it('uses the source icon for plugin triggers and a flag for manual or missing sources', async () => {
+    const plugins = pluginList();
+    const source = plugins.find((plugin) => plugin.id === 'telegram')!
+      .sources[0]!;
+    source.icon = true;
+    const triggers = [
+      { id: 'files', on: 'manual', from: { use: source.use } },
+      { id: 'direct', on: 'manual' },
+    ] as const;
+    await draw(
+      <Graph
+        catalog={indexPlugins(plugins)}
+        definition={definitionOf({ triggers: [...triggers] })}
+      />,
+    );
+    const icons = document.querySelectorAll(
+      '.yc-node[data-type="trigger"] .yc-node-icon',
+    );
+    const img = icons[0]!.querySelector('img')!;
+    expect(img).toHaveAttribute(
+      'src',
+      '/api/plugins/telegram/icon?source=' + source.name,
+    );
+    expect(icons[1]?.querySelector('svg')).toBeTruthy();
+    fireEvent.error(img);
+    expect(icons[0]?.querySelector('svg')).toHaveClass('lucide-flag');
   });
 
   it('Renders reference placeholders as chips in string template prompt body', async () => {
@@ -236,17 +404,15 @@ describe('WorkflowGraph: view', () => {
 
     const body =
       nodeNamed(/^에이전트 노드 확인$/).querySelector('.yc-node-body');
-    expect(body).toHaveTextContent(
-      '주소 Research 결과 · url 로 가서 확인하세요',
-    );
+    expect(body).toHaveTextContent('주소 {Research.url} 로 가서 확인하세요');
     const chips = body?.querySelectorAll('.yc-node-chip') ?? [];
     expect([...chips].map((chip) => chip.textContent)).toEqual([
-      'Research 결과 · url',
+      '{Research.url}',
     ]);
-    // When the mouse hovers, the visible text is displayed in square brackets since chips cannot be rendered.
+    // The plain-text tooltip follows the same format without an icon.
     expect(body).toHaveAttribute(
       'title',
-      '주소 [Research 결과 · url] 로 가서 확인하세요',
+      '주소 {Research.url} 로 가서 확인하세요',
     );
     // The body of the prompt written as text does not include any chips.
     expect(
@@ -281,9 +447,36 @@ describe('WorkflowGraph: view', () => {
     );
     expect(values).toEqual([
       '프로필Team bot',
-      '입력채팅방 ID"42"텍스트Review 결과 · summary',
+      '입력채팅방 ID"42"텍스트{Review.summary}',
       '출력messageId숫자',
     ]);
+  });
+
+  it('renders only references as chips for plugin inputs, in the graph and the dialog', async () => {
+    const nodes = [
+      agent('a'),
+      plugin('send', {
+        inputs: {
+          title: { value: '[fixed]' },
+          body: { template: 'Go to {{a}} or {{input}}' },
+        },
+      }),
+    ];
+    await draw(
+      <WorkflowGraph
+        definition={definitionOf({ nodes, edges: edges('a>send') })}
+      />,
+    );
+    const node = nodeNamed(/노드 send$/);
+    const labels = (root: HTMLElement) =>
+      [...root.querySelectorAll('.yc-node-chip')].map((c) => c.textContent);
+    expect(labels(node)).toEqual(['{a.본문}', '{트리거 입력.텍스트}']);
+    fireEvent.click(
+      within(node).getByRole('button', { name: 'send 상세 보기' }),
+    );
+    const dialog = await screen.findByRole('dialog', { name: 'send' });
+    expect(labels(dialog)).toEqual(labels(node));
+    expect(dialog).toHaveTextContent('[fixed]');
   });
 
   it('Plugin node shows icon and name, with type as node name indicating minimal plugin usage', async () => {
@@ -404,12 +597,12 @@ describe('WorkflowGraph: view', () => {
     await draw(<WorkflowGraph definition={REVIEW} />);
 
     expect(
-      screen.getByRole('img', { name: 'Is it mine에서 Fix까지, 참일 때' }),
+      screen.getByRole('img', { name: 'Is it mine에서 Fix까지, true일 때' }),
     ).toBeInTheDocument();
     const labels = document.querySelectorAll('.yc-edge-label');
     expect([...labels].map((label) => label.textContent)).toEqual([
-      '참',
-      '거짓',
+      'true',
+      '그 외',
     ]);
   });
 
@@ -561,7 +754,7 @@ describe('WorkflowGraph edits a task', () => {
 
     const next = onChange.mock.lastCall?.[0] as WorkflowDefinition;
     expect(next.nodes.map((node) => node.id)).toEqual(['n1', 'n2', 'n4']);
-    expect(next.edges).toEqual(edges('n1>n2', 'n2>n4:false'));
+    expect(next.edges).toEqual(edges('n1>n2', 'n2>n4:default'));
     expect(
       screen.queryByRole('group', { name: /Fix/ }),
     ).not.toBeInTheDocument();
@@ -657,16 +850,16 @@ describe('WorkflowGraph edits a task', () => {
     await userEvent.keyboard('{Delete}');
 
     expect(onChange.mock.lastCall?.[0].edges).toEqual(
-      edges('n2>n3:true', 'n2>n4:false'),
+      edges('n2>n3:match', 'n2>n4:default'),
     );
 
     screen
-      .getByRole('group', { name: 'Is it mine에서 Fix까지, 참일 때' })
+      .getByRole('group', { name: 'Is it mine에서 Fix까지, true일 때' })
       .focus();
     await userEvent.keyboard('{Enter}');
     await userEvent.click(screen.getByRole('button', { name: '연결 삭제' }));
 
-    expect(onChange.mock.lastCall?.[0].edges).toEqual(edges('n2>n4:false'));
+    expect(onChange.mock.lastCall?.[0].edges).toEqual(edges('n2>n4:default'));
   });
 
   it('Connects when pressing output point and then input point of another node in sequence', async () => {
@@ -681,11 +874,11 @@ describe('WorkflowGraph edits a task', () => {
     });
     await draw(<Host initial={open} editable onChange={onChange} />);
 
-    await userEvent.click(handle('c', 'source', 'false'));
+    await userEvent.click(handle('c', 'source', 'case:default'));
     await userEvent.click(handle('b', 'target'));
 
     expect(onChange.mock.lastCall?.[0].edges).toEqual(
-      edges('a>c', 'c>b:false'),
+      edges('a>c', 'c>b:default'),
     );
   });
 
@@ -698,7 +891,7 @@ describe('WorkflowGraph edits a task', () => {
 
     expect(onChange).not.toHaveBeenCalled();
     expect(screen.getByRole('alert')).toHaveTextContent(
-      '이 노드에 연결하면 순환 연결이 생깁니다. 다른 노드를 선택하세요.',
+      '반복하려면 회차 검토 노드에서 반복 시작 노드를 지정하세요.',
     );
     await userEvent.click(screen.getByRole('button', { name: '닫기' }));
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
@@ -802,11 +995,11 @@ describe('keeps node positions in WorkflowGraph', () => {
     await draw(<Host initial={open} editable onChange={onChange} />);
     const before = ['a', 'c', 'b'].map(placeOf);
 
-    await userEvent.click(handle('c', 'source', 'false'));
+    await userEvent.click(handle('c', 'source', 'case:default'));
     await userEvent.click(handle('b', 'target'));
 
     const next = onChange.mock.lastCall?.[0] as WorkflowDefinition;
-    expect(next.edges).toEqual(edges('a>c', 'c>b:false'));
+    expect(next.edges).toEqual(edges('a>c', 'c>b:default'));
     expect(next.nodes.every((node) => node.ui !== undefined)).toBe(true);
     expect(['a', 'c', 'b'].map(placeOf)).toEqual(before);
   });
@@ -884,7 +1077,7 @@ describe('WorkflowGraph: output node +', () => {
         condition('c', { name: '나' }),
         agent('b', { name: '다' }),
       ],
-      edges: edges('a>c', 'c>b:true'),
+      edges: edges('a>c', 'c>b:match'),
     });
     await draw(<Host initial={half} editable createNode={nodeMaker()} />);
 
@@ -892,7 +1085,7 @@ describe('WorkflowGraph: output node +', () => {
       screen
         .getAllByRole('button', { name: /노드 추가$/ })
         .map((button) => button.getAttribute('aria-label')),
-    ).toEqual(['나의 거짓 분기에 노드 추가', '다 다음에 노드 추가']);
+    ).toEqual(['나의 그 외 분기에 노드 추가', '다 다음에 노드 추가']);
   });
 
   it('has no + if read-only or no node creation function', async () => {
@@ -927,11 +1120,11 @@ describe('WorkflowGraph: output node +', () => {
     await userEvent.click(add);
     expect(add).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByRole('combobox', { name: '노드 검색' })).toHaveFocus();
-    await userEvent.click(screen.getByRole('option', { name: '조건' }));
+    await userEvent.click(screen.getByRole('option', { name: '분기' }));
 
     // The definition received when creating a node already includes its current position.
     expect(createNode).toHaveBeenCalledWith(
-      { type: 'condition' },
+      { type: 'switch' },
       expect.objectContaining({
         nodes: [
           expect.objectContaining({ id: 'a', ui: { x: 0, y: 0 } }),
@@ -947,8 +1140,8 @@ describe('WorkflowGraph: output node +', () => {
       ['new1', { x: STEP * 2, y: 0 }],
     ]);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    await waitFor(() => expect(nodeNamed('새 조건')).toHaveFocus());
-    expect(nodeNamed('새 조건')).toHaveClass('selected');
+    await waitFor(() => expect(nodeNamed('Route')).toHaveFocus());
+    expect(nodeNamed('Route')).toHaveClass('selected');
   });
 
   it('from output +, searches existing node to connect and hides cyclic targets', async () => {
@@ -971,7 +1164,7 @@ describe('WorkflowGraph: output node +', () => {
       />,
     );
     await userEvent.click(
-      screen.getByRole('button', { name: 'Decision의 거짓 분기에 노드 추가' }),
+      screen.getByRole('button', { name: 'Decision의 그 외 분기에 노드 추가' }),
     );
     expect(
       screen.getByRole('group', { name: '기존 노드에 연결' }),
@@ -985,7 +1178,7 @@ describe('WorkflowGraph: output node +', () => {
     await userEvent.keyboard('Final{Enter}');
     expect(createNode).not.toHaveBeenCalled();
     expect(onChange.mock.lastCall?.[0].edges).toEqual(
-      edges('a>b', 'b>c:false'),
+      edges('a>b', 'b>c:default'),
     );
     await waitFor(() => expect(nodeNamed('Final report')).toHaveFocus());
   });
@@ -1002,11 +1195,11 @@ describe('WorkflowGraph: output node +', () => {
     );
 
     await userEvent.click(
-      screen.getByRole('button', { name: '나의 거짓 분기에 노드 추가' }),
+      screen.getByRole('button', { name: '나의 그 외 분기에 노드 추가' }),
     );
     await userEvent.click(screen.getByRole('option', { name: '에이전트' }));
     let next = onChange.mock.lastCall?.[0] as WorkflowDefinition;
-    expect(next.edges).toEqual(edges('c>new1:false'));
+    expect(next.edges).toEqual(edges('c>new1:default'));
     expect(next.nodes[1]?.ui).toEqual({
       x: STEP,
       y: NODE_HEIGHT / 2 + ROW_GAP / 2,
@@ -1014,11 +1207,11 @@ describe('WorkflowGraph: output node +', () => {
 
     await waitForGraph(4);
     await userEvent.click(
-      screen.getByRole('button', { name: '나의 참 분기에 노드 추가' }),
+      screen.getByRole('button', { name: '나의 true 분기에 노드 추가' }),
     );
     await userEvent.click(screen.getByRole('option', { name: '에이전트' }));
     next = onChange.mock.lastCall?.[0] as WorkflowDefinition;
-    expect(next.edges).toEqual(edges('c>new1:false', 'c>new2:true'));
+    expect(next.edges).toEqual(edges('c>new1:default', 'c>new2:match'));
     const top = next.nodes[2]!.ui!;
     expect(top.x).toBe(STEP);
     expect(top.y).toBeLessThan(0);
@@ -1132,14 +1325,14 @@ describe('keeps the same session in WorkflowGraph', () => {
   const SHARED = definitionOf({
     nodes: [
       agent('dev', { name: 'Development' }),
-      condition('check', { name: '통과했나', left: 'dev.ok', right: true }),
+      condition('check', { name: '통과했나', left: 'dev.ok' }),
       agent('review', { name: 'Review', agent: 'codex' }),
       agent('fix', {
         name: 'Apply feedback',
         session: { mode: 'continue', from: 'dev' },
       }),
     ],
-    edges: edges('dev>check', 'check>review:true', 'review>fix'),
+    edges: edges('dev>check', 'check>review:match', 'review>fix'),
   });
 
   const cardOf = (nodeId: string) =>
@@ -1322,9 +1515,9 @@ describe('WorkflowGraph: skipped connections', () => {
     ],
     edges: edges(
       'review>mine',
-      'mine>fix:true',
+      'mine>fix:match',
       'fix>report',
-      'mine>report:false',
+      'mine>report:default',
     ),
   });
   const label = (text: string) =>
@@ -1340,11 +1533,11 @@ describe('WorkflowGraph: skipped connections', () => {
     await draw(<WorkflowGraph definition={SKIP} />);
 
     const lane = NODE_HEIGHT + LANE_GAP;
-    expect(label('거짓').style.transform).toContain(`${lane}px)`);
-    expect(pathOf('mine>report:false')).toContain(` ${lane} `);
+    expect(label('그 외').style.transform).toContain(`${lane}px)`);
+    expect(pathOf('mine>report:default')).toContain(` ${lane} `);
     // Connections without a blocking element remain unchanged
-    expect(pathOf('mine>report:false')).not.toBe(pathOf('mine>fix:true'));
-    expect(label('참').style.transform).not.toContain(`${lane}px)`);
+    expect(pathOf('mine>report:default')).not.toBe(pathOf('mine>fix:match'));
+    expect(label('true').style.transform).not.toContain(`${lane}px)`);
   });
 
   it('draws height down to the node below it', async () => {
@@ -1366,7 +1559,7 @@ describe('WorkflowGraph: skipped connections', () => {
       />,
     );
 
-    expect(label('거짓').style.transform).toContain(`${300 + LANE_GAP}px)`);
+    expect(label('그 외').style.transform).toContain(`${300 + LANE_GAP}px)`);
   });
 
   it('in read-only mode when task list grows or shrinks on reload redraws accordingly', async () => {
@@ -1390,17 +1583,17 @@ describe('WorkflowGraph: skipped connections', () => {
       />
     );
     const { rerender } = await draw(view(false));
-    expect(label('거짓').style.transform).toContain(
+    expect(label('그 외').style.transform).toContain(
       `${NODE_HEIGHT + LANE_GAP}px)`,
     );
 
     rerender(view(true));
     await remeasure();
-    expect(label('거짓').style.transform).toContain(`${300 + LANE_GAP}px)`);
+    expect(label('그 외').style.transform).toContain(`${300 + LANE_GAP}px)`);
 
     rerender(view(false));
     await remeasure();
-    expect(label('거짓').style.transform).toContain(
+    expect(label('그 외').style.transform).toContain(
       `${NODE_HEIGHT + LANE_GAP}px)`,
     );
   });
@@ -1410,14 +1603,14 @@ describe('WorkflowGraph: skipped connections', () => {
     await draw(<Host initial={SKIP} editable onChange={onChange} />);
 
     screen
-      .getByRole('group', { name: 'Is it mine에서 Report까지, 거짓일 때' })
+      .getByRole('group', { name: 'Is it mine에서 Report까지, 그 외일 때' })
       .focus();
     await userEvent.keyboard('{Enter}');
     expect(screen.getByText('연결 1개를 선택했습니다.')).toBeInTheDocument();
     await userEvent.keyboard('{Delete}');
 
     expect(onChange.mock.lastCall?.[0].edges).toEqual(
-      edges('review>mine', 'mine>fix:true', 'fix>report'),
+      edges('review>mine', 'mine>fix:match', 'fix>report'),
     );
   });
 });

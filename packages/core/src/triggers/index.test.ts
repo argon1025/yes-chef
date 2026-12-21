@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 import type {
   TriggerDefinition,
   TriggerOn,
-  ValidateContext,
   WorkflowDefinition,
-} from '../workflow/types.js';
+} from '@yes-chef/workflow';
+import type { ValidateContext } from '../workflow/types.js';
 import { checkTrigger, kindOf, TRIGGER_KINDS } from './index.js';
 import type { TriggerCaller } from './types.js';
 

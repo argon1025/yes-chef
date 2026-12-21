@@ -1,6 +1,7 @@
+import { readProperty } from '@yes-chef/workflow';
 import { isObject, toText as fixedItemId, type JsonValue } from '../json.js';
-import { inputBindingError, isLiteral, parseRef, readProperty } from '../workflow/refs.js';
-import { ITEM_REF, type Binding, type ItemSource, type ListItem, type TriggerDefinition } from '../workflow/types.js';
+import { inputBindingError, isLiteral, parseRef } from '../workflow/refs.js';
+import { ITEM_REF, type Binding, type ItemSource, type ListItem, type TriggerDefinition } from '@yes-chef/workflow';
 import { CoreError, diagnostic, type Diagnostic } from '../errors.js';
 
 function resolveItem(binding: Binding, item: ListItem): JsonValue {

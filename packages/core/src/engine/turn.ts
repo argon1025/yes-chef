@@ -33,6 +33,7 @@ function validAnswer(question: UserQuestion, values: string[]) {
 interface Observer {
   dispose(): void;
   finish(event: TurnEnd): void | Promise<void>;
+  continued?(): void;
   session?(id: string): void;
   record?(event: AgentEventBody): void;
   approval?(request?: Request): void;
@@ -54,6 +55,7 @@ export class AgentTurn {
   private phase: 'ready' | 'active' | 'closed' = 'ready';
   private readonly ended = Promise.withResolvers<void>();
   private readonly followUps: string[] = [];
+  private deferStop = false;
   session?: string;
 
   get active() {
@@ -80,7 +82,9 @@ export class AgentTurn {
       this.handle = adapter.start(
         { denyMessage: prompts.toolDenied, ...options, env },
         {
-          onStop: stop,
+          // The hook runs before the adapter knows whether the response includes the follow-up.
+          // Check declarations on the final result so reminders cannot get ahead of user input.
+          onStop: () => (this.deferStop ? null : stop()),
           onApproval: async ({ signal, id, tool, input }) =>
             !gone() && !!observer.approval && (await this.enqueue(signal, { id, tool, input })) === true,
           onQuestion: async ({ signal, id, tool, questions }) => {
@@ -91,7 +95,8 @@ export class AgentTurn {
           onEvent: (event) => {
             if (gone()) return;
             if (event.type === 'turn-end' || event.type === 'closed') {
-              if (event.type === 'turn-end' && event.ok && !adapter.supports.stopHook) {
+              if (event.type === 'turn-end' && event.ok && (!adapter.supports.stopHook || this.deferStop)) {
+                this.deferStop = false;
                 const reply = stop();
                 if (reply !== null) return this.send(reply);
               }
@@ -105,6 +110,8 @@ export class AgentTurn {
                     }
                   : event,
               );
+            } else if (event.type === 'turn-continued') {
+              if (observer.continued) ctx.background(this.key, observer.continued);
             } else if (event.type === 'session') {
               if (options.resumeSessionId && event.sessionId !== options.resumeSessionId) {
                 return this.finish({ type: 'turn-end', ok: false, error: problems.sessionUnavailable('changed') });
@@ -142,6 +149,7 @@ export class AgentTurn {
 
   // Even in compact mode, receives user-sent messages. The first message cannot be declared before it is sent.
   followUp(text: string) {
+    this.deferStop = true;
     if (this.active) this.send(text);
     else if (!this.closed) this.followUps.push(text);
   }

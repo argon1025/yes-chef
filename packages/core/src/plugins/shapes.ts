@@ -1,5 +1,5 @@
 import type { LoadedPlugin } from './types.js';
-import { useOf } from '../identifiers.js';
+import { useOf } from '@yes-chef/workflow';
 import { defined } from '../json.js';
 
 // The validator does not reference execution functions or profile values.

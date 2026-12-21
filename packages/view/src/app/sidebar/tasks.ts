@@ -13,22 +13,20 @@ export const ATTENTION_VISIBLE = 3;
 export const SEARCH_TASK_LIMIT = 20;
 
 type WorkflowTasks = { active: number; attention: TaskRecord[] };
-export type TaskSummary = { active: number; byWorkflow: Map<string, WorkflowTasks> };
+export type TaskSummary = Map<string, WorkflowTasks>;
 
 export function summarizeTasks(tasks: readonly TaskRecord[]): TaskSummary {
   const byWorkflow = new Map<string, WorkflowTasks>();
-  let active = 0;
   for (const task of tasks) {
     if (isFinished(task)) continue;
     const group: WorkflowTasks = byWorkflow.get(task.workflow) ?? { active: 0, attention: [] };
     if (isActive(task)) {
       group.active++;
-      active++;
     } else group.attention.push(task);
     byWorkflow.set(task.workflow, group);
   }
   for (const { attention } of byWorkflow.values()) attention.sort(byRecent);
-  return { active, byWorkflow };
+  return byWorkflow;
 }
 
 /** Search term to look for. case-insensitive and whitespace-normalized. If empty, no search is performed. */

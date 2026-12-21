@@ -104,6 +104,8 @@ export const validateWorkflow = (definition: unknown) =>
 export const getWorkflow = (id: string) => request<Api.WorkflowDetail>('GET', workflowPath(id));
 export const updateWorkflow = (id: string, definition: unknown) =>
   request<Api.WorkflowDetail>('PUT', workflowPath(id), { definition });
+export const deleteTaskHistory = ({ workflow, taskIds }: { workflow: string; taskIds: string[] }) =>
+  request<void>('POST', `${workflowPath(workflow)}/history/delete`, { taskIds });
 export const deleteWorkflow = (id: string) => request<void>('DELETE', workflowPath(id));
 
 export const createTask = (workflow: string, body: Api.CreateTaskRequest) =>
@@ -124,15 +126,21 @@ export const listTasks = (filter: TaskFilter = {}) =>
 export const getTask = (id: string) => request<Api.TaskDetail>('GET', taskPath(id));
 export const getTaskEvents = (id: string, after?: number) =>
   request<Api.TaskEvent[]>('GET', eventsPath(taskPath(id), after));
-export const sendMessage = (id: string, body: Api.MessageRequest) =>
+export const sendMessage = (id: string, body: Api.MessageRequest & { run: string }) =>
   request<Api.TaskRecord>('POST', `${taskPath(id)}/message`, body);
 export const answerApproval = (id: string, body: Api.ApprovalRequest) =>
   request<Api.TaskRecord>('POST', `${taskPath(id)}/approval`, body);
 export type TaskAction = Api.HumanAction;
-export const runTaskAction = (id: string, action: TaskAction, memo?: string) =>
-  request<Api.TaskRecord>('POST', `${taskPath(id)}/${action}`, memo ? { memo } : undefined);
-export const submitInput = (id: string, run: string, value: string) =>
-  request<Api.TaskRecord>('POST', `${taskPath(id)}/input`, { run, value });
+export const runTaskAction = (id: string, action: TaskAction, memo?: string, run?: string) =>
+  request<Api.TaskRecord>(
+    'POST',
+    `${taskPath(id)}/${action}`,
+    action === 'proceed' ? { run } : memo ? { memo } : undefined,
+  );
+export const submitComposition = (id: string, run: string, draft: Api.Draft) =>
+  request<Api.TaskRecord>('POST', taskPath(id) + '/compose', { run, draft });
+export const submitReview = (id: string, run: string, decision: Api.ReviewDecision) =>
+  request<Api.TaskRecord>('POST', taskPath(id) + '/review', { run, ...decision });
 
 export const listChats = () => request<Api.ChatRecord[]>('GET', '/api/chats');
 export const createChat = (body: Api.CreateChatRequest) => request<Api.ChatRecord>('POST', '/api/chats', body);

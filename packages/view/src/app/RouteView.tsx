@@ -1,10 +1,11 @@
-import { navigate, useRoute } from '../router';
+import { useRoute } from '../router';
 import { ChatScreen } from '../screens/chats/ChatScreen';
 import { DashboardScreen } from '../screens/dashboard/DashboardScreen';
 import { PluginDetailScreen } from '../screens/plugins/PluginDetailScreen';
 import { PluginListScreen } from '../screens/plugins/PluginListScreen';
 import { SettingsScreen } from '../screens/settings/SettingsScreen';
-import { TaskDialog } from '../screens/task-dialog/TaskDialog';
+import { WorkflowTasksPage } from '../screens/workflow-detail/WorkflowTasksPage';
+import { TaskScreen } from '../screens/task/TaskScreen';
 import { WorkflowDetailScreen } from '../screens/workflow-detail/WorkflowDetailScreen';
 import { WorkflowEditorScreen } from '../screens/workflow-editor/WorkflowEditorScreen';
 
@@ -13,15 +14,13 @@ export function RouteView() {
 
   switch (route.name) {
     case 'home':
+      return <DashboardScreen />;
     case 'workflow':
-      return (
-        <>
-          {route.name === 'home' ? <DashboardScreen /> : <WorkflowDetailScreen key={route.id} id={route.id} />}
-          {route.task && (
-            <TaskDialog key={route.task} taskId={route.task} onClose={() => navigate({ ...route, task: undefined })} />
-          )}
-        </>
-      );
+      return <WorkflowDetailScreen key={route.id} id={route.id} />;
+    case 'workflow-tasks':
+      return <WorkflowTasksPage key={route.id} id={route.id} list={route.list} node={route.node} />;
+    case 'task':
+      return <TaskScreen key={route.task} taskId={route.task} workflowId={route.id} list={route.list} />;
     case 'workflow-new':
       return <WorkflowEditorScreen />;
     case 'workflow-edit':

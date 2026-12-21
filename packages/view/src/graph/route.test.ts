@@ -15,9 +15,9 @@ const SKIP = definitionOf({
   nodes: [agent('review'), condition('mine'), agent('fix'), agent('report')],
   edges: edges(
     'review>mine',
-    'mine>fix:true',
+    'mine>fix:match',
     'fix>report',
-    'mine>report:false',
+    'mine>report:default',
   ),
 });
 
@@ -39,7 +39,7 @@ describe('routeLanes', () => {
       new Set([0]),
     );
     expect(routeLanes(SKIP, positions)).toEqual({
-      'mine>report:false': NODE_HEIGHT + LANE_GAP,
+      'mine>report:default': NODE_HEIGHT + LANE_GAP,
     });
     expect(LANE_GAP).toBeLessThan(ROW_GAP);
   });
@@ -48,7 +48,7 @@ describe('routeLanes', () => {
     const sizes = { fix: { width: NODE_WIDTH, height: 300 } };
 
     expect(routeLanes(SKIP, layoutGraph(SKIP, sizes), sizes)).toEqual({
-      'mine>report:false': 300 + LANE_GAP,
+      'mine>report:default': 300 + LANE_GAP,
     });
   });
 
@@ -61,7 +61,7 @@ describe('routeLanes', () => {
     };
 
     expect(routeLanes(SKIP, positions)).toEqual({
-      'mine>report:false': 40 + NODE_HEIGHT + LANE_GAP,
+      'mine>report:default': 40 + NODE_HEIGHT + LANE_GAP,
     });
   });
 

@@ -58,7 +58,7 @@ describe('returns sessionGroups when a target is selected', () => {
         agent('b', { session: from('check') }),
         agent('c', { session: from('c') }),
       ],
-      edges: edges('check>a:true', 'a>b', 'b>c'),
+      edges: edges('check>a:match', 'a>b', 'b>c'),
     });
 
     expect(sessionGroups(definition).size).toBe(0);

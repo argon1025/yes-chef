@@ -2,10 +2,6 @@ import { BaseEdge, EdgeLabelRenderer, getSmoothStepPath, type EdgeProps } from '
 import type { FlowEdge } from './flow';
 import { detourPath } from './route';
 
-/**
- * Connection between nodes. For conditional branches, provides true/false branch names. Connections hidden behind
- * other nodes return via the predefined path (`data.lane`), with the label placed along that path.
- */
 export function GraphEdge({
   id,
   sourceX,
@@ -27,7 +23,12 @@ export function GraphEdge({
 
   return (
     <>
-      <BaseEdge id={id} path={path} markerEnd={markerEnd} />
+      <BaseEdge
+        id={id}
+        path={path}
+        markerEnd={markerEnd}
+        style={data?.repeat ? { strokeDasharray: '6 4', stroke: 'var(--color-w-blue)' } : undefined}
+      />
       {data?.label ? (
         <EdgeLabelRenderer>
           <div

@@ -1,16 +1,18 @@
 import { diagnostic, type Diagnostic } from '../errors.js';
 import { Ajv, type ErrorObject } from 'ajv';
-import { checkSchema } from '../json-schema.js';
-import { ID_PATTERN, USE_PATTERN } from '../identifiers.js';
+import { checkSchema, checkOutputSchema } from '../json-schema.js';
 import {
+  ID_PATTERN,
+  USE_PATTERN,
   BUILTIN_REFS,
   CONDITION_OPS,
   TRIGGER_KINDS,
+  fileSchema,
   EMPTY_OPS,
   WORKFLOW_VERSION,
-  type Issue,
   type WorkflowDefinition,
-} from './types.js';
+} from '@yes-chef/workflow';
+import { type Issue } from './types.js';
 import { pointerParts, type JsonSchema } from '../json.js';
 
 type Schema = Record<string, unknown>;
@@ -94,7 +96,6 @@ const use = field({ type: 'string', pattern: USE_PATTERN.source }, (keyword) =>
       )
     : undefined,
 );
-const pauseAfter = { ...boolean, description: 'Wait for user review after completion before advancing.' };
 const sessionSource = field({ ...id }, diagnostic('select-session', 'Select a node to reuse its session.'));
 const session = union('mode', {
   new: object({}),
@@ -117,57 +118,60 @@ const prompt = field(
   diagnostic('field-prompt', 'Expected text (string) or a string template { "template": "…" }.'),
 );
 const inputs = (schema: Schema) => ({ type: 'object', additionalProperties: schema });
+const outputSchema = {
+  ...jsonSchema,
+  description:
+    'Use a JSON schema for the result. Mark each file object as in the example. Producers supply path and optional name. The engine assigns the file ID.',
+  examples: [{ type: 'object', properties: { images: { type: 'array', items: fileSchema() } }, required: ['images'] }],
+};
 const node = union('type', {
-  agent: object({ ...base, ...agent, prompt, session, pauseAfter, output: jsonSchema }, [
+  agent: object({ ...base, ...agent, prompt, session, output: outputSchema }, [
     'id',
     'name',
     'agent',
     'model',
     'prompt',
   ]),
-  'user-input': object(
-    {
-      ...base,
-      question: textOr(template),
-      initial: textOr(template),
-      options: {
-        type: 'array',
-        items: string,
-        description: 'Omit for free text. For single selection supply unique nonblank choices and omit initial.',
-      },
-    },
-    ['id', 'name', 'question'],
-  ),
+  review: object({ ...base, question: textOr(template) }, ['id', 'name', 'question']),
+  compose: object({ ...base, question: textOr(template), output: outputSchema }, ['id', 'name', 'question']),
   switch: object(
     {
       ...base,
       left: nodeRef,
       cases: {
         type: 'array',
-        items: object({ id, value: { type: ['string', 'number'] } }),
-        description: 'Match one value exactly. Connect each case ID and default using edge.when.',
+        items: {
+          ...object({ id, op: { enum: CONDITION_OPS }, value: any }, ['id']),
+          if: { required: ['op'], properties: { op: { enum: EMPTY_OPS } } },
+          then: {
+            properties: {
+              value: field({ description: omitRight, not: {} }, diagnostic('field-omit-right', omitRight)),
+            },
+          },
+          else: { required: ['value'] },
+        },
+        description:
+          'First matching condition wins. Omit op for exact matches. Connect all case IDs and default using edge.when.',
       },
     },
     ['id', 'name', 'left', 'cases'],
   ),
-  end: object({ ...base, outcome: { enum: ['done', 'failed'] }, memo: textOr(template) }, ['id', 'name', 'outcome']),
-  condition: {
-    ...object({ ...base, left: nodeRef, op: { enum: CONDITION_OPS }, right: any }, ['id', 'name', 'left', 'op']),
-    if: { properties: { op: { enum: EMPTY_OPS } }, required: ['op'] },
-    then: {
-      properties: { right: field({ description: omitRight, not: {} }, diagnostic('field-omit-right', omitRight)) },
-    },
-    else: { required: ['right'] },
-  },
-  plugin: object({ ...base, use, profile: string, inputs: inputs(nodeBinding), pauseAfter }, ['id', 'name', 'use']),
+  end: object({ ...base, outcome: { enum: ['done', 'failed'] }, memo: textOr(template), result: nodeRef }, [
+    'id',
+    'name',
+    'outcome',
+  ]),
+  plugin: object({ ...base, use, profile: string, inputs: inputs(nodeBinding) }, ['id', 'name', 'use']),
 });
 const edge = object(
   {
     from: string,
     to: string,
-    when: {
-      type: ['boolean', 'string'],
-      description: 'Boolean for condition, case ID or default for switch. Omit for other nodes.',
+    when: { ...string, description: 'Case ID or default for branches.' },
+    repeat: {
+      ...object({ session: { enum: ['new', 'continue', 'compact'] } }),
+      description:
+        'Each review has one forward exit and one repeat edge to an earlier node. Only repeat on a user request. Keep the intervals separate. A review has no output. Compose is an independent node for user-defined results.',
     },
   },
   ['from', 'to'],
@@ -285,7 +289,7 @@ function toIssue(error: ErrorObject, input: unknown): Issue {
 function checkEmbeddedSchemas(definition: WorkflowDefinition): Issue[] {
   const issues: Issue[] = [];
   const check = (schema: JsonSchema | undefined, where: string, node?: string) => {
-    const problem = schema === undefined ? null : checkSchema(schema);
+    const problem = schema === undefined ? null : node === undefined ? checkSchema(schema) : checkOutputSchema(schema);
     if (problem === null) return;
     issues.push({
       code: 'schema-invalid',
@@ -297,7 +301,7 @@ function checkEmbeddedSchemas(definition: WorkflowDefinition): Issue[] {
   };
   check(definition.input, 'input');
   definition.nodes.forEach((node, index) => {
-    if (node.type === 'agent') {
+    if (node.type === 'agent' || node.type === 'compose') {
       check(node.output, `nodes[${index}].output`, node.id);
     }
   });

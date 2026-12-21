@@ -1,19 +1,4 @@
 @reference '../../index.css';
-/* Summarize numeric values in a single line, highlighting only those requiring confirmation with color emphasis */
-.db-tile {
-  @apply flex min-w-0 flex-col gap-[3px] border-l border-l-w-line;
-  padding-inline: clamp(12px, 2vw, 32px);
-}
-
-.db-tile:first-child {
-  @apply border-0 pl-0;
-}
-
-@container (width < 560px) {
-  .db-tile:nth-child(3) {
-    @apply border-0 pl-0;
-  }
-}
 
 .db-welcome {
   @apply mx-0 my-auto flex shrink-0 flex-col items-center overflow-clip text-center text-balance break-keep;
@@ -76,5 +61,587 @@
   85%,
   to {
     stroke-dashoffset: -365;
+  }
+}
+
+.db-scroll {
+  @apply min-h-0 flex-1 overflow-auto;
+  container: dashboard / inline-size;
+  --density: clamp(-4px, (100vh - 786px) * 0.064, 13px);
+}
+
+.db-layout {
+  @apply relative mx-auto grid max-w-[1380px] items-start;
+  --spacing-y: calc(14px + var(--density));
+  --gutter: clamp(36px, 4.6cqw, 68px);
+  grid-template-columns: minmax(0, 5fr) minmax(0, 3fr);
+  gap: var(--gutter);
+  padding: var(--spacing-y) clamp(24px, 3.25cqw, 49px);
+  animation: w-appear var(--w-enter);
+}
+
+.db-column {
+  @apply relative flex min-w-0 flex-col;
+  gap: var(--spacing-y);
+}
+
+.db-column:only-child {
+  @apply col-span-full mx-auto w-full max-w-[850px];
+}
+
+.db-column:not(:only-child)::after {
+  @apply absolute inset-y-1 border-r border-w-line;
+  right: calc(var(--gutter) / -2);
+  content: '';
+}
+
+.db-layout section {
+  min-width: 0;
+  container: panel / inline-size;
+}
+
+.db-recent {
+  --row-height: calc(43px + 0.8 * var(--density));
+  position: sticky;
+  top: var(--spacing-y);
+}
+
+.db-inbox {
+  --row-height: calc(57px + var(--density));
+  --extra-height: 2px;
+}
+
+.db-active {
+  --row-height: calc(46px + 0.8 * var(--density));
+}
+
+.db-matrix {
+  --row-height: calc(36px + 0.75 * var(--density));
+  --head-height: calc(30px + 0.6 * var(--density));
+  --extra-height: calc(var(--head-height) + 2px);
+}
+
+.db-heading {
+  @apply flex min-h-7 flex-wrap items-center gap-2;
+  margin-bottom: calc(6px + 0.5 * var(--density));
+}
+.db-heading h2 {
+  @apply text-[17px] leading-6.5 font-[650] tracking-[-.038em] whitespace-nowrap;
+}
+.db-heading > b {
+  @apply text-w-md font-[550] text-w-fg-3;
+}
+.db-glyph {
+  @apply text-w-fg-3;
+}
+.db-inbox :is(.db-glyph, .db-heading > b) {
+  @apply text-w-amber;
+}
+.db-active .db-glyph {
+  @apply text-w-blue;
+}
+.db-aside {
+  @apply ml-auto min-w-0;
+}
+
+.db-filters {
+  @apply flex flex-wrap items-center gap-[3px];
+}
+.db-filters button {
+  @apply flex h-[27px] items-center gap-1 rounded-[7px] px-2 text-w-sm font-medium text-w-fg-3;
+  @apply enabled:hover:bg-w-hover enabled:hover:text-w-fg-2 disabled:opacity-40;
+}
+.db-filters button svg {
+  color: var(--tone);
+}
+.db-filters button[aria-pressed='true'] {
+  @apply bg-w-press text-w-fg;
+}
+
+.db-inbox .db-list {
+  @apply overflow-hidden rounded-[14px] border border-w-line-2;
+  background: linear-gradient(
+    122deg,
+    light-dark(#fff, #1d1d21),
+    light-dark(#fdfdfd, #19191c)
+  );
+  box-shadow: 0 3px 9px light-dark(#00000005, #00000012);
+}
+.db-active .db-list {
+  margin-inline: -8px;
+}
+.db-recent .db-list {
+  margin-inline: -9px;
+}
+
+.db-row {
+  @apply relative flex w-full min-w-0 items-center gap-2.5 rounded-w-md px-[9px] py-px text-left transition-colors hover:bg-w-hover;
+  min-height: var(--row-height);
+}
+.db-inbox .db-row {
+  @apply gap-[13px] rounded-none py-1 pr-[13px] pl-[15px];
+}
+.db-list > .db-row:not(:first-child)::before,
+.db-pack:not(:first-child) > button::before {
+  @apply absolute inset-x-2.5 top-0 h-px bg-w-line;
+  content: '';
+}
+.db-inbox .db-list > .db-row::before,
+.db-pack > button::before {
+  inset-inline: 17px;
+}
+
+.db-info {
+  @apply flex min-w-0 flex-1 flex-col gap-px;
+}
+.db-info strong {
+  @apply truncate text-w-md leading-5 font-semibold tracking-[-.018em];
+}
+.db-txt {
+  @apply flex min-w-0 items-center gap-2.5;
+}
+.db-txt span {
+  @apply max-w-[40%] shrink-0 truncate text-w-sm text-w-fg-3;
+}
+.db-txt b {
+  @apply shrink-0 text-w-sm font-medium text-w-amber;
+}
+.db-sub {
+  @apply truncate text-w-sm text-w-fg-3;
+}
+.db-need .db-sub {
+  @apply text-w-base text-w-fg-2;
+}
+.db-chip {
+  @apply flex shrink-0 items-center gap-[5px] rounded-w-sm px-[7px] py-0.5 text-w-sm font-[525] text-(--tone);
+  background: color-mix(in srgb, var(--tone) 10%, transparent);
+}
+.db-row time,
+.db-children time {
+  @apply min-w-[53px] shrink-0 text-right text-w-sm whitespace-nowrap text-w-fg-3;
+}
+.db-arrow {
+  @apply -ml-1 shrink-0 text-w-fg-4 transition-transform;
+}
+.db-row:hover .db-arrow,
+.db-children a:hover svg {
+  @apply text-w-fg;
+}
+.db-row[aria-expanded='true'] .db-arrow {
+  transform: rotate(180deg);
+}
+
+.db-children {
+  --row-height: 40px;
+  --extra-height: 0px;
+  @apply pr-3 pb-2.5 pl-[52px];
+}
+.db-children a {
+  @apply flex h-10 items-center gap-3 rounded-w px-2.5 text-w-fg-3 hover:bg-w-hover;
+}
+.db-children strong {
+  @apply flex-1 truncate font-medium text-w-fg;
+}
+.db-live .db-sub > span {
+  @apply text-w-fg-2;
+}
+.db-stage {
+  @apply flex w-[38%] min-w-0 shrink-0 items-center gap-[7px] text-w-fg-2;
+}
+.db-stage svg {
+  @apply shrink-0 text-(--tone);
+}
+.db-stage span {
+  @apply truncate;
+}
+.db-stage small {
+  @apply text-w-sm whitespace-nowrap text-w-fg-3;
+}
+
+.db-clear {
+  @apply flex items-center gap-2 border-b border-w-line pt-1.5 pb-3 text-w-md text-w-fg-2;
+}
+.db-clear svg {
+  @apply text-w-green;
+}
+
+.db-pager {
+  @apply flex items-end justify-end gap-[3px] pt-1.5;
+}
+.db-pager button,
+.db-focus,
+.db-scope button {
+  @apply flex h-6 min-w-6 shrink-0 items-center justify-center rounded-w-sm px-1 text-w-sm font-medium text-w-fg-3;
+  @apply enabled:hover:bg-w-hover enabled:hover:text-w-fg disabled:opacity-35;
+}
+.db-pager button[aria-current='page'] {
+  @apply cursor-default bg-w-press font-semibold text-w-fg;
+}
+
+.db-scope {
+  @apply flex min-w-0 items-center;
+}
+.db-scope label {
+  @apply relative flex h-[26px] min-w-0 cursor-pointer items-center gap-1.5 rounded-w-sm px-[7px] text-w-sm text-w-fg-3;
+  @apply focus-within:shadow-(--w-focus-ring) hover:bg-w-hover hover:text-w-fg;
+}
+.db-scope select {
+  @apply absolute inset-0 w-full cursor-pointer opacity-0;
+}
+.db-scope label[data-filtered] {
+  @apply bg-w-hover text-w-fg-2;
+}
+.db-scope label > span {
+  @apply max-w-[116px] truncate;
+}
+.db-table {
+  @apply overflow-hidden rounded-w-lg border border-w-line;
+}
+.db-line {
+  @apply grid items-center px-[15px];
+  min-height: var(--row-height);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr) minmax(104px, 0.82fr);
+  gap: clamp(14px, 4cqw, 32px);
+}
+.db-line + .db-line {
+  @apply border-t border-w-line;
+}
+.db-top {
+  @apply text-w-sm text-w-fg-3;
+  min-height: var(--head-height);
+  background: light-dark(#151a2703, #ffffff03);
+}
+.db-top span:nth-child(2),
+.db-name {
+  @apply flex min-w-0 items-center justify-between gap-[5px];
+}
+.db-top small {
+  @apply flex items-center gap-[3px] text-w-xs;
+}
+.db-name a {
+  @apply flex min-w-0 items-center gap-2.5 font-[550];
+}
+.db-name a span:last-child {
+  @apply truncate;
+}
+.db-name a:hover,
+.db-last a:hover {
+  @apply underline underline-offset-3;
+}
+.db-focus {
+  @apply opacity-0 transition-opacity;
+}
+.db-line:hover .db-focus,
+.db-line:focus-within .db-focus,
+.db-focus[aria-pressed='true'] {
+  opacity: 1;
+}
+.db-line[data-focused] {
+  background: --alpha(var(--color-w-blue) / 6%);
+}
+.db-focus[aria-pressed='true'] {
+  @apply text-w-blue;
+}
+.db-top span:last-child,
+.db-last {
+  @apply text-right whitespace-nowrap;
+}
+.db-last {
+  @apply text-w-sm text-w-fg-4;
+}
+.db-last a {
+  @apply flex items-center justify-end gap-2 text-w-fg-3;
+}
+.db-last span[data-tone] {
+  color: var(--tone);
+}
+.db-last a > svg {
+  @apply shrink-0 text-w-fg-4;
+}
+
+.db-trail {
+  @apply flex h-5 min-w-0 items-stretch gap-1;
+}
+.db-trail > a,
+.db-trail > i {
+  @apply flex min-w-0 flex-1 items-center;
+}
+.db-trail > i {
+  @apply self-center;
+}
+.db-trail i {
+  @apply block h-[85%] w-full rounded-[3px] bg-w-hover;
+}
+.db-trail a i {
+  background: var(--tone);
+  opacity: 0.77;
+  transition:
+    opacity var(--w-motion),
+    height var(--w-motion);
+}
+.db-trail a[data-tone='red'] i {
+  background:
+    repeating-linear-gradient(
+      -45deg,
+      transparent 0 3px,
+      light-dark(#fff3, #0002) 3px 5px
+    ),
+    var(--tone);
+  opacity: 1;
+}
+.db-trail a[data-tone='grey'] i {
+  height: 53%;
+}
+.db-trail:hover a:not(:hover) i {
+  opacity: 0.45;
+}
+.db-trail a[data-dim] i {
+  opacity: 0.18;
+}
+.db-trail a:is(:hover, :focus-visible) i {
+  height: 100%;
+  opacity: 1;
+}
+.db-recent .db-trail {
+  height: calc(24px + 0.42 * var(--density));
+  gap: 3px;
+}
+.db-labels {
+  @apply -mx-[5px] mt-[3px] mb-1 flex flex-wrap items-center gap-1.5;
+}
+.db-labels button {
+  @apply flex items-center gap-1 rounded-[5px] px-[5px] py-0.5 text-w-sm text-w-fg-3 hover:bg-w-hover hover:text-w-fg-2;
+}
+.db-labels button[aria-pressed='true'] {
+  @apply bg-w-hover text-w-fg-2;
+  box-shadow: 0 0 0 1px var(--tone);
+}
+.db-labels button svg {
+  color: var(--tone);
+}
+.db-labels b {
+  @apply font-[550] text-w-fg-2;
+}
+.db-labels span {
+  @apply ml-auto flex items-center gap-[3px] pr-1 text-w-xs whitespace-nowrap text-w-fg-3;
+}
+.db-result strong {
+  @apply text-[13.5px] font-[550];
+}
+.db-outcome {
+  @apply text-(--tone);
+}
+.db-outcome svg {
+  @apply size-[15px];
+}
+.db-peek {
+  @apply pointer-events-none fixed z-90 flex w-[246px] flex-col gap-0.5 rounded-w-lg border border-w-line-2 px-3.5 py-[11px] text-w-fg shadow-(--w-shadow-menu);
+  background: --alpha(var(--color-w-overlay) / 90%);
+  backdrop-filter: blur(24px) saturate(165%);
+}
+.db-peek b {
+  @apply mb-[5px] flex items-center gap-1.5 text-w-sm font-[550] text-(--tone);
+}
+.db-peek time {
+  @apply ml-auto text-w-xs font-normal text-w-fg-3;
+}
+.db-peek strong {
+  @apply line-clamp-2 font-semibold wrap-anywhere;
+}
+.db-peek span {
+  @apply truncate text-w-sm text-w-fg-3;
+}
+
+.db-start {
+  @apply mx-auto mt-[8vh] max-w-[828px] px-6 pb-6;
+}
+.db-start h2 {
+  @apply mb-3 text-[24px] font-[650] tracking-[-.035em];
+}
+.db-start p {
+  @apply mb-7 text-w-md text-w-fg-3;
+}
+.db-links {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 223px), 1fr));
+  gap: 12px;
+}
+.db-links a {
+  @apply flex min-w-0 items-center gap-2.5 rounded-w-lg border border-w-line p-4.5 text-w-md font-[550] hover:bg-w-hover;
+}
+
+@container dashboard (max-width:990px) {
+  .db-layout {
+    grid-template-columns: minmax(0, 58fr) minmax(0, 42fr);
+    --gutter: 31px;
+    padding-inline: 20px;
+  }
+}
+
+@container dashboard (max-width:835px) {
+  .db-layout {
+    display: flex;
+    flex-direction: column;
+    gap: 22px;
+    max-width: 755px;
+    --density: 6px;
+    padding-block: 18px;
+  }
+  .db-column,
+  .db-recent {
+    width: 100%;
+  }
+  .db-column::after,
+  .db-focus {
+    display: none;
+  }
+  .db-recent {
+    position: static;
+  }
+}
+
+@media (max-height: 520px) {
+  .db-recent {
+    position: static;
+  }
+}
+
+@container dashboard (max-width:500px) {
+  .db-layout {
+    padding-inline: 12px;
+  }
+}
+
+@container panel (max-width:573px) {
+  .db-heading h2 {
+    font-size: 16px;
+  }
+  .db-inbox .db-row {
+    padding-inline: 12px;
+    gap: 9px;
+  }
+  a.db-need .db-arrow,
+  .db-live .db-arrow {
+    display: none;
+  }
+  .db-row time {
+    min-width: 42px;
+    font-size: 11.5px;
+  }
+  .db-chip {
+    font-size: 11.5px;
+    padding-inline: 6px;
+  }
+  .db-row .db-info strong {
+    font-size: 13px;
+  }
+  .db-need .db-sub {
+    font-size: 12px;
+  }
+  .db-txt {
+    gap: 7px;
+  }
+  .db-filters button {
+    padding: 0 6px;
+  }
+  .db-line {
+    gap: 14px;
+    padding-inline: 12px;
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) 100px;
+  }
+  .db-stage {
+    font-size: 12px;
+    width: 41%;
+    gap: 6px;
+  }
+  .db-trail {
+    gap: 3px;
+  }
+  .db-last a {
+    gap: 5px;
+  }
+}
+@container panel (max-width:470px) {
+  .db-inbox .db-row {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 2px 9px;
+    align-content: center;
+    padding-inline: 10px;
+  }
+  .db-need > .w-workflow-icon,
+  .db-need .db-info {
+    grid-row: 1 / 3;
+  }
+  .db-need .db-chip,
+  .db-need time {
+    grid-column: 3;
+    justify-self: end;
+  }
+  .db-need .db-arrow {
+    grid-column: 4;
+    grid-row: 1 / 3;
+  }
+  .db-heading {
+    gap: 6px;
+  }
+  .db-filters {
+    gap: 2px;
+  }
+  .db-filters button {
+    padding: 0 5px;
+    font-size: 11.5px;
+  }
+  .db-active .db-list {
+    margin-inline: -6px;
+  }
+  .db-live {
+    gap: 7px;
+    padding-inline: 6px;
+  }
+  .db-name a {
+    gap: 6px;
+  }
+  .db-line {
+    gap: 10px;
+  }
+  .db-focus {
+    display: none;
+  }
+}
+@container panel (max-width:425px) {
+  .db-labels:lang(en) span {
+    display: none;
+  }
+}
+@container panel (max-width:369px) {
+  .db-labels span {
+    display: none;
+  }
+  .db-inbox .db-aside {
+    flex-basis: 100%;
+  }
+  .db-need .db-txt span,
+  .db-top small,
+  .db-last a > svg,
+  .db-live .w-workflow-icon,
+  .db-stage small,
+  .db-glyph {
+    display: none;
+  }
+  .db-line {
+    grid-template-columns: minmax(0, 1fr) minmax(64px, 0.9fr) 78px;
+    gap: 7px;
+    padding-inline: 9px;
+  }
+  .db-stage {
+    width: 34%;
+  }
+  .db-name a,
+  .db-last {
+    font-size: 12px;
+  }
+  .db-children {
+    padding-left: 19px;
   }
 }

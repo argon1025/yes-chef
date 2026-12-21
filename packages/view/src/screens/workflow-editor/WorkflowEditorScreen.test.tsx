@@ -133,7 +133,7 @@ async function lastChecked(
 /** New node ID: prefix defined by type plus random 8-character string */
 const NODE_ID = {
   agent: /^agent_[a-z0-9]{8}$/,
-  condition: /^cond_[a-z0-9]{8}$/,
+  condition: /^switch_[a-z0-9]{8}$/,
   plugin: /^plugin_[a-z0-9]{8}$/,
 };
 
@@ -313,6 +313,29 @@ describe('WorkflowEditorScreen: creates', () => {
 });
 
 describe('returns workflow list from task list', () => {
+  it('searches icons by localized name or symbol and clears the filter on reopen', async () => {
+    await editing({ detail: workflowDetail() });
+    const open = () =>
+      userEvent.click(
+        screen.getByRole('button', { name: '워크플로 아이콘 변경' }),
+      );
+    await open();
+    const search = screen.getByRole('searchbox', { name: '아이콘 검색' });
+    await userEvent.type(search, '열쇠');
+    expect(screen.getByRole('radio', { name: '열쇠' })).toBeInTheDocument();
+    expect(screen.queryByRole('radio', { name: '에이전트' })).toBeNull();
+    await userEvent.clear(search);
+    await userEvent.type(search, 'fingerprint');
+    expect(screen.getByRole('radio', { name: '지문' })).toBeInTheDocument();
+    await userEvent.type(search, 'missing');
+    expect(screen.getByText('일치하는 아이콘이 없습니다.')).toBeInTheDocument();
+    await userEvent.keyboard('{Escape}');
+    await open();
+    expect(screen.getByRole('searchbox', { name: '아이콘 검색' })).toHaveValue(
+      '',
+    );
+  });
+
   it('keeps icon and color at original trigger position and reflects during save', async () => {
     const start = { x: -120, y: 30 };
     const requests = await editing({
@@ -812,9 +835,9 @@ describe('WorkflowEditorScreen: node', () => {
     await userEvent.click(
       form.getByRole('switch', { name: '전송 전 컨텍스트 압축' }),
     );
-    await userEvent.click(
-      form.getByRole('switch', { name: '완료 후 확인 요청' }),
-    );
+    expect(
+      form.queryByRole('switch', { name: '완료 후 확인 요청' }),
+    ).not.toBeInTheDocument();
 
     await lastChecked(requests, (definition) =>
       expect(definition.nodes[2]).toEqual({
@@ -825,7 +848,6 @@ describe('WorkflowEditorScreen: node', () => {
         model: 'sonnet',
         prompt: '',
         session: { mode: 'continue', from: 'dev', compact: true },
-        pauseAfter: true,
       }),
     );
 
@@ -979,7 +1001,7 @@ describe('WorkflowEditorScreen: node', () => {
   it('returns a node ID with a type-specific prefix and random 8-character suffix and does not reuse deleted node IDs', async () => {
     const requests = await editing();
     await addNode('에이전트');
-    await addNode('조건');
+    await addNode('분기');
     await addNode('알림 보내기');
 
     const added = await lastChecked(requests, (definition) =>
@@ -1027,7 +1049,7 @@ describe('WorkflowEditorScreen: node', () => {
             ),
         ]),
     ).toEqual([
-      ['기본', ['에이전트', '조건', '사용자 입력', '다중 분기', '종료']],
+      ['기본', ['에이전트', '회차 검토', '결과 구성', '분기', '종료']],
       ['셰프의 도구', ['알림 보내기']],
       ['Telegram', ['메시지 전송']],
     ]);
@@ -1036,7 +1058,7 @@ describe('WorkflowEditorScreen: node', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(button).toHaveFocus();
     expect(
-      within(panel()).getByRole('heading', { level: 2, name: '조건 1' }),
+      within(panel()).getByRole('heading', { level: 2, name: '회차 검토 1' }),
     ).toBeInTheDocument();
   });
 
@@ -1070,9 +1092,9 @@ describe('WorkflowEditorScreen: node', () => {
     await userEvent.click(
       await screen.findByRole('option', { name: '트리거 입력 · 텍스트' }),
     );
-    await userEvent.click(
-      form.getByRole('switch', { name: '완료 후 확인 요청' }),
-    );
+    expect(
+      form.queryByRole('switch', { name: '완료 후 확인 요청' }),
+    ).not.toBeInTheDocument();
 
     await lastChecked(requests, (definition) =>
       expect(definition.nodes[1]).toEqual({
@@ -1085,7 +1107,6 @@ describe('WorkflowEditorScreen: node', () => {
           chatId: { value: '1234' },
           text: { template: 'PR: {{input}}' },
         },
-        pauseAfter: true,
       }),
     );
   });
@@ -1311,7 +1332,6 @@ describe('WorkflowEditorScreen: node', () => {
       use: 'jira/comment',
       profile: 'p-3',
       inputs: { issue: 'input.key', body: { value: { text: '종료' } } },
-      pauseAfter: true,
     };
     const requests = await editing({
       detail: workflowDetail({
@@ -1382,11 +1402,10 @@ describe('WorkflowEditorScreen: node', () => {
             },
             {
               id: 'c1',
-              type: 'condition',
+              type: 'switch',
               name: '조건 1',
               left: 'input',
-              op: 'eq',
-              right: '',
+              cases: [{ id: 'match', op: 'eq', value: '' }],
             },
           ],
           edges: [{ from: 'n1', to: 'c1' }],
@@ -1398,44 +1417,51 @@ describe('WorkflowEditorScreen: node', () => {
 
     // The value to compare is set to a single chip. Text input is not allowed.
     const left = form.getByRole('group', { name: '비교할 값' });
-    expect(left).toHaveTextContent('트리거 입력 · 텍스트');
+    expect(left).toHaveTextContent('{트리거 입력.텍스트}');
     expect(within(left).queryByRole('textbox')).not.toBeInTheDocument();
     await userEvent.click(form.getByRole('button', { name: '비교할 값 선택' }));
     await userEvent.click(
       await screen.findByRole('option', { name: 'Review 결과 · a.b' }),
     );
-    expect(left).toHaveTextContent('Review 결과 · a.b');
-    const kind = form.getByRole('combobox', { name: '비교값 종류' });
+    expect(left).toHaveTextContent('{Review.a.b}');
+    const kind = form.getByRole('combobox', { name: '경로 1 값 유형' });
     expect(kind).toHaveValue('boolean');
     await userEvent.selectOptions(
-      form.getByRole('combobox', { name: '비교값' }),
+      form.getByRole('combobox', { name: '경로 1 비교값' }),
       'false',
     );
     await lastChecked(requests, (d) =>
-      expect(d.nodes[1]).toMatchObject({ left: 'n1.a.b', right: false }),
+      expect(d.nodes[1]).toMatchObject({
+        left: 'n1.a.b',
+        cases: [{ value: false }],
+      }),
     );
     await userEvent.selectOptions(kind, 'text');
-    await userEvent.clear(form.getByRole('textbox', { name: '비교값' }));
+    await userEvent.clear(form.getByRole('textbox', { name: '경로 1 비교값' }));
     await userEvent.selectOptions(
       form.getByRole('combobox', { name: '조건 연산자' }),
       '다름 (≠)',
     );
-    await userEvent.type(form.getByRole('textbox', { name: '비교값' }), 'true');
+    await userEvent.type(
+      form.getByRole('textbox', { name: '경로 1 비교값' }),
+      'true',
+    );
     await lastChecked(requests, (definition) =>
-      expect(definition.nodes[1]).toMatchObject({ right: 'true' }),
+      expect(definition.nodes[1]).toMatchObject({ cases: [{ value: 'true' }] }),
     );
     await userEvent.selectOptions(
-      form.getByRole('combobox', { name: '비교값 종류' }),
+      form.getByRole('combobox', { name: '경로 1 값 유형' }),
       'JSON 값 (true, 3, null 등)',
     );
-    expect(form.getByRole('textbox', { name: '비교값' })).toHaveValue('true');
+    expect(form.getByRole('textbox', { name: '경로 1 비교값' })).toHaveValue(
+      'true',
+    );
 
     await lastChecked(requests, (definition) =>
       expect(definition.nodes[1]).toMatchObject({
-        type: 'condition',
+        type: 'switch',
         left: 'n1.a.b',
-        op: 'ne',
-        right: true,
+        cases: [{ id: 'match', op: 'ne', value: true }],
       }),
     );
   });
@@ -1454,11 +1480,10 @@ describe('WorkflowEditorScreen: node', () => {
           nodes: [
             {
               id: 'n1',
-              type: 'condition',
+              type: 'switch',
               name: '분기',
               left: 'input',
-              op: 'gte',
-              right: '',
+              cases: [{ id: 'match', op: 'gte', value: '' }],
             },
           ],
         }),
@@ -1473,17 +1498,28 @@ describe('WorkflowEditorScreen: node', () => {
       await userEvent.click(await screen.findByRole('option', { name }));
     };
     await choose('트리거 입력 · a.b');
-    expect(form.getByRole('combobox', { name: '비교값 종류' })).toHaveValue(
+    expect(form.getByRole('combobox', { name: '경로 1 값 유형' })).toHaveValue(
       'number',
     );
-    await userEvent.type(form.getByRole('textbox', { name: '비교값' }), '0');
+    await userEvent.type(
+      form.getByRole('textbox', { name: '경로 1 비교값' }),
+      '0',
+    );
     await lastChecked(requests, (d) =>
-      expect(d.nodes[0]).toMatchObject({ left: 'input.a.b', right: 0 }),
+      expect(d.nodes[0]).toMatchObject({
+        left: 'input.a.b',
+        cases: [{ value: 0 }],
+      }),
     );
     await choose('트리거 입력 · text');
-    expect(form.getByRole('textbox', { name: '비교값' })).toHaveValue('0');
+    expect(form.getByRole('textbox', { name: '경로 1 비교값' })).toHaveValue(
+      '0',
+    );
     await lastChecked(requests, (d) =>
-      expect(d.nodes[0]).toMatchObject({ left: 'input.text', right: 0 }),
+      expect(d.nodes[0]).toMatchObject({
+        left: 'input.text',
+        cases: [{ value: 0 }],
+      }),
     );
   });
 
@@ -1494,11 +1530,10 @@ describe('WorkflowEditorScreen: node', () => {
           nodes: [
             {
               id: 'c1',
-              type: 'condition',
+              type: 'switch',
               name: '조건 1',
               left: 'input',
-              op: 'eq',
-              right: true,
+              cases: [{ id: 'match', op: 'eq', value: true }],
             },
           ],
         }),
@@ -1513,6 +1548,7 @@ describe('WorkflowEditorScreen: node', () => {
         .getAllByRole('option')
         .map((option) => option.textContent),
     ).toEqual([
+      '유형과 값 일치',
       '같음 (=)',
       '다름 (≠)',
       '포함',
@@ -1527,49 +1563,60 @@ describe('WorkflowEditorScreen: node', () => {
       '비어 있지 않음',
     ]);
 
-    expect(form.getByRole('combobox', { name: '비교값' })).toHaveValue('true');
+    expect(form.getByRole('combobox', { name: '경로 1 비교값' })).toHaveValue(
+      'true',
+    );
     await userEvent.selectOptions(
-      form.getByRole('combobox', { name: '비교값' }),
+      form.getByRole('combobox', { name: '경로 1 비교값' }),
       'false',
     );
     await lastChecked(requests, (d) =>
-      expect(d.nodes[0]).toMatchObject({ right: false }),
+      expect(d.nodes[0]).toMatchObject({ cases: [{ value: false }] }),
     );
     await userEvent.selectOptions(
-      form.getByRole('combobox', { name: '비교값 종류' }),
+      form.getByRole('combobox', { name: '경로 1 값 유형' }),
       'number',
     );
     expect(screen.getByRole('button', { name: '저장' })).toBeDisabled();
-    const number = form.getByRole('textbox', { name: '비교값' });
+    const number = form.getByRole('textbox', { name: '경로 1 비교값' });
     await userEvent.clear(number);
     await userEvent.type(number, '0.1');
     await lastChecked(requests, (d) =>
-      expect(d.nodes[0]).toMatchObject({ right: 0.1 }),
+      expect(d.nodes[0]).toMatchObject({ cases: [{ value: 0.1 }] }),
     );
     await userEvent.selectOptions(op, '비어 있음');
-    expect(form.queryByRole('textbox', { name: '비교값' })).toBeNull();
-    expect(form.queryByRole('combobox', { name: '비교값 종류' })).toBeNull();
+    expect(form.queryByRole('textbox', { name: '경로 1 비교값' })).toBeNull();
+    expect(form.queryByRole('combobox', { name: '경로 1 값 유형' })).toBeNull();
     await lastChecked(requests, (definition) => {
-      expect(definition.nodes[0]).toMatchObject({ op: 'empty' });
-      expect(definition.nodes[0]).not.toHaveProperty('right');
+      expect(definition.nodes[0]).toMatchObject({
+        cases: [{ id: 'match', op: 'empty' }],
+      });
+      expect(definition.nodes[0]).not.toHaveProperty('cases.0.value');
     });
 
     await userEvent.selectOptions(op, '비어 있지 않음');
-    expect(form.queryByRole('textbox', { name: '비교값' })).toBeNull();
+    expect(form.queryByRole('textbox', { name: '경로 1 비교값' })).toBeNull();
     await lastChecked(requests, (definition) => {
-      expect(definition.nodes[0]).toMatchObject({ op: 'not-empty' });
-      expect(definition.nodes[0]).not.toHaveProperty('right');
+      expect(definition.nodes[0]).toMatchObject({
+        cases: [{ id: 'match', op: 'not-empty' }],
+      });
+      expect(definition.nodes[0]).not.toHaveProperty('cases.0.value');
     });
 
     // When returning through an operation that receives the comparison value, start with an empty string. The `>`
     // operator cannot be matched via innerHTML, so it is handled as a value.
     await userEvent.selectOptions(op, 'gt');
-    expect(form.getByRole('combobox', { name: '비교값 종류' })).toHaveValue(
+    expect(form.getByRole('combobox', { name: '경로 1 값 유형' })).toHaveValue(
       'text',
     );
-    await userEvent.type(form.getByRole('textbox', { name: '비교값' }), '80');
+    await userEvent.type(
+      form.getByRole('textbox', { name: '경로 1 비교값' }),
+      '80',
+    );
     await lastChecked(requests, (definition) =>
-      expect(definition.nodes[0]).toMatchObject({ op: 'gt', right: '80' }),
+      expect(definition.nodes[0]).toMatchObject({
+        cases: [{ op: 'gt', value: '80' }],
+      }),
     );
   });
 
@@ -1980,7 +2027,12 @@ describe('WorkflowEditorScreen: workflow settings and triggers', () => {
     expect(field('y')).toHaveValue('"a"');
     fireEvent.change(field('x'), { target: { value: '2' } });
     fireEvent.change(field('y'), { target: { value: '' } });
-    fireEvent.change(field('y'), { target: { value: 'item' } });
+    const mapping = field('y');
+    fireEvent.change(mapping, { target: { value: 'item' } });
+    expect(field('y')).toBe(mapping);
+    expect(mapping).toHaveValue('item');
+    expect(mapping.parentElement).toHaveTextContent('{item}');
+    expect(mapping.parentElement?.querySelector('svg')).toBeInTheDocument();
     await lastChecked(requests, (definition) =>
       expect(definition.triggers[0]?.inputs).toEqual({
         x: { value: 2 },
@@ -2144,11 +2196,11 @@ describe('WorkflowEditorScreen: workflow settings and triggers', () => {
           ],
           nodes: [
             {
-              type: 'condition',
+              type: 'switch',
               name: '조건',
               id: 'n1',
               left: 'input',
-              op: 'empty',
+              cases: [{ id: 'match', op: 'empty' }],
             },
           ],
         }),

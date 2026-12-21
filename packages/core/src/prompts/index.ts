@@ -1,16 +1,21 @@
-import type { Binding } from '../workflow/types.js';
+import { producerSchema, hasFiles, type Binding } from '@yes-chef/workflow';
 import type { JsonSchema, JsonValue } from '../json.js';
 
-interface NodeStartInfo {
+interface NodeContract {
   workflow: string;
   node: string;
+  output?: JsonSchema;
+  inLoop?: boolean;
+}
+
+interface NodeStartInfo {
   input: JsonValue;
   /**
    * Result of the most recently completed node. Skips earlier runs of this node and nodes that produce no result,
    * such as conditions and plugins without an output schema. Omitted if there is none.
    */
-  previous?: { node: string; result: JsonValue };
-  outputSchema?: JsonSchema;
+  previous?: { node: string; result: JsonValue; hasFiles?: boolean };
+  roundInput?: JsonValue;
   prompt: string;
 }
 
@@ -31,12 +36,25 @@ function sections(...parts: (string | null | undefined)[]): string {
   return parts.filter(Boolean).join('\n\n');
 }
 
+function contractText({ workflow, node, output, inLoop }: NodeContract) {
+  return sections(
+    `Node metadata\n${JSON.stringify({ workflow, node })}`,
+    output ? `## Output schema\n\n${jsonBlock(producerSchema(output))}` : 'Output: plain text',
+    output && hasFiles(output)
+      ? 'For files return a workspace-relative path and optional name. Omit id. Never modify captured .results files.'
+      : undefined,
+    inLoop
+      ? 'Repeat the complete node task on every round. Feedback identifies what to change. Submit a complete result matching the same output schema, never a patch. Array sizes are governed only by the schema. Use `yes-chef context` for the current round, `yes-chef task --round <n>` for the steps of an earlier round or `yes-chef task --history` for completed results.'
+      : undefined,
+  );
+}
+
 const cli = 'Use the `yes_chef` tool if available, otherwise Bash.';
 const listSubmission = 'Send a JSON array of {id, title, data} or [] to `yes-chef done` on stdin.';
 
 /** Stable across UI languages and workflow edits. User content stays in the original language. */
 export const prompts = {
-  system({ a2uiSnippet }: { a2uiSnippet?: string }) {
+  system({ a2uiSnippet, contract }: { a2uiSnippet?: string; contract?: NodeContract }) {
     return sections(
       `Work only on the current yes-chef workflow node. See \`yes-chef help\` for commands. Declare completion or a question via the CLI. ${cli}`,
       a2uiSnippet &&
@@ -50,16 +68,20 @@ When you ask, report or explain something to the user, you can put an A2UI block
 - Subagents do not use A2UI blocks.
 
 ${a2uiSnippet}`,
+      contract && contractText(contract),
     );
   },
 
   nodeStart(info: NodeStartInfo) {
     return sections(
-      `Workflow: ${info.workflow}\nNode: ${info.node}`,
-      `## Input\n\n${formatValue(info.input)}`,
-      info.previous && `## Previous result from "${info.previous.node}"\n\n${formatValue(info.previous.result)}`,
-      info.outputSchema ? `## Output schema\n\n${jsonBlock(info.outputSchema)}` : 'Output: plain text',
-      `## Your job\n\n${info.prompt}`,
+      info.prompt,
+      info.input !== '' ? `## Input\n${formatValue(info.input)}` : undefined,
+      info.previous &&
+        `## Previous result from ${JSON.stringify(info.previous.node)}\n${formatValue(info.previous.result)}`,
+      info.previous?.hasFiles
+        ? 'File paths in the previous result are read-only snapshots relative to the current working directory. Read them directly with local file tools. The task command returns JSON metadata, not file contents.'
+        : undefined,
+      info.roundInput === undefined ? undefined : `## Current request\n${formatValue(info.roundInput)}`,
     );
   },
 

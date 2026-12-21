@@ -48,14 +48,14 @@ describe('NodePicker', () => {
     expect(search()).toHaveFocus();
     await screen.findByRole('option', { name: '메시지 전송' });
     expect(groups()).toEqual([
-      ['기본', ['에이전트', '조건', '사용자 입력', '다중 분기', '종료']],
+      ['기본', ['에이전트', '회차 검토', '결과 구성', '분기', '종료']],
       ['셰프의 도구', ['알림 보내기']],
       ['Telegram', ['메시지 전송']],
     ]);
     expect(
-      screen.getByRole('option', { name: '조건' }),
+      screen.getByRole('option', { name: '분기' }),
     ).toHaveAccessibleDescription(
-      '값을 비교해 결과에 따라 참 또는 거짓 분기로 진행합니다.',
+      '값이 일치하는 경로 하나를 따라갑니다. 일치하는 값이 없으면 기본 경로로 진행합니다.',
     );
   });
 
@@ -80,12 +80,12 @@ describe('NodePicker', () => {
 
     expect(activeOption()).toHaveAccessibleName('에이전트');
     expect(activeOption()).toHaveAttribute('aria-selected', 'true');
-    await userEvent.keyboard('{ArrowDown}{ArrowDown}');
-    expect(activeOption()).toHaveAccessibleName('사용자 입력');
+    await userEvent.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}');
+    expect(activeOption()).toHaveAccessibleName('분기');
     await userEvent.keyboard('{ArrowUp}');
-    expect(activeOption()).toHaveAccessibleName('조건');
+    expect(activeOption()).toHaveAccessibleName('결과 구성');
     // When moving up from the beginning, it moves down to the end for assistance
-    await userEvent.keyboard('{ArrowUp}{ArrowUp}');
+    await userEvent.keyboard('{ArrowUp}{ArrowUp}{ArrowUp}');
     expect(activeOption()).toHaveAccessibleName('메시지 전송');
     await userEvent.keyboard('{Enter}');
 
@@ -101,10 +101,10 @@ describe('NodePicker', () => {
     await screen.findByRole('option', { name: '메시지 전송' });
 
     await userEvent.keyboard('{ArrowDown}');
-    await userEvent.type(search(), '조건');
+    await userEvent.type(search(), '분기');
     await userEvent.keyboard('{Enter}');
 
-    expect(onPick).toHaveBeenCalledWith({ type: 'condition' });
+    expect(onPick).toHaveBeenCalledWith({ type: 'switch' });
   });
 
   it('selects item when clicked', async () => {

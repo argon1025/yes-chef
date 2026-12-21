@@ -1,8 +1,7 @@
 import { errorMessage } from './errors.js';
 
-export type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
-
-export type JsonSchema = Record<string, unknown>;
+import type { JsonValue } from '@yes-chef/workflow';
+export type { JsonValue, JsonSchema } from '@yes-chef/workflow';
 
 export type JsonObject = Record<string, JsonValue>;
 export type Fields = Record<string, unknown>;
