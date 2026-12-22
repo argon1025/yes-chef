@@ -5,6 +5,7 @@ export type StatusNotice = 'question' | 'approval' | 'review' | 'error' | 'undec
 
 /** Only plugin notices supply display text. System notices describe what happened and where. */
 export type Notification =
+  | { kind: 'update'; version: string; workflow?: never; taskId?: never; chatId?: never }
   | { kind: 'node'; title: string; body: string; workflow: string; taskId?: string; chatId?: never }
   | {
       kind: ChatNotice;

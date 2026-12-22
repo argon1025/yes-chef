@@ -41,7 +41,10 @@ function setup({
   handlers?: Record<string, unknown>;
 } = {}) {
   const requests = stubFetch({ [DETAIL]: detail, [TASKS]: tasks, ...handlers });
-  renderWithClient(<WorkflowDetailScreen id="pr-review" />, client);
+  renderWithClient(
+    <WorkflowDetailScreen id="pr-review" renderTask={() => null} />,
+    client,
+  );
   return requests;
 }
 
@@ -63,7 +66,6 @@ describe('keeps the header visible in WorkflowDetailScreen', () => {
   it('keeps workflow name and ID, trigger, and edit link visible with no notification if no issues', async () => {
     setup();
 
-    // The title is the name, and the ID is displayed in a blurred manner beside it.
     const heading = await screen.findByRole('heading', {
       level: 1,
       name: 'PR review',
@@ -79,6 +81,32 @@ describe('keeps the header visible in WorkflowDetailScreen', () => {
     expect(
       screen.queryByRole('button', { name: /오류|경고/ }),
     ).not.toBeInTheDocument();
+  });
+
+  it('keeps the workflow summary and controls in place when the task list is toggled by keyboard', async () => {
+    setup();
+    const toggle = await screen.findByRole('button', { name: '작업 목록' });
+    const title = screen.getByRole('heading', { name: 'PR review' });
+    const trigger = screen.getByRole('button', { name: '직접 트리거' });
+    const edit = screen.getByRole('link', { name: '수정' });
+    const summary = 'pr-review · 노드 4개 · 트리거 1개';
+    expect(title).toHaveTextContent(summary);
+    expect(toggle).toHaveAttribute('title', '작업 목록 펼치기');
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    toggle.focus();
+    await userEvent.keyboard('{Enter}');
+    const panel = screen.getByRole('complementary', { name: '작업 목록' });
+    expect(toggle).toHaveAttribute('aria-controls', panel.id);
+    expect(toggle).toHaveAttribute('title', '작업 목록 접기');
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(title).toHaveTextContent(summary);
+    expect(panel).toBeVisible();
+    await userEvent.keyboard(' ');
+    expect(panel).not.toBeVisible();
+    expect(toggle).toHaveFocus();
+    expect(title).toHaveTextContent(summary);
+    expect(trigger).toBeVisible();
+    expect(edit).toBeVisible();
   });
 
   it('keeps definition error and warning counts visible, expands to show node and content, also displays in graph', async () => {
@@ -317,7 +345,10 @@ describe('returns node-by-node task', () => {
     );
     expect(within(await nodeItem('Fix')).queryByRole('list')).toBeNull();
     expect(within(await nodeItem('Report')).queryByRole('list')).toBeNull();
-    expect(screen.getByRole('img', { name: '실행 중 11' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: '작업 목록' }));
+    expect(
+      screen.getByRole('option', { name: '실행 중 (11)' }),
+    ).toBeInTheDocument();
   });
 
   it('keeps opening task directly without modal, links go straight to task', async () => {
@@ -367,7 +398,7 @@ describe('returns node-by-node task', () => {
     expect(next.querySelector('.w-spin')).toBeInTheDocument();
   });
 
-  it('shows status icons and counts in the header and puts unassigned queued tasks at the start', async () => {
+  it('shows the graph and active cards together with queued tasks also on the start node', async () => {
     setup({
       tasks: [
         at('n1'),
@@ -380,20 +411,35 @@ describe('returns node-by-node task', () => {
         }),
       ],
     });
-    const active = await screen.findByRole('link', { name: /^진행 중인 작업/ });
+    const toggle = await screen.findByRole('button', { name: '작업 목록' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(
+      document.getElementById(toggle.getAttribute('aria-controls')!),
+    ).toBeEmptyDOMElement();
+    expect(screen.queryByRole('link', { name: '진행 중인 작업' })).toBeNull();
+    await userEvent.click(toggle);
+    const sidebar = within(
+      screen.getByRole('complementary', { name: '작업 목록' }),
+    );
+    const active = sidebar.getByRole('link', { name: '진행 중인 작업' });
     expect(active).toHaveAttribute('href', '#/workflows/pr-review/tasks');
-    expect(
-      within(active)
-        .getByRole('img', { name: '실행 중 1' })
-        .querySelector('.w-spin'),
-    ).toBeInTheDocument();
-    expect(
-      within(active).getByRole('img', { name: '실행 대기 1' }),
-    ).toBeInTheDocument();
-    expect(active).not.toHaveTextContent(/실행 중|실행 대기|확인 필요/);
-    expect(
-      screen.getByRole('link', { name: /^히스토리\s*1$/ }),
-    ).toHaveAttribute('href', '#/workflows/pr-review/history');
+    expect(active).toHaveTextContent(/진행 중인 작업\s*2/);
+    expect(sidebar.getByRole('link', { name: '히스토리' })).toHaveTextContent(
+      /히스토리\s*1/,
+    );
+    expect(active).toHaveAttribute('aria-current', 'page');
+    expect(sidebar.queryByRole('link', { name: '상세' })).toBeNull();
+    const cards = within(sidebar.getByRole('list', { name: '진행 중인 작업' }));
+    expect(cards.getAllByRole('link')).toHaveLength(2);
+    expect(cards.getByRole('link', { name: 'Waiting' })).toHaveAttribute(
+      'href',
+      '#/workflows/pr-review/tasks/q',
+    );
+    expect(cards.getByRole('link', { name: 'PR 123' })).not.toHaveAttribute(
+      'aria-current',
+    );
+    expect(screen.queryByRole('link', { name: '워크플로 그래프' })).toBeNull();
+    expect(await nodeList()).toBeVisible();
     const queued = await screen.findByRole('list', { name: '시작 작업' });
     expect(
       within(queued).getByRole('link', { name: /Waiting/ }),
@@ -450,8 +496,11 @@ describe('returns node-by-node task', () => {
     });
     expect(moved.querySelector('.w-spin')).toBeNull();
     expect(moved).toHaveAttribute('data-tone', 'amber');
+    await userEvent.click(screen.getByRole('button', { name: '작업 목록' }));
     expect(
-      screen.getByRole('img', { name: '답변 필요 1' }),
+      within(screen.getByRole('list', { name: '진행 중인 작업' })).getByText(
+        '답변 필요',
+      ),
     ).toBeInTheDocument();
   });
 

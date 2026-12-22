@@ -135,6 +135,23 @@ describe('startCore', () => {
     });
   });
 
+  it('sends an available update to the UI stream and the desktop once each', async () => {
+    const response = Promise.withResolvers<Response>();
+    const osNotify = vi.fn();
+    const { engine } = await open({ fetch: () => response.promise, osNotify });
+    const listener = vi.fn();
+    const unsubscribe = engine.subscribe(listener);
+    response.resolve(Response.json({ tag_name: 'v1.3.0' }));
+    await engine.system.update();
+    await engine.system.update();
+    const notification = { kind: 'update', version: '1.3.0' };
+    expect(osNotify.mock.calls).toEqual([[notification]]);
+    expect(listener.mock.calls).toEqual([
+      [{ type: 'notification', notification }],
+    ]);
+    unsubscribe();
+  });
+
   it('creates a yes-chef executable in the data folder', async () => {
     await open({ nodePath: '/app/node' });
     const sh = await readFile(join(home, 'bin', 'yes-chef'), 'utf8');

@@ -5,12 +5,12 @@ import { QueryStatus, Icons } from '../../ui';
 import { Section } from './parts';
 
 /** Compares the current version with the latest release. Users install updates themselves. */
-export function VersionSection() {
+export function VersionSection({ focus }: { focus?: boolean }) {
   const t = useT();
   const update = useUpdate();
 
   return (
-    <Section icon={<Icons.Info />} title={t('screen.settings.version')}>
+    <Section focus={focus} icon={<Icons.Info />} title={t('screen.settings.version')}>
       {!update.isSuccess ? <QueryStatus query={update} layout="inline" /> : <VersionInfo info={update.data} />}
       <p className="w-hint">{t('screen.settings.manualInstall')}</p>
     </Section>

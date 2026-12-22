@@ -1,9 +1,9 @@
 import type { MessageRequest, TaskDetail, WorkflowDefinition } from '@yes-chef/core/api';
-import { useCallback, useMemo, useState, type ComponentProps } from 'react';
+import { useCallback, useMemo, useState, type ReactNode } from 'react';
 import { useAnswerApproval, useSendMessage, useTaskEvents } from '../../api';
 import { useT } from '../../i18n';
 import { messageBlock, blockText } from '../../tasks/model';
-import { Button, DetailPage, QueryStatus, Icons, isTyping } from '../../ui';
+import { Button, QueryStatus, Icons, isTyping } from '../../ui';
 import { renderMarkdownPreview } from '../../ui/MarkdownText';
 import {
   MessageWait,
@@ -27,11 +27,11 @@ import './steps.css';
 
 interface TaskViewProps {
   detail: TaskDetail;
+  close: ReactNode;
   definition?: WorkflowDefinition;
-  page: Omit<ComponentProps<typeof DetailPage>, 'children'>;
 }
 
-export function TaskView({ detail, definition, page }: TaskViewProps) {
+export function TaskView({ detail, definition, close }: TaskViewProps) {
   const { task } = detail;
   definition = detail.definition ?? definition;
   const t = useT();
@@ -87,153 +87,138 @@ export function TaskView({ detail, definition, page }: TaskViewProps) {
   const rows = checking || archived ? stepRows(step) : undefined;
   const history = rows && <StepHistory rows={rows.history} />;
 
+  const selectStep = (key: string) => setSelected(key === latest.key ? null : key);
   return (
-    <DetailPage {...page}>
-      {(closeNarrowSidebar) => {
-        const selectStep = (key: string) => {
-          setSelected(key === latest.key ? null : key);
-          closeNarrowSidebar();
-        };
-        return (
-          <>
-            <aside className="w-detail-side" data-composing={!!composition || undefined} aria-label={t('task.info')}>
-              <div className="w-detail-scroll w-scroll">
-                <TaskSummary task={task} definition={definition} step={step} live={live} />
-                <StepNav
-                  task={task}
-                  definition={definition}
-                  steps={steps}
-                  active={latest.key}
-                  selected={step.key}
-                  onSelect={selectStep}
-                />
-              </div>
-              {live && !finished ? (
-                <TaskActions
-                  key={`${run}:${task.status}:${task.reason}`}
-                  task={task}
-                  definition={definition}
-                  disabled={send.isPending}
-                />
-              ) : null}
-            </aside>
-            <div
-              className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto"
-              onKeyDown={(event) => {
-                if (event.key !== 'Escape' || event.defaultPrevented || !live || (!checking && !composition)) return;
-                // Leave the field before the detail page. Navigating away discards unsent comments and choices.
-                const field = event.target;
-                if (!(field instanceof HTMLElement) || !isTyping(field) || !event.currentTarget.contains(field)) return;
-                event.stopPropagation();
-                if (!event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) field.blur();
-              }}
-            >
-              <ResultPreviews key={step.key} task={task.id}>
-                {checking && pending.round ? (
-                  <Review
-                    task={task.id}
-                    name={pending.nodeName}
-                    round={pending.round}
-                    request={checking}
-                    runs={detail.runs}
-                    draft={
-                      feedback?.run === pending.run
-                        ? feedback
-                        : { run: pending.run, targets: [], instruction: '', data: '' }
-                    }
-                    change={setFeedback}
-                    history={history}
-                  />
-                ) : archived ? (
-                  <ArchivedReview
-                    task={task.id}
-                    name={record.nodeName}
-                    round={archived}
-                    record={record}
-                    runs={detail.runs}
-                    question={rows?.input?.kind === 'review' ? rows.input.question : undefined}
-                    history={history}
-                  />
-                ) : live && pending && composition ? (
-                  <Compose
-                    key={pending.run}
-                    task={task.id}
-                    name={pending.nodeName}
-                    request={composition}
-                    runs={detail.runs}
-                    work={work?.run === pending.run ? work : { run: pending.run, draft: composition.draft }}
-                    change={setWork}
-                  />
-                ) : (
-                  <StepLog
-                    key={step.key}
-                    definition={detail.definition}
-                    step={step}
-                    next={steps[steps.indexOf(step) + 1]}
-                    onSelect={selectStep}
-                    task={task}
-                    live={live && !finished}
-                    onAction={onAction}
-                    locked={!live || finished || (turn !== null && answered === turn)}
-                    notice={events.isSuccess ? null : <QueryStatus query={events} layout="panel" />}
-                  />
-                )}
-                {previous && !checking && !composition && (
-                  <PreviousReply key={message.seq} step={previous} seq={message.seq} />
-                )}
-                {!live ? (
-                  <div className="td-past flex items-center justify-between gap-2 border-t border-t-w-line px-5 py-3 text-[12.5px] text-w-fg-3">
-                    <span>{t('task.readOnly')}</span>
-                    <Button onClick={() => selectStep(latest.key)}>
-                      {t(finished ? 'task.toLast' : 'task.toCurrent')}
-                      <Icons.ArrowRight size={14} />
-                    </Button>
-                  </div>
-                ) : !finished && !checking && !composition && !task.current?.done ? (
-                  <div className="td-step-dock flex shrink-0 flex-col gap-2.5 px-5 pt-2.5 pb-4">
-                    {waiting && <MessageWait since={waiting} />}
-                    {approval ? <TaskApproval key={approval.id} id={task.id} approval={approval} /> : null}
-                    {block ? (
-                      <p className="border-t border-t-w-line pt-3 text-[12.5px] text-w-fg-3">{blockText(t, block)}</p>
-                    ) : null}
-                    {canMessage && (
-                      <Composer
-                        compact
-                        renderPreview={renderMarkdownPreview}
-                        draft={own.text}
-                        onDraft={(text) => setDraft((old) => ({ run, text, files: old.run === run ? old.files : [] }))}
-                        files={own.files}
-                        onFiles={(change) =>
-                          setDraft((old) => {
-                            const { text, files } = old.run === run ? old : { text: '', files: [] };
-                            return { run, text, files: typeof change === 'function' ? change(files) : change };
-                          })
-                        }
-                        top={
-                          previousDraft ? (
-                            <div className="col-span-full mb-1 flex items-center justify-between gap-2 border-b border-b-w-line px-1.5 pt-[3px] pb-1.5 text-[12px] text-w-fg-2">
-                              <span>{t('task.previousDraft')}</span>
-                              <Button variant="quiet" onClick={() => setDraft({ ...draft, run })}>
-                                {t('task.restoreDraft')}
-                              </Button>
-                            </div>
-                          ) : null
-                        }
-                        onSend={(text, files, onSent) =>
-                          sendMessage({ id: task.id, run: run!, text, files }, { onSuccess: onSent })
-                        }
-                        sending={send.isPending}
-                        error={send.error}
-                      />
-                    )}
-                  </div>
-                ) : null}
-              </ResultPreviews>
+    <div className="td-panel">
+      <aside className="td-head" aria-label={t('task.info')}>
+        <TaskSummary close={close} task={task} step={step} live={live}>
+          {!finished ? (
+            <TaskActions
+              key={`${run}:${task.status}:${task.reason}`}
+              task={task}
+              definition={definition}
+              disabled={send.isPending}
+            />
+          ) : null}
+        </TaskSummary>
+        <StepNav
+          task={task}
+          definition={definition}
+          steps={steps}
+          active={latest.key}
+          selected={step.key}
+          onSelect={selectStep}
+        />
+      </aside>
+      <div
+        className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto"
+        onKeyDown={(event) => {
+          if (event.key !== 'Escape' || event.defaultPrevented || !live || (!checking && !composition)) return;
+          // Leave the field before the detail page. Navigating away discards unsent comments and choices.
+          const field = event.target;
+          if (!(field instanceof HTMLElement) || !isTyping(field) || !event.currentTarget.contains(field)) return;
+          event.stopPropagation();
+          if (!event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) field.blur();
+        }}
+      >
+        <ResultPreviews key={step.key} task={task.id}>
+          {checking && pending.round ? (
+            <Review
+              task={task.id}
+              name={pending.nodeName}
+              round={pending.round}
+              request={checking}
+              runs={detail.runs}
+              draft={
+                feedback?.run === pending.run ? feedback : { run: pending.run, targets: [], instruction: '', data: '' }
+              }
+              change={setFeedback}
+              history={history}
+            />
+          ) : archived ? (
+            <ArchivedReview
+              task={task.id}
+              name={record.nodeName}
+              round={archived}
+              record={record}
+              runs={detail.runs}
+              question={rows?.input?.kind === 'review' ? rows.input.question : undefined}
+              history={history}
+            />
+          ) : live && pending && composition ? (
+            <Compose
+              task={task.id}
+              name={pending.nodeName}
+              request={composition}
+              runs={detail.runs}
+              work={work?.run === pending.run ? work : { run: pending.run, draft: composition.draft }}
+              change={setWork}
+            />
+          ) : (
+            <StepLog
+              definition={detail.definition}
+              step={step}
+              next={steps[steps.indexOf(step) + 1]}
+              onSelect={selectStep}
+              task={task}
+              live={live && !finished}
+              onAction={onAction}
+              locked={!live || finished || (turn !== null && answered === turn)}
+              notice={events.isSuccess ? null : <QueryStatus query={events} layout="panel" />}
+            />
+          )}
+          {previous && !checking && !composition && (
+            <PreviousReply key={message.seq} step={previous} seq={message.seq} />
+          )}
+          {!live ? (
+            <div className="td-past flex items-center justify-between gap-2 border-t border-t-w-line px-5 py-3 text-[12.5px] text-w-fg-3">
+              <span>{t('task.readOnly')}</span>
+              <Button onClick={() => selectStep(latest.key)}>
+                {t(finished ? 'task.toLast' : 'task.toCurrent')}
+                <Icons.ArrowRight size={14} />
+              </Button>
             </div>
-          </>
-        );
-      }}
-    </DetailPage>
+          ) : !finished && !checking && !composition && !task.current?.done ? (
+            <div className="td-step-dock flex shrink-0 flex-col gap-2.5 px-5 pt-2 pb-3">
+              {waiting && <MessageWait since={waiting} />}
+              {approval ? <TaskApproval key={approval.id} id={task.id} approval={approval} /> : null}
+              {block ? (
+                <p className="border-t border-t-w-line pt-3 text-[12.5px] text-w-fg-3">{blockText(t, block)}</p>
+              ) : null}
+              {canMessage && (
+                <Composer
+                  renderPreview={renderMarkdownPreview}
+                  draft={own.text}
+                  onDraft={(text) => setDraft((old) => ({ run, text, files: old.run === run ? old.files : [] }))}
+                  files={own.files}
+                  onFiles={(change) =>
+                    setDraft((old) => {
+                      const { text, files } = old.run === run ? old : { text: '', files: [] };
+                      return { run, text, files: change(files) };
+                    })
+                  }
+                  top={
+                    previousDraft ? (
+                      <div className="col-span-full mb-1 flex items-center justify-between gap-2 border-b border-b-w-line px-1.5 pt-[3px] pb-1.5 text-[12px] text-w-fg-2">
+                        <span>{t('task.previousDraft')}</span>
+                        <Button variant="quiet" onClick={() => setDraft({ ...draft, run })}>
+                          {t('task.restoreDraft')}
+                        </Button>
+                      </div>
+                    ) : null
+                  }
+                  onSend={(text, files, onSent) =>
+                    sendMessage({ id: task.id, run: run!, text, files }, { onSuccess: onSent })
+                  }
+                  sending={send.isPending}
+                  error={send.error}
+                />
+              )}
+            </div>
+          ) : null}
+        </ResultPreviews>
+      </div>
+    </div>
   );
 }
 

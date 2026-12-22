@@ -1,40 +1,46 @@
 import type { Notification } from '@yes-chef/core/api';
 import { create } from 'zustand';
-import { parseRoute } from '../router';
+import { parseRoute, taskRoute, type Route } from '../router';
+import { REASON_TONE } from '../status';
 
-/** An in-app notification: the engine's notification with a local ID. */
-export type InAppNotification = Notification & { id: number };
+export const NOTIFICATION_TONE = { ...REASON_TONE, update: 'blue', node: 'blue' };
 
-/**
- * Total number of notifications currently being held. Since OS notifications are also included, older ones are
- * discarded.
- */
-export const MAX_NOTIFICATIONS = 5;
+// Notification text can include private task data. Keep only a bounded history in this window.
+export const MAX_HISTORY = 100;
+export type InAppNotification = Notification & { id: number; receivedAt: string; read: boolean };
 
 interface NotificationState {
-  /** Starting from the oldest */
-  items: InAppNotification[];
+  history: InAppNotification[];
+  lastUpdate: string | null;
   push(notification: Notification): void;
-  dismiss(id: number): void;
+  markRead(id?: number): void;
 }
 
-let lastId = 0;
-
-/**
- * Whether the user already has the notification's assistant conversation open. Such a notification is not shown. Task
- * notifications always are.
- */
-function isOnScreen(notification: Notification): boolean {
-  if (notification.chatId === undefined) return false;
-  const route = parseRoute(window.location.hash);
-  return route.name === 'chat' && route.id === notification.chatId;
+export function targetOf(item: Notification): Route {
+  if (item.kind === 'update') return { name: 'settings', section: 'version' };
+  if (item.chatId !== undefined) return { name: 'chat', id: item.chatId };
+  if (!item.taskId) return { name: 'workflow', id: item.workflow };
+  return taskRoute({ workflow: item.workflow, id: item.taskId });
 }
 
 export const useNotifications = create<NotificationState>((set) => ({
-  items: [],
-  push: (notification) => {
-    if (isOnScreen(notification)) return;
-    set((state) => ({ items: [...state.items, { ...notification, id: ++lastId }].slice(-MAX_NOTIFICATIONS) }));
-  },
-  dismiss: (id) => set((state) => ({ items: state.items.filter((item) => item.id !== id) })),
+  history: [],
+  lastUpdate: null,
+  push: (notification) =>
+    set((state) => {
+      // The initial update query and the live stream may report the same release in either order.
+      if (notification.kind === 'update' && state.lastUpdate === notification.version) return state;
+      const route = notification.chatId && parseRoute(window.location.hash);
+      const read = !!route && route.name === 'chat' && route.id === notification.chatId;
+      const id = (state.history[0]?.id ?? 0) + 1;
+      const item = { ...notification, id, receivedAt: new Date().toISOString(), read };
+      return {
+        lastUpdate: notification.kind === 'update' ? notification.version : state.lastUpdate,
+        history: [item, ...state.history].slice(0, MAX_HISTORY),
+      };
+    }),
+  markRead: (id) =>
+    set((state) => ({
+      history: state.history.map((item) => (id === undefined || item.id === id ? { ...item, read: true } : item)),
+    })),
 }));

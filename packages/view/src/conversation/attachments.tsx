@@ -8,20 +8,36 @@ import {
   useRef,
   useState,
   type ClipboardEvent,
-  type Dispatch,
-  type SetStateAction,
+  type ComponentProps,
+  type ReactNode,
 } from 'react';
 import { useT } from '../i18n';
-import { IconButton, Icons } from '../ui';
+import { cx, IconButton, Icons, MarkdownEditor } from '../ui';
 import { droppedFiles, pastedFiles } from './message';
 
-export type SetFiles = Dispatch<SetStateAction<File[]>>;
+export type SetFiles = (update: (files: File[]) => File[]) => void;
 
 /** Reads files from the workspace of the surrounding task or conversation. */
 export const SentFileViewer = createContext<{ url(path: string): string; open(file: StoredFile): void } | null>(null);
 
-/** Files stay in the browser until the message is sent. The chat input and the task form share this behavior. */
-export function useAttachments(files: readonly File[], onChange: SetFiles, disabled = false) {
+type AttachmentInputProps = {
+  files: readonly File[];
+  onFiles: SetFiles;
+  disabled?: boolean;
+  top?: ReactNode;
+  footer?: ReactNode;
+} & ({ editor: ComponentProps<typeof MarkdownEditor>; children?: never } | { editor?: never; children: ReactNode });
+
+/** One file tray and one picker per submission, even when the input contains several fields. */
+export function AttachmentInput({
+  files,
+  onFiles,
+  disabled = false,
+  top,
+  footer,
+  editor,
+  children,
+}: AttachmentInputProps) {
   const t = useT();
   const input = useRef<HTMLInputElement>(null);
   const [problem, setProblem] = useState<'tooLarge' | 'folder'>();
@@ -31,7 +47,7 @@ export function useAttachments(files: readonly File[], onChange: SetFiles, disab
     if (!added.length || disabled) return;
     const size = [...files, ...added].reduce((sum, file) => sum + file.size, 0);
     setProblem(size > MAX_ATTACHMENT_BYTES ? 'tooLarge' : undefined);
-    if (size <= MAX_ATTACHMENT_BYTES) onChange((current) => [...current, ...added]);
+    if (size <= MAX_ATTACHMENT_BYTES) onFiles((current) => [...current, ...added]);
   }
 
   const onDrag = useEffectEvent((event: DragEvent) => {
@@ -55,92 +71,112 @@ export function useAttachments(files: readonly File[], onChange: SetFiles, disab
   // Accept files anywhere on the screen, so a drop just outside the message box still works.
   useEffect(() => {
     const drag = (event: DragEvent) => onDrag(event);
-    const leave = (event: DragEvent) => {
-      if (!event.relatedTarget) setDragging(false);
-    };
-    window.addEventListener('dragover', drag);
-    window.addEventListener('drop', drag);
-    window.addEventListener('dragleave', leave);
-    return () => {
-      window.removeEventListener('dragover', drag);
-      window.removeEventListener('drop', drag);
-      window.removeEventListener('dragleave', leave);
-    };
+    const controller = new AbortController();
+    const { signal } = controller;
+    window.addEventListener('dragover', drag, { signal });
+    window.addEventListener('drop', drag, { signal });
+    window.addEventListener(
+      'dragleave',
+      (event) => {
+        if (!event.relatedTarget) setDragging(false);
+      },
+      { signal },
+    );
+    return () => controller.abort();
   }, []);
 
-  return {
-    onPaste(event: ClipboardEvent) {
-      const pasted = pastedFiles(event.clipboardData);
-      if (!pasted.length) return;
-      event.preventDefault();
-      add(pasted);
-    },
-    button: (
-      <>
-        <IconButton
-          className="size-6.5 rounded-w-sm"
-          label={t('attachment.add')}
-          disabled={disabled}
-          onClick={() => input.current?.click()}
-        >
-          <Icons.Paperclip size={15} />
-        </IconButton>
-        <input
-          ref={input}
-          type="file"
-          multiple
-          hidden
-          aria-label={t('attachment.add')}
-          onChange={(event) => {
-            add(Array.from(event.target.files ?? []));
-            // Selecting the same file again must fire another change event.
-            event.target.value = '';
-          }}
-        />
-      </>
-    ),
-    /** The parent must be positioned, because the drop hint covers it. */
-    tray: (
-      <>
-        {dragging && (
-          <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center gap-2 rounded-[inherit] border-2 border-dashed border-w-blue bg-w-raised text-w-blue">
-            <Icons.Paperclip size={16} />
-            {t('attachment.drop')}
-          </div>
-        )}
-        {files.length > 0 && (
-          <ul aria-label={t('attachment.list')} className="col-span-full flex flex-wrap gap-1.5 px-2.5 pt-2.5">
-            {files.map((file, index) => (
-              <li
-                key={index}
-                className="flex max-w-60 min-w-0 items-center gap-1.5 rounded-w border border-w-line-2 bg-w-panel py-1 pr-1 pl-1.5 text-[12.5px]"
+  function onPaste(event: ClipboardEvent) {
+    const pasted = pastedFiles(event.clipboardData);
+    if (!pasted.length) return;
+    event.preventDefault();
+    add(pasted);
+  }
+  const picker = (
+    <>
+      <IconButton
+        className="size-6.5 rounded-w-sm"
+        label={t('attachment.add')}
+        disabled={disabled}
+        onClick={() => input.current?.click()}
+      >
+        <Icons.Paperclip size={15} />
+      </IconButton>
+      <input
+        ref={input}
+        type="file"
+        multiple
+        hidden
+        aria-label={t('attachment.add')}
+        onChange={(event) => {
+          add(Array.from(event.target.files ?? []));
+          // Selecting the same file again must fire another change event.
+          event.target.value = '';
+        }}
+      />
+    </>
+  );
+
+  return (
+    <div className="w-composer-box relative" onPaste={onPaste}>
+      {top}
+      {dragging && (
+        <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center gap-2 rounded-[inherit] border-2 border-dashed border-w-blue bg-w-raised text-w-blue">
+          <Icons.Paperclip size={16} />
+          {t('attachment.drop')}
+        </div>
+      )}
+      {files.length > 0 && (
+        <ul aria-label={t('attachment.list')} className="col-span-full flex flex-wrap gap-1.5 px-2.5 pt-2.5">
+          {files.map((file, index) => (
+            <li
+              key={index}
+              className="flex max-w-60 min-w-0 items-center gap-1.5 rounded-w border border-w-line-2 bg-w-panel py-1 pr-1 pl-1.5 text-[12.5px]"
+            >
+              {file.type.startsWith('image/') ? <LocalImage file={file} /> : <Icons.FileText size={15} />}
+              <span className="truncate" title={file.name}>
+                {file.name}
+              </span>
+              <IconButton
+                className="size-5.5 rounded-w-sm"
+                label={t('attachment.remove', { name: file.name })}
+                disabled={disabled}
+                onClick={() => {
+                  setProblem(undefined);
+                  onFiles((current) => current.filter((item) => item !== file));
+                }}
               >
-                {file.type.startsWith('image/') ? <LocalImage file={file} /> : <Icons.FileText size={15} />}
-                <span className="truncate" title={file.name}>
-                  {file.name}
-                </span>
-                <IconButton
-                  className="size-5.5 rounded-w-sm"
-                  label={t('attachment.remove', { name: file.name })}
-                  onClick={() => {
-                    setProblem(undefined);
-                    onChange((current) => current.filter((item) => item !== file));
-                  }}
-                >
-                  <Icons.X size={13} />
-                </IconButton>
-              </li>
-            ))}
-          </ul>
-        )}
-        {problem && (
-          <p role="alert" className="w-inline-error col-span-full px-2.5 pt-2">
-            {t(`attachment.${problem}`, { megabytes: MAX_ATTACHMENT_BYTES / 1024 / 1024 })}
-          </p>
-        )}
-      </>
-    ),
-  };
+                <Icons.X size={13} />
+              </IconButton>
+            </li>
+          ))}
+        </ul>
+      )}
+      {problem && (
+        <p role="alert" className="w-inline-error col-span-full px-2.5 pt-2">
+          {t(`attachment.${problem}`, { megabytes: MAX_ATTACHMENT_BYTES / 1024 / 1024 })}
+        </p>
+      )}
+      {editor ? (
+        <MarkdownEditor
+          {...editor}
+          className={cx('w-composer-input w-scroll overflow-auto', editor.className)}
+          disabled={disabled}
+          toolbarEnd={
+            <>
+              {picker}
+              {editor.toolbarEnd}
+            </>
+          }
+        />
+      ) : (
+        <>
+          <div className="flex flex-col gap-3.5 p-3">{children}</div>
+          <div className="flex justify-end border-t border-w-line px-1.5 py-1">{picker}</div>
+        </>
+      )}
+      {footer}
+    </div>
+  );
 }
 
 function LocalImage({ file }: { file: File }) {

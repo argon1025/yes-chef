@@ -67,6 +67,15 @@ export function createEngine(deps: EngineDeps): Engine {
   const workflows = createWorkflows(
     {
       signal,
+      async onRemoved(id) {
+        // The workflow was already removed. Its deletion cannot be retried.
+        try {
+          const config = await deps.config.forgetWorkflow(id);
+          if (config) emit({ type: 'config', config });
+        } catch (error) {
+          log(`Could not remove workflow ${id} from sidebar settings.`, error);
+        }
+      },
       emit,
       lock,
       newId,
@@ -104,6 +113,7 @@ export function createEngine(deps: EngineDeps): Engine {
 
   return {
     system: deps.system,
+    notify: execution.notify,
     async start() {
       await recover(ctx);
       await chats.start();

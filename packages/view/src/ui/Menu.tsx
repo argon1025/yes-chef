@@ -8,6 +8,7 @@ export interface MenuItem {
   /** Groups items with the same name. If no duplicate exists, distinguishes them by name. */
   id?: string;
   label: string;
+  description?: string;
   onSelect(): void;
   disabled?: boolean;
   danger?: boolean;
@@ -16,6 +17,7 @@ export interface MenuItem {
 
 interface MenuProps {
   label: string;
+  caption?: string;
   items: MenuItem[];
   icon?: ReactNode;
   labelIcon?: ReactNode;
@@ -27,6 +29,7 @@ interface MenuProps {
 
 export function Menu({
   label,
+  caption,
   items,
   icon,
   labelIcon,
@@ -35,7 +38,7 @@ export function Menu({
   side = 'below',
   className,
 }: MenuProps) {
-  const { root, open, close, trigger, panel } = usePopup('menu');
+  const { container, open, close, trigger, panel } = usePopup('menu');
   function onListKeyDown(e: KeyboardEvent<HTMLDivElement>) {
     if (e.key === 'Tab') return close(false);
     const items = [...e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:enabled')];
@@ -52,7 +55,7 @@ export function Menu({
     items[(next + items.length) % items.length]?.focus();
   }
   return (
-    <div ref={root} className={cx('relative inline-flex', className)}>
+    <div {...container} className={cx('relative inline-flex', className)}>
       {icon ? (
         <IconButton label={label} variant={variant} {...trigger}>
           {icon}
@@ -68,6 +71,7 @@ export function Menu({
         <div
           {...panel}
           aria-label={label}
+          aria-describedby={caption ? `${panel.id}-caption` : undefined}
           className={cx(
             // When there are many items, scrolls within the list and shortens long names for better readability.
             'w-menu w-scroll absolute z-50 max-h-80 max-w-[min(22rem,80vw)] overflow-y-auto',
@@ -76,11 +80,18 @@ export function Menu({
           )}
           onKeyDown={onListKeyDown}
         >
+          {caption && (
+            <div id={`${panel.id}-caption`} className="w-menu-caption" title={caption}>
+              {caption}
+            </div>
+          )}
           {items.map((item) => (
             <button
               key={item.id ?? item.label}
               type="button"
               role="menuitem"
+              aria-label={item.description ? item.label : undefined}
+              aria-description={item.description}
               tabIndex={-1}
               disabled={item.disabled}
               data-danger={item.danger ? '' : undefined}
@@ -91,7 +102,10 @@ export function Menu({
               }}
             >
               {item.icon}
-              <span className="min-w-0 truncate">{item.label}</span>
+              <span className="min-w-0 truncate">
+                {item.label}
+                {item.description && <small>{item.description}</small>}
+              </span>
             </button>
           ))}
         </div>

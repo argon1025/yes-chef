@@ -1,8 +1,8 @@
-import { Activity, createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Activity, createContext, useContext, useMemo, useRef, useState, type ReactNode } from 'react';
 import { matches, resultItems, type Source } from './source';
 import { FileWorkspace } from '../../../files';
 import { useT } from '../../../i18n';
-import { IconButton, Icons } from '../../../ui';
+import { IconButton, Icons, useEscape } from '../../../ui';
 import { Viewer } from './Viewer';
 
 const Inspection = createContext<((source: Source) => void) | null>(null);
@@ -39,21 +39,7 @@ export function ResultPreviews({ task, children }: { task: string; children: Rea
 
 function Inspect({ task, initial, back }: { task: string; initial: Source; back(): void }) {
   const t = useT();
-  useEffect(() => {
-    function escape(event: KeyboardEvent) {
-      if (
-        event.key !== 'Escape' ||
-        event.defaultPrevented ||
-        event.isComposing ||
-        document.querySelector('[aria-modal="true"]')
-      )
-        return;
-      event.preventDefault();
-      back();
-    }
-    document.addEventListener('keydown', escape, true);
-    return () => document.removeEventListener('keydown', escape, true);
-  }, [back]);
+  useEscape(back, { capture: true });
   const { record } = initial;
   const items = useMemo(() => {
     const results = resultItems([record]);

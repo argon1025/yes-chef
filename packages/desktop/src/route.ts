@@ -1,6 +1,9 @@
 import type { Notification } from '@yes-chef/core';
 
-export function notificationRoute(notification: Pick<Notification, 'workflow' | 'taskId' | 'chatId'>): string | null {
+export function notificationRoute(
+  notification: Partial<Pick<Notification, 'kind' | 'workflow' | 'taskId' | 'chatId'>>,
+): string | null {
+  if (notification.kind === 'update') return '#/settings?section=version';
   const { workflow, taskId, chatId } = notification;
   if (chatId) return chatRoute(chatId);
   if (!workflow) return null;

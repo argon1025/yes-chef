@@ -316,14 +316,7 @@
     @apply w-9 p-0;
   }
 
-  :is(
-    .w-btn,
-    .w-focus,
-    .w-menu-item,
-    .w-switch,
-    .w-toast-body,
-    a
-  ):focus-visible {
+  :is(.w-btn, .w-focus, .w-menu-item, .w-switch, a):focus-visible {
     outline: var(--w-focus-outline);
     outline-offset: 1px;
   }
@@ -362,46 +355,6 @@
 
   .w-mono {
     @apply font-w-mono text-[12px] tracking-normal;
-  }
-
-  .w-detail {
-    @apply flex h-full min-h-0 flex-col;
-  }
-  .w-detail-path {
-    @apply flex min-h-11 shrink-0 items-center gap-2 border-b border-w-line px-2.5 py-1;
-    container-type: inline-size;
-  }
-  .w-detail-path > a {
-    @apply max-w-[35%] truncate rounded-w-sm px-1 py-1 text-w-fg-2 hover:bg-w-hover;
-  }
-  .w-detail-body {
-    @apply grid min-h-0 flex-1 grid-rows-1;
-    grid-template-columns: clamp(270px, 31.5%, 438px) minmax(0, 1fr);
-  }
-  .w-detail-side {
-    @apply flex min-h-0 min-w-0 flex-col border-r border-w-line bg-w-panel;
-  }
-  .w-detail-scroll {
-    @apply flex min-h-0 flex-1 flex-col;
-  }
-  .w-detail-summary {
-    @apply max-h-[58%] shrink-0 overflow-y-auto overscroll-contain border-b border-w-line px-5 py-4 short:py-2;
-  }
-  .w-detail-summary dl {
-    @apply mt-4 grid grid-cols-[minmax(80px,35%)_minmax(0,1fr)] gap-x-2 gap-y-2 text-[12.5px] wrap-anywhere short:mt-2 short:gap-y-1;
-  }
-  .w-detail-summary dt {
-    @apply text-w-fg-3;
-  }
-  .w-detail:is([data-sidebar='false'], [data-narrow]) .w-detail-body {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .w-detail[data-sidebar='false'] .w-detail-side,
-  .w-detail[data-narrow][data-sidebar='true'] .w-detail-side + * {
-    display: none;
-  }
-  .w-detail[data-narrow] .w-detail-side {
-    @apply border-0;
   }
 
   .w-scroll {
@@ -466,6 +419,19 @@
   .w-input[aria-invalid='true'] {
     border-color: --alpha(var(--color-w-red) / 55%);
   }
+  .w-filter {
+    @apply relative flex h-[26px] min-w-0 cursor-pointer items-center gap-1.5 rounded-w-sm px-[7px] text-w-sm text-w-fg-3;
+    @apply focus-within:shadow-(--w-focus-ring) hover:bg-w-hover hover:text-w-fg;
+  }
+  .w-filter select {
+    @apply absolute inset-0 w-full cursor-pointer opacity-0;
+  }
+  .w-filter[data-filtered] {
+    @apply bg-w-hover text-w-fg-2;
+  }
+  .w-filter > span {
+    @apply max-w-[116px] truncate;
+  }
   .w-select-chevron {
     @apply pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 text-w-fg-3;
   }
@@ -481,17 +447,26 @@
     transition: translate var(--w-motion);
   }
 
-  .w-menu,
-  .w-toast {
-    @apply rounded-w-md border border-w-line-2 bg-w-overlay p-1 shadow-(--w-shadow-menu);
-  }
   .w-menu {
+    @apply rounded-w-md border border-w-line-2 bg-w-overlay p-1 shadow-(--w-shadow-menu);
     @apply min-w-[190px];
     animation: w-appear var(--w-motion);
+  }
+  .w-menu-caption {
+    @apply mx-1 mb-1 truncate border-b border-w-line px-2 py-2 text-[12px] font-medium text-w-fg-3;
   }
   .w-menu-item {
     @apply flex h-7.5 w-full items-center gap-2 rounded-w-sm px-2 text-left font-medium whitespace-nowrap;
     @apply text-w-fg-2 outline-none disabled:opacity-40;
+  }
+  .w-menu-item:has(small) {
+    @apply h-auto items-start gap-2.5 px-3 py-2.5;
+  }
+  .w-menu-item:has(small) > svg {
+    @apply mt-0.5 shrink-0;
+  }
+  .w-menu-item small {
+    @apply mt-0.5 block text-[12px] leading-4 font-normal wrap-anywhere break-keep whitespace-normal text-w-fg-3;
   }
   .w-menu-item:is(:hover, :focus-visible):not(:disabled) {
     @apply bg-w-hover text-w-fg;
@@ -561,14 +536,6 @@
       grid-area: 1 / 2 / 3;
     }
   }
-  .w-toast {
-    @apply pointer-events-auto flex items-start gap-1;
-    animation: w-rise var(--w-enter);
-  }
-  .w-toast-body {
-    @apply flex min-w-0 flex-1 flex-col gap-0.5 rounded-[7px] px-2 py-1.5 text-left;
-  }
-
   /* Movement */
   .w-spin {
     animation: w-spin 0.9s linear infinite;

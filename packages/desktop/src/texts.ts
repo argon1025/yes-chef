@@ -4,6 +4,7 @@ import { PRODUCT_NAME } from './app-info.js';
 const ko = {
   notification: {
     assistant: '워크플로 도우미',
+    update: (version: string) => `새 버전 ${version}을 사용할 수 있습니다.`,
     tool: '도구',
     question: '답변을 기다립니다.',
     review: '결과를 확인하고 진행하세요.',
@@ -59,6 +60,7 @@ export type MenuTexts = Texts['menu'];
 const en: Texts = {
   notification: {
     assistant: 'Workflow assistant',
+    update: (version: string) => `Version ${version} is available.`,
     tool: 'a tool',
     question: 'Waiting for your answer.',
     review: 'Check the result and continue.',
@@ -117,6 +119,7 @@ export function textsFor(language: Language): Texts {
 export function notificationText(language: Language, notice: Notification) {
   if (notice.kind === 'node') return { title: notice.title, body: notice.body };
   const text = textsFor(language).notification;
+  if (notice.kind === 'update') return { title: PRODUCT_NAME, body: text.update(notice.version) };
   const body = notice.kind === 'approval' ? text.approval(notice.tool ?? text.tool) : text[notice.kind];
   if (notice.chatId !== undefined) return { title: notice.chat, body: `${text.assistant} · ${body}` };
   const { task, workflowName, node } = notice;

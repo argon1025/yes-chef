@@ -3,9 +3,10 @@ import type { TaskRecord, WorkflowGroup, WorkflowSummary } from '@yes-chef/core/
 import { useId, useMemo, useState } from 'react';
 import { useConfig, useUpdateConfig, type useWorkflows } from '../../api';
 import { errorText, useT } from '../../i18n';
-import { Link } from '../../router';
+import { Link, navigate, parseRoute } from '../../router';
 import { stateLabel, stateTone } from '../../status';
-import { Alert, ListStatus, Icons } from '../../ui';
+import { DeleteWorkflowDialog } from '../../tasks';
+import { Alert, ListStatus, Icons, Menu } from '../../ui';
 import { GroupDialog } from './GroupDialog';
 import { groupWorkflows, groupName, editGroups, orderedWorkflows, moveRelative, type GroupAction } from './groups';
 import { ATTENTION_VISIBLE, type TaskSummary } from './tasks';
@@ -35,6 +36,7 @@ export function WorkflowSection({
   const update = useUpdateConfig();
   const groups = config.data?.workflowGroups ?? NO_GROUPS;
   const [action, setAction] = useState<GroupAction | null>(null);
+  const [deleting, setDeleting] = useState<WorkflowSummary>();
   const [collapsed, setCollapsed] = useState(new Set<string>());
   const [openFolders, setOpenFolders] = useState(new Set<string>());
   const [tip, setTip] = useState<{ name: string; left: number; top: number }>();
@@ -127,7 +129,23 @@ export function WorkflowSection({
             current={id === currentWorkflow || (compact && currentTask?.workflow === id)}
             active={tasks?.active}
           />
-          {!compact && <GroupMenu label={t('groups.move', { name })} disabled={disabled} onClick={move} />}
+          {!compact && (
+            <Menu
+              className="wg-action wg-menu"
+              label={t('nav.workflowMenu', { name })}
+              icon={<Icons.Ellipsis size={15} />}
+              align="end"
+              items={[
+                { label: t('groups.moveTitle'), icon: <Icons.Folder size={15} />, disabled, onSelect: move },
+                {
+                  label: t('workflow.delete.title'),
+                  icon: <Icons.Trash2 size={15} />,
+                  danger: true,
+                  onSelect: () => setDeleting(workflow),
+                },
+              ]}
+            />
+          )}
         </div>
         {!compact && (
           <TaskLinks
@@ -297,6 +315,18 @@ export function WorkflowSection({
         </div>
       )}
       {preview}
+      {deleting && (
+        <DeleteWorkflowDialog
+          id={deleting.id}
+          name={workflowTitle(deleting)}
+          onClose={() => setDeleting(undefined)}
+          onDeleted={() => {
+            setDeleting(undefined);
+            const route = parseRoute(window.location.hash);
+            if ('id' in route && route.name !== 'plugin' && route.id === deleting.id) navigate({ name: 'home' });
+          }}
+        />
+      )}
       {action && (
         <GroupDialog
           action={action}

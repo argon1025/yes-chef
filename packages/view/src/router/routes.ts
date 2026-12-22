@@ -6,35 +6,41 @@ import type { TaskRecord, TaskStatus } from '@yes-chef/core/api';
  * - `#/` shows the dashboard, or creation options before the first workflow.
  * - `#/new` opens the workflow editor outside `workflows/` to avoid workflow ID collisions.
  * - `#/workflows/:id` shows the graph.
- * - `#/workflows/:id/tasks` and `#/workflows/:id/history` show the task lists.
- * - Append the task ID to its list path to open the details.
+ * - `#/workflows/:id/tasks` and `#/workflows/:id/history` select a list and leave the graph visible.
+ * - Append a task ID to show its details, retaining an optional node filter on active tasks.
  * - `#/workflows/:id/edit` edits an existing workflow.
  * - `#/plugins` lists plugins. `#/plugins/:id` shows nodes, triggers and profiles.
  * - `#/settings` opens settings.
  * - `#/chats` starts a chat when the first message is sent. `#/chats/:id` opens an existing chat.
  */
 export type TaskList = 'tasks' | 'history';
+export type SettingsSection = 'plugins' | 'version';
 
 export type Route =
   | { name: 'home' }
   | { name: 'workflow-new' }
   | { name: 'workflow'; id: string }
   | { name: 'workflow-tasks'; id: string; list: TaskList; node?: string }
-  | { name: 'task'; id: string; list: TaskList; task: string }
+  | { name: 'task'; id: string; list: TaskList; task: string; node?: string }
   | { name: 'workflow-edit'; id: string }
   | { name: 'plugins' }
   | { name: 'plugin'; id: string }
-  | { name: 'settings'; section?: 'plugins' }
+  | { name: 'settings'; section?: SettingsSection }
   | { name: 'chats' }
   | { name: 'chat'; id: string };
 
 /** Notifications can point at an active task before its record is loaded. */
-export function taskRoute({
-  workflow,
-  id,
-  status,
-}: Pick<TaskRecord, 'workflow' | 'id'> & { status?: TaskStatus }): Route {
-  return { name: 'task', id: workflow, list: status === 'finished' ? 'history' : 'tasks', task: id };
+export function taskRoute(
+  { workflow, id, status }: Pick<TaskRecord, 'workflow' | 'id'> & { status?: TaskStatus },
+  node?: string,
+): Route {
+  return {
+    name: 'task',
+    id: workflow,
+    list: status === 'finished' ? 'history' : 'tasks',
+    task: id,
+    ...(node && { node }),
+  };
 }
 
 const FALLBACK: Route = { name: 'home' };
@@ -62,15 +68,17 @@ export function parseRoute(hash: string): Route {
     if (!third) return { name: 'workflow', id: second };
     if (third === 'edit' && !fourth) return { name: 'workflow-edit', id: second };
     if (third === 'tasks' || third === 'history') {
-      if (fourth) return { name: 'task', id: second, list: third, task: fourth };
       const node = third === 'tasks' && query.get('node');
+      if (fourth) return { name: 'task', id: second, list: third, task: fourth, ...(node && { node }) };
       return { name: 'workflow-tasks', id: second, list: third, ...(node && { node }) };
     }
     return FALLBACK;
   }
   if (segments.length > 2) return FALLBACK;
-  if (first === 'settings' && second === undefined)
-    return query.get('section') === 'plugins' ? { name: 'settings', section: 'plugins' } : { name: 'settings' };
+  if (first === 'settings' && second === undefined) {
+    const section = query.get('section');
+    return section === 'plugins' || section === 'version' ? { name: 'settings', section } : { name: 'settings' };
+  }
   if (first === 'new' && second === undefined) return { name: 'workflow-new' };
   if (first === 'plugins') {
     if (second === undefined) return { name: 'plugins' };
@@ -94,8 +102,8 @@ export function formatRoute(route: Route): string {
       return `#/workflows/${encodeURIComponent(route.id)}`;
     case 'workflow-tasks':
     case 'task': {
-      const base = `#/workflows/${encodeURIComponent(route.id)}/${route.list}`;
-      if (route.name === 'task') return `${base}/${encodeURIComponent(route.task)}`;
+      const selected = route.name === 'task' ? '/' + encodeURIComponent(route.task) : '';
+      const base = `#/workflows/${encodeURIComponent(route.id)}/${route.list}${selected}`;
       return route.list === 'tasks' && route.node ? `${base}?node=${encodeURIComponent(route.node)}` : base;
     }
     case 'workflow-edit':
@@ -105,7 +113,7 @@ export function formatRoute(route: Route): string {
     case 'plugin':
       return `#/plugins/${encodeURIComponent(route.id)}`;
     case 'settings':
-      return route.section === 'plugins' ? '#/settings?section=plugins' : '#/settings';
+      return route.section ? `#/settings?section=${route.section}` : '#/settings';
     case 'chats':
       return '#/chats';
     case 'chat':

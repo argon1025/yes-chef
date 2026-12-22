@@ -22,6 +22,11 @@ export function taskActions({
   }
 }
 
+export function workflowDeletionBlock(t: Translate, tasks: readonly TaskRecord[] | undefined) {
+  const count = tasks?.filter((task) => taskActions(task).includes('interrupt')).length;
+  return count ? t('workflow.delete.blocked', { count }) : undefined;
+}
+
 export function resumeMode(current: TaskRecord['current']) {
   if (current && !current.done) {
     if (current.type === 'agent' && current.session !== undefined) return 'session';

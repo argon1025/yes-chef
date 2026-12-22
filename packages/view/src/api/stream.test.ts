@@ -31,7 +31,7 @@ let client: QueryClient;
 
 beforeEach(() => {
   client = createQueryClient();
-  useNotifications.setState({ items: [] });
+  useNotifications.setState(useNotifications.getInitialState());
   useStreamStatus.setState({ status: 'connecting' });
 });
 
@@ -531,7 +531,7 @@ describe('connectStream', () => {
       },
     });
 
-    expect(useNotifications.getState().items).toMatchObject([
+    expect(useNotifications.getState().history).toMatchObject([
       {
         kind: 'question',
         task: 'PR 123',
@@ -543,7 +543,7 @@ describe('connectStream', () => {
     ]);
   });
 
-  it('does not add notification for assistant conversation if conversation is open, adds it otherwise', () => {
+  it('records notifications from the open conversation as read and other conversations as unread', () => {
     stop = connectStream(client, useNotifications.getState().push);
     Source.last.open();
     const notification = {
@@ -555,14 +555,18 @@ describe('connectStream', () => {
 
     Source.last.send({ type: 'notification', notification });
 
-    expect(useNotifications.getState().items).toEqual([]);
+    expect(useNotifications.getState().history).toMatchObject([
+      { ...notification, read: true },
+    ]);
 
     window.location.hash = '#/chats/c-2';
     Source.last.send({ type: 'notification', notification });
     window.location.hash = '#/chats';
     Source.last.send({ type: 'notification', notification });
 
-    expect(useNotifications.getState().items).toHaveLength(2);
+    expect(
+      useNotifications.getState().history.filter((item) => !item.read),
+    ).toHaveLength(2);
   });
 
   it('connects to /api/stream and stays connected', () => {

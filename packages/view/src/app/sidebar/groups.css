@@ -46,6 +46,24 @@
 .wg-row .wg-action {
   @apply absolute right-[5px];
 }
+.wg-menu > button {
+  @apply size-6 rounded-w-sm p-0 text-w-fg-3;
+}
+.wg-menu:has([aria-expanded='true']) {
+  @apply z-50 opacity-100;
+}
+@supports (position-anchor: --workflow-action) {
+  .wg-menu > button[aria-expanded='true'] {
+    anchor-name: --workflow-action;
+  }
+  .wg-menu .w-menu {
+    position: fixed;
+    position-anchor: --workflow-action;
+    top: anchor(bottom);
+    right: anchor(right);
+    position-try-fallbacks: flip-block;
+  }
+}
 .wg-row:is(:hover, :focus-within) .w-side-row {
   padding-right: 32px;
 }

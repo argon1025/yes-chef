@@ -1,7 +1,32 @@
-import { useEffect, useEffectEvent, useId, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
+import {
+  useEffect,
+  useEffectEvent,
+  useId,
+  useRef,
+  useState,
+  type FocusEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type RefObject,
+} from 'react';
 
 export function isTyping(target: EventTarget | null) {
   return target instanceof HTMLElement && (target.isContentEditable || target.matches('input,textarea,select'));
+}
+
+// Nested views handle Escape before it reaches the enclosing workflow.
+export function useEscape(handler: (event: KeyboardEvent) => void | false, { enabled = true, capture = false } = {}) {
+  const onEscape = useEffectEvent(handler);
+  useEffect(() => {
+    if (!enabled) return;
+    function escape(event: KeyboardEvent) {
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
+      if (document.querySelector('[aria-modal="true"]')) return;
+      if (event.target instanceof Element && event.target.closest('[role="menu"], [role="dialog"]')) return;
+      if (onEscape(event) !== false) event.preventDefault();
+    }
+    document.addEventListener('keydown', escape, capture);
+    return () => document.removeEventListener('keydown', escape, capture);
+  }, [enabled, capture]);
 }
 
 export function useOutside(open: boolean, dismiss: () => void, ignore?: RefObject<HTMLElement | null>) {
@@ -35,7 +60,7 @@ export function usePopup(role: 'menu' | 'dialog') {
     setOpen(false);
     if (focus) button.current?.focus();
   };
-  function onKeyDown(e: KeyboardEvent) {
+  function onKeyDown(e: ReactKeyboardEvent) {
     if (e.key === 'Escape') {
       e.stopPropagation();
       e.preventDefault();
@@ -48,12 +73,18 @@ export function usePopup(role: 'menu' | 'dialog') {
     'aria-expanded': open,
     'aria-controls': open ? id : undefined,
     onClick: () => setOpen(!open),
-    onKeyDown: (e: KeyboardEvent) => {
+    onKeyDown: (e: ReactKeyboardEvent) => {
       if (role === 'menu' && e.key === 'ArrowDown' && !open) {
         e.preventDefault();
         setOpen(true);
       }
     },
   };
-  return { root, open, close, trigger, panel: { id, role, ref: panel, onKeyDown } };
+  const container = {
+    ref: root,
+    onBlur(event: FocusEvent<HTMLDivElement>) {
+      if (role === 'dialog' && !event.currentTarget.contains(event.relatedTarget)) close(false);
+    },
+  };
+  return { container, open, close, trigger, panel: { id, role, ref: panel, tabIndex: -1, onKeyDown } };
 }

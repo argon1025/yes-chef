@@ -4,7 +4,7 @@ import type { SystemApi } from '../system/types.js';
 import type { A2uiProcessor } from '../a2ui/types.js';
 import type { AgentAdapter } from '../agents/adapter.js';
 import type { ConfigStore } from '../config/types.js';
-import type { OsNotify } from '../nodes/types.js';
+import type { Notification, OsNotify } from '../nodes/types.js';
 import type { JsonObject } from '../json.js';
 import type { PluginRepo, PluginNodeDef, PluginSourceDef, PluginStore } from '../plugins/types.js';
 import type { ProfileStore } from '../profiles/types.js';
@@ -15,6 +15,8 @@ import type { IdKind } from './ids.js';
 
 // Execution and termination are managed by the host. Each function's input ports are passed to HTTP routes only.
 export interface Engine extends EngineApi {
+  /** Send host notifications through the same stream and OS delivery as task notifications. */
+  notify(notification: Notification): void;
   start(): Promise<void>;
   /**
    * After completing the ongoing process and response verification, finalizes the deferred write (including

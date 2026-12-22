@@ -30,6 +30,30 @@ function setup() {
 }
 
 describe('Menu', () => {
+  it('describes the menu with a visible caption and focuses the first command', async () => {
+    render(
+      <Menu label="Actions" caption="Current step · Check" items={items} />,
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Actions' }));
+    const menu = screen.getByRole('menu', { name: 'Actions' });
+    expect(menu).toHaveAccessibleDescription('Current step · Check');
+    expect(menu).toHaveTextContent('Current step · Check');
+    expect(
+      screen.getByRole('menuitem', { name: items[0]!.label }),
+    ).toHaveFocus();
+  });
+
+  it('shows a separate description without changing the item name or click target', async () => {
+    items[0]!.description = 'Run with the input you provide.';
+    await userEvent.click(setup());
+    const item = screen.getByRole('menuitem', { name: items[0]!.label });
+    expect(item).toHaveAccessibleDescription(items[0]!.description);
+    const description = screen.getByText(items[0]!.description);
+    expect(description).toBeVisible();
+    await userEvent.click(description);
+    expect(manual).toHaveBeenCalledOnce();
+  });
+
   it('keeps list empty when closed and indicates expanded state', () => {
     const trigger = setup();
 

@@ -1,12 +1,20 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { NOW_TICK_MS, useNow } from './now';
+import { NOW_TICK_MS, useNow, useToday } from './now';
 
 const START = Date.parse('2026-12-13T09:00:00.000Z');
 
 describe('useNow', () => {
   beforeEach(() => vi.useFakeTimers({ now: START }));
   afterEach(() => vi.useRealTimers());
+
+  it('advances the local calendar at midnight on the shared timer', () => {
+    vi.setSystemTime(new Date(2026, 11, 31, 23, 59, 59));
+    const { result } = renderHook(useToday);
+    expect(result.current).toBe(new Date(2026, 11, 31).getTime());
+    act(() => vi.advanceTimersByTime(NOW_TICK_MS));
+    expect(result.current).toBe(new Date(2027, 0, 1).getTime());
+  });
 
   it('uses current time and reads again at defined intervals', () => {
     const { result } = renderHook(() => useNow());

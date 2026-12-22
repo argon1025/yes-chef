@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef } from 'react';
 import { isSendKey } from '../../../conversation';
 import { useT } from '../../../i18n';
-import { Button, IconButton, Icons } from '../../../ui';
+import { Button, IconButton, Icons, useEscape } from '../../../ui';
 import { locationText, type Annotation } from '../results/locations';
 import { nameOf, type Source } from '../results/source';
 import { discard, stage, type FeedbackDraft } from './model';
@@ -39,31 +39,16 @@ export function Comment({ comments, source, draft, change, select, readOnly }: P
   }
 
   const dismiss = useEffectEvent(close);
+  useEscape(() => close(false), { capture: true });
   useEffect(() => {
-    function escape(event: KeyboardEvent) {
-      if (
-        event.key !== 'Escape' ||
-        event.defaultPrevented ||
-        event.isComposing ||
-        event.keyCode === 229 ||
-        document.querySelector('[aria-modal="true"]')
-      )
-        return;
-      event.preventDefault();
-      dismiss(false);
-    }
     function outside(event: PointerEvent) {
       const target = event.target;
       if (!(target instanceof Element) || !target.closest('.cp-preview')) return;
       if (target.closest('button, input, video, audio, mark, iframe')) return;
       dismiss(true);
     }
-    document.addEventListener('keydown', escape, true);
     document.addEventListener('pointerdown', outside);
-    return () => {
-      document.removeEventListener('keydown', escape, true);
-      document.removeEventListener('pointerdown', outside);
-    };
+    return () => document.removeEventListener('pointerdown', outside);
   }, []);
 
   const label = !location

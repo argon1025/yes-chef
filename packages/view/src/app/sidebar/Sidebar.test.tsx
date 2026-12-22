@@ -11,7 +11,7 @@ import type { TaskRecord, WorkflowGroup } from '@yes-chef/core/api';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createQueryClient } from '../../api';
 import { applyStreamEvent } from '../../api/sync';
-import { json, stubFetch, type FakeRequest } from '../../test/fetch';
+import { json, noContent, stubFetch, type FakeRequest } from '../../test/fetch';
 import { renderWithClient } from '../../test/query';
 import {
   chat,
@@ -71,6 +71,8 @@ function setup({
         : (settings = { ...settings, ...(body as object) }),
     'GET /api/workflows': workflows,
     'GET /api/tasks': tasks,
+    'GET /api/tasks?workflow=broken': tasks,
+    'DELETE /api/workflows/broken': () => noContent(),
     'GET /api/chats': chats,
     'GET /api/update': {
       current: '0.1.0',
@@ -387,6 +389,77 @@ describe('Sidebar: task list', () => {
       '“broken” 워크플로를 읽을 수 없습니다. (Could not read JSON)',
     );
     expect(row.querySelector('svg.text-w-red')).not.toBeNull();
+  });
+
+  it('confirms workflow deletion from the sidebar without loading the broken definition', async () => {
+    const requests = setup({
+      hash: '#/workflows/broken',
+      workflows: [
+        {
+          id: 'broken',
+          name: 'broken',
+          error: { code: 'WORKFLOW_UNREADABLE', message: 'Invalid JSON' },
+        },
+      ],
+      tasks: [task({ workflow: 'broken', status: 'finished', reason: 'done' })],
+    });
+    const showDialog = async () => {
+      await userEvent.click(
+        await screen.findByRole('button', { name: 'broken 워크플로 관리' }),
+      );
+      await userEvent.click(
+        screen.getByRole('menuitem', { name: '워크플로 삭제' }),
+      );
+      return within(screen.getByRole('dialog', { name: '워크플로 삭제' }));
+    };
+    const first = await showDialog();
+    expect(await first.findByText(/broken.*작업 1개/)).toBeVisible();
+    await userEvent.click(first.getByRole('button', { name: '취소' }));
+    expect(requests.filter((row) => row.method === 'DELETE')).toHaveLength(0);
+    const dialog = await showDialog();
+    await userEvent.click(dialog.getByRole('button', { name: '삭제' }));
+    await waitFor(() => expect(window.location.hash).toBe('#/'));
+    expect(
+      requests
+        .filter((row) => row.url === '/api/workflows/broken')
+        .map((row) => row.method),
+    ).toEqual(['DELETE']);
+  });
+
+  it('blocks deletion while a workflow has a running task and stays on the other workflow', async () => {
+    setup({
+      hash: '#/workflows/dev',
+      workflows: [DEV, { id: 'broken', name: 'broken' }],
+      tasks: [task({ workflow: 'broken' })],
+    });
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'broken 워크플로 관리' }),
+    );
+    await userEvent.click(
+      screen.getByRole('menuitem', { name: '워크플로 삭제' }),
+    );
+    const dialog = within(screen.getByRole('dialog'));
+    expect(await dialog.findByRole('alert')).toHaveTextContent(
+      /1개.*삭제할 수 없습니다/,
+    );
+    expect(dialog.getByRole('button', { name: '삭제' })).toBeDisabled();
+    act(() => {
+      applyStreamEvent(client, {
+        type: 'task',
+        task: task({
+          workflow: 'broken',
+          status: 'finished',
+          reason: 'done',
+          updatedAt: at(3),
+        }),
+      });
+    });
+    await waitFor(() =>
+      expect(dialog.getByRole('button', { name: '삭제' })).toBeEnabled(),
+    );
+    await userEvent.click(dialog.getByRole('button', { name: '삭제' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(window.location.hash).toBe('#/workflows/dev');
   });
 
   it('navigates to the workflow addition screen when the sidebar + is clicked', async () => {
@@ -1338,7 +1411,10 @@ describe('shows sidebar workflow group', () => {
     await userEvent.click(original);
     const move = async (target: string) => {
       await userEvent.click(
-        screen.getByRole('button', { name: 'Development 그룹 이동' }),
+        screen.getByRole('button', { name: 'Development 워크플로 관리' }),
+      );
+      await userEvent.click(
+        screen.getByRole('menuitem', { name: '그룹으로 이동' }),
       );
       await userEvent.click(
         within(screen.getByRole('dialog')).getByRole('button', {
@@ -1386,7 +1462,10 @@ describe('shows sidebar workflow group', () => {
   it('allows immediate name input when adding a new group from the move menu', async () => {
     setup({ groups: [team] });
     await userEvent.click(
-      await screen.findByRole('button', { name: 'Development 그룹 이동' }),
+      await screen.findByRole('button', { name: 'Development 워크플로 관리' }),
+    );
+    await userEvent.click(
+      screen.getByRole('menuitem', { name: '그룹으로 이동' }),
     );
     await userEvent.click(
       within(screen.getByRole('dialog')).getByRole('button', {

@@ -1,11 +1,10 @@
 import type { TaskRecord, WorkflowDefinition } from '@yes-chef/core/api';
-import { useEffect, useRef } from 'react';
-import { Time } from '../../conversation/Timeline';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { taskTriggerText } from '../../tasks/model';
 import { useT } from '../../i18n';
 import { TaskStateIcon } from '../../tasks';
 import { stateCaption, stateTone } from '../../status';
-import { Icons } from '../../ui';
+import { IconButton, Icons, reducedMotion } from '../../ui';
 import type { Step } from './steps';
 
 interface StepNavProps {
@@ -25,25 +24,101 @@ export function StepNav({ task, definition, steps, active, selected, onSelect }:
   const triggerName = definition?.triggers.find((trigger) => trigger.id === task.trigger.id)?.name?.trim();
   const inputLabel = [t('task.taskStart'), triggerName].filter(Boolean).join(' · ');
   const list = useRef<HTMLOListElement>(null);
-  useEffect(() => {
+  const drag = useRef<{ id: number; x: number; left: number } | null>(null);
+  const dragged = useRef(false);
+  const [edges, setEdges] = useState({ before: false, after: false });
+  useLayoutEffect(() => {
     const element = list.current;
-    if (!element) return;
-    const reveal = () =>
+    const nav = element?.parentElement;
+    if (!element || !nav) return;
+    const measure = () => {
+      // Compare the full strip with the nav so the paging buttons never create their own overflow.
+      const overflow = element.scrollWidth > nav.clientWidth + 1;
+      const before = overflow && element.scrollLeft > 1;
+      const after = overflow && element.scrollLeft + element.clientWidth + 1 < element.scrollWidth;
+      setEdges((last) => (last.before === before && last.after === after ? last : { before, after }));
+    };
+    const reveal = () => {
       element
         .querySelector<HTMLElement>('[aria-current="step"]')
         ?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+      measure();
+    };
+    const wheel = (event: WheelEvent) => {
+      if (
+        event.ctrlKey ||
+        event.metaKey ||
+        event.shiftKey ||
+        Math.abs(event.deltaX) >= Math.abs(event.deltaY) ||
+        element.scrollWidth <= element.clientWidth
+      )
+        return;
+      // Pass horizontal gestures through to the browser. Convert vertical wheel units to pixels.
+      const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? element.clientWidth : 1;
+      const left = element.scrollLeft;
+      element.scrollLeft += event.deltaY * unit;
+      if (element.scrollLeft !== left) event.preventDefault();
+    };
     reveal();
-    if (typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(reveal);
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [selected]);
+    element.addEventListener('scroll', measure);
+    element.addEventListener('wheel', wheel, { passive: false });
+    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(reveal) : null;
+    observer?.observe(element);
+    return () => {
+      observer?.disconnect();
+      element.removeEventListener('scroll', measure);
+      element.removeEventListener('wheel', wheel);
+    };
+  }, [selected, steps.length]);
+  const scroll = (direction: number) => {
+    const element = list.current;
+    if (element)
+      element.scrollBy({
+        left: direction * element.clientWidth * 0.8,
+        behavior: reducedMotion() ? 'instant' : 'smooth',
+      });
+  };
+  const overflow = edges.before || edges.after;
+  const endDrag = () => {
+    drag.current = null;
+  };
   return (
-    <nav className="td-step-nav flex min-h-0 flex-1 flex-col" aria-label={t('task.steps')}>
-      <h2 className="flex items-center gap-2 px-5 pt-4 pb-2 font-semibold">
-        {t('task.steps')} <span className="text-w-sm font-normal text-w-fg-3">{steps.length}</span>
-      </h2>
-      <ol ref={list} className="td-steps w-scroll">
+    <nav className="td-step-nav" aria-label={t('task.steps')}>
+      {overflow && (
+        <IconButton label={t('task.earlierSteps')} disabled={!edges.before} onClick={() => scroll(-1)}>
+          <Icons.ChevronLeft size={14} />
+        </IconButton>
+      )}
+      <ol
+        ref={list}
+        className="td-steps w-scroll"
+        data-before={edges.before || undefined}
+        data-after={edges.after || undefined}
+        onPointerDown={(event) => {
+          dragged.current = false;
+          if (!overflow || event.pointerType !== 'mouse' || event.button !== 0) return;
+          const row = event.currentTarget;
+          drag.current = { id: event.pointerId, x: event.clientX, left: row.scrollLeft };
+          // Capture on the original button so an ordinary press still activates that step.
+          const target = event.target instanceof Element ? event.target.closest('button') : null;
+          (target ?? row).setPointerCapture?.(event.pointerId);
+        }}
+        onPointerMove={(event) => {
+          const start = drag.current;
+          if (!start || event.pointerId !== start.id) return;
+          const distance = start.x - event.clientX;
+          if (!dragged.current && Math.abs(distance) < 5) return;
+          dragged.current = true;
+          event.currentTarget.scrollLeft = start.left + distance;
+        }}
+        onPointerUp={endDrag}
+        onPointerCancel={endDrag}
+        onLostPointerCapture={endDrag}
+        onClickCapture={(event) => {
+          if (dragged.current && event.detail > 0) event.stopPropagation();
+          dragged.current = false;
+        }}
+      >
         {steps.map((step) => {
           const first = step.key === 'task';
           const current = step.key === active && task.status !== 'finished';
@@ -76,12 +151,16 @@ export function StepNav({ task, definition, steps, active, selected, onSelect }:
                   {name}
                 </span>
                 {roundLabel && <span className="shrink-0 text-w-sm text-w-fg-3">{roundLabel}</span>}
-                <Time at={step.at} />
               </button>
             </li>
           );
         })}
       </ol>
+      {overflow && (
+        <IconButton label={t('task.laterSteps')} disabled={!edges.after} onClick={() => scroll(1)}>
+          <Icons.ChevronRight size={14} />
+        </IconButton>
+      )}
     </nav>
   );
 }

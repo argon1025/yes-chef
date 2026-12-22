@@ -159,7 +159,7 @@ export const useCreateTask = () =>
   useWrite(
     ({ workflow, files, ...request }: WithFiles<Api.CreateTaskRequest & { workflow: string }>) =>
       api.createTask(workflow, request, files),
-    sync.applyTask,
+    sync.applyCreatedTask,
   );
 export const useSendMessage = () =>
   useWrite(

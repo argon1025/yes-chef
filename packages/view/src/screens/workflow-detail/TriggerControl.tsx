@@ -57,13 +57,7 @@ export function TriggerControl({ workflowId, definition, plugins }: TriggerContr
   const action = direct ? { 'aria-haspopup': 'dialog' as const, onClick: () => choose(direct) } : popup.trigger;
   return (
     <>
-      <div
-        ref={popup.root}
-        className="relative"
-        onBlur={(e) => {
-          if (!e.currentTarget.contains(e.relatedTarget)) popup.close(false);
-        }}
-      >
+      <div {...popup.container} className="relative">
         <Button {...action} variant={invocable.length > 0 ? 'primary' : 'default'}>
           {invocable.length > 0 && <Icons.Play size={13} />}
           {direct
@@ -75,7 +69,6 @@ export function TriggerControl({ workflowId, definition, plugins }: TriggerContr
           <div
             {...popup.panel}
             aria-label={t('screen.detail.trigger')}
-            tabIndex={-1}
             className="w-menu absolute top-full right-0 z-50 mt-1.5 w-80 outline-none"
           >
             {invocable.length === 0 ? (

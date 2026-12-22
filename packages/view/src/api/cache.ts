@@ -35,10 +35,10 @@ export function isOlder(record: Updated, than: Updated): boolean {
   return Date.parse(record.updatedAt) < Date.parse(than.updatedAt);
 }
 
-export function upsertTask(list: TaskRecord[], task: TaskRecord, filter: TaskFilter): TaskRecord[] {
+export function upsertTask(list: TaskRecord[], task: TaskRecord, filter: TaskFilter, stale = isOlder): TaskRecord[] {
   const index = list.findIndex((item) => item.id === task.id);
   const existing = list[index];
-  if (existing && isOlder(task, existing)) return list;
+  if (existing && stale(task, existing)) return list;
   if (!matchesFilter(task, filter)) {
     return existing ? list.filter((item) => item.id !== task.id) : list;
   }

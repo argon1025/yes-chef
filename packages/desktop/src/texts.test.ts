@@ -45,6 +45,17 @@ describe('languageFromConfig', () => {
 });
 
 describe('notificationText', () => {
+  it('displays a localized version notice without a download URL', () => {
+    const update = { kind: 'update', version: '1.2.3' } as const;
+    expect(notificationText('en', update)).toEqual({
+      title: 'Yes Chef',
+      body: 'Version 1.2.3 is available.',
+    });
+    expect(notificationText('ko', update).body).toBe(
+      '새 버전 1.2.3을 사용할 수 있습니다.',
+    );
+  });
+
   const task = {
     task: 'PR 4',
     workflow: 'review',

@@ -165,7 +165,7 @@ export async function startCore(options: CoreOptions): Promise<RunningCore> {
     throw error;
   }
   ready.resolve();
-  system.start();
+  system.start((version) => engine.notify({ kind: 'update', version }));
 
   return {
     port,

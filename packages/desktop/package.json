@@ -1,7 +1,7 @@
 {
   "name": "@yes-chef/desktop",
   "private": true,
-  "version": "0.0.4",
+  "version": "0.0.5",
   "license": "MIT",
   "author": "argon1025",
   "description": "Yes Chef desktop app",

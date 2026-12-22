@@ -3,7 +3,7 @@ import type { JsonSchema, TriggerDefinition } from '@yes-chef/core/api';
 import { useId, useMemo, useState, type FormEvent } from 'react';
 import { useCreateTask } from '../../api';
 import { errorText, useT } from '../../i18n';
-import { Alert, MarkdownField, Switch, Textarea } from '../../ui';
+import { Alert, Switch, Textarea } from '../../ui';
 import { Dialog } from '../../ui/Dialog';
 import { renderMarkdownPreview } from '../../ui/MarkdownText';
 import {
@@ -15,7 +15,7 @@ import {
   type FieldValues,
   type InputProblem,
 } from './input-form';
-import { useAttachments } from '../../conversation';
+import { AttachmentInput } from '../../conversation';
 import { DraftControl } from '../../forms';
 import { triggerTitle } from './triggers';
 
@@ -39,7 +39,7 @@ export function ManualDialog({ workflowId, trigger, schema, onClose }: ManualDia
   const [problems, setProblems] = useState<Record<string, InputProblem>>({});
   const create = useCreateTask();
   const [files, setFiles] = useState<File[]>([]);
-  const attachments = useAttachments(files, setFiles, create.isPending);
+  const attachmentProps = { files, onFiles: setFiles, disabled: create.isPending };
   const formId = useId();
   const changeText = (text: string) => {
     setProblems({});
@@ -107,6 +107,7 @@ export function ManualDialog({ workflowId, trigger, schema, onClose }: ManualDia
     );
   }
 
+  const inputError = problemText(WHOLE_INPUT);
   return (
     <Dialog
       open
@@ -114,45 +115,55 @@ export function ManualDialog({ workflowId, trigger, schema, onClose }: ManualDia
       onClose={onClose}
       confirm={{ form: formId, label: t('screen.detail.create'), disabled: create.isPending }}
     >
-      <form id={formId} noValidate className="flex flex-col gap-3.5" onSubmit={submit} onPaste={attachments.onPaste}>
-        {form.kind === 'fields' ? (
-          form.fields.map(renderField)
-        ) : form.kind === 'text' ? (
-          <MarkdownField
-            renderPreview={renderMarkdownPreview}
-            label={t('screen.detail.input.text')}
-            hint={t('screen.detail.input.textHint')}
-            error={problemText(WHOLE_INPUT)}
-            rows={6}
-            value={draft.text}
-            onChange={changeText}
-          />
+      <form id={formId} noValidate className="flex flex-col gap-3.5" onSubmit={submit}>
+        {form.kind === 'text' ? (
+          <>
+            <label htmlFor={formId + '-text'} className="w-label">
+              {t('screen.detail.input.text')}
+            </label>
+            <AttachmentInput
+              {...attachmentProps}
+              editor={{
+                id: formId + '-text',
+                renderPreview: renderMarkdownPreview,
+                className: 'min-h-36 resize-y',
+                value: draft.text,
+                onChange: changeText,
+                'aria-invalid': !!inputError,
+                'aria-describedby': inputError ? formId + '-error' : undefined,
+              }}
+            />
+            {inputError && (
+              <p id={formId + '-error'} className="w-field-error">
+                {inputError}
+              </p>
+            )}
+          </>
         ) : (
-          <Textarea
-            label={t('screen.detail.input.json')}
-            hint={t('screen.detail.input.jsonHint')}
-            error={problemText(WHOLE_INPUT)}
-            rows={8}
-            spellCheck={false}
-            value={draft.text}
-            onChange={(event) => changeText(event.target.value)}
-          />
+          <AttachmentInput {...attachmentProps}>
+            {form.kind === 'fields' ? (
+              form.fields.map(renderField)
+            ) : (
+              <Textarea
+                label={t('screen.detail.input.json')}
+                hint={t('screen.detail.input.jsonHint')}
+                error={inputError}
+                rows={8}
+                spellCheck={false}
+                value={draft.text}
+                onChange={(event) => changeText(event.target.value)}
+              />
+            )}
+            {form.kind === 'json' && schema ? (
+              <details className="text-w-sm">
+                <summary className="cursor-pointer text-w-fg-2">{t('screen.detail.input.schema')}</summary>
+                <pre className="w-mono w-scroll mt-1.5 max-h-48 overflow-auto rounded-w border border-w-line bg-w-sunken px-3 py-2">
+                  {jsonText(schema)}
+                </pre>
+              </details>
+            ) : null}
+          </AttachmentInput>
         )}
-        {form.kind === 'json' && schema ? (
-          <details className="text-w-sm">
-            <summary className="cursor-pointer text-w-fg-2">{t('screen.detail.input.schema')}</summary>
-            <pre className="w-mono w-scroll mt-1.5 max-h-48 overflow-auto rounded-w border border-w-line bg-w-sunken px-3 py-2">
-              {jsonText(schema)}
-            </pre>
-          </details>
-        ) : null}
-        <div className="relative rounded-w border border-w-line pb-1.5">
-          {attachments.tray}
-          <div className="flex items-center gap-1.5 px-1.5 pt-1.5 text-[12.5px] text-w-fg-3">
-            {attachments.button}
-            {t('attachment.hint')}
-          </div>
-        </div>
         {create.isError ? <Alert>{errorText(t, create.error)}</Alert> : null}
       </form>
     </Dialog>

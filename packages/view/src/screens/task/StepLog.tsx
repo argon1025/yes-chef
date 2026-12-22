@@ -32,7 +32,7 @@ interface StepLogProps {
  */
 export function StepLog({ step, next, onSelect, definition, task, live, onAction, locked, notice }: StepLogProps) {
   const t = useT();
-  const { input, conversation, history, failure } = useMemo(() => stepRows(step), [step]);
+  const { input, conversation, history } = useMemo(() => stepRows(step), [step]);
   const { record } = step;
   const node = definition?.nodes.find((n) => n.id === step.node);
   const outcome =
@@ -121,7 +121,7 @@ export function StepLog({ step, next, onSelect, definition, task, live, onAction
                   : 'task.output',
           )}
         >
-          <p className="text-w-fg-3">{failure ? t(failure) : t(`task.noOutput.${record.status}`)}</p>
+          <p className="text-w-fg-3">{record.error ? t(record.error) : t(`task.noOutput.${record.status}`)}</p>
         </StepValue>
       ) : !trigger && !conversation.length && !input && !notice ? (
         <p className="py-2 text-w-fg-3">{t('task.empty')}</p>

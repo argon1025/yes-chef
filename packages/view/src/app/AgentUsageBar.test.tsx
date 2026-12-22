@@ -2,10 +2,10 @@ import type { AgentUsage } from '@yes-chef/core/api';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
-import { createQueryClient } from '../../api';
-import { I18nProvider } from '../../i18n';
-import { apiError, stubFetch } from '../../test/fetch';
-import { renderWithClient } from '../../test/query';
+import { createQueryClient } from '../api';
+import { I18nProvider } from '../i18n';
+import { apiError, stubFetch } from '../test/fetch';
+import { renderWithClient } from '../test/query';
 import { AgentUsageBar } from './AgentUsageBar';
 
 const claude = 'GET /api/agents/claude/usage';
@@ -24,17 +24,17 @@ const both: AgentUsage = {
   ],
 };
 
-it('aligns available account limits by duration and keeps model-specific limits in the details', async () => {
+it('labels each provider limit by duration and keeps model-specific limits in the details', async () => {
   const user = userEvent.setup();
   const read = vi.fn().mockResolvedValueOnce(both).mockResolvedValue(null);
   stubFetch({ [claude]: read, [codex]: weekly });
-  renderWithClient(<AgentUsageBar compact={false} />, createQueryClient());
+  renderWithClient(<AgentUsageBar />, createQueryClient());
   const trigger = await screen.findByRole('button', {
     name: '사용량, 남은 한도, Claude · 5시간 100% · 주간 73%, Codex · 주간 88%',
   });
   expect(trigger).toHaveAttribute('aria-expanded', 'false');
-  expect(within(trigger).getByText('—')).toBeVisible();
-  expect(trigger).not.toHaveTextContent('%');
+  expect(within(trigger).getByText('100%')).toBeVisible();
+  expect(within(trigger).getByText('88%')).toBeVisible();
   expect(trigger).toHaveAttribute('title', '사용량 상세 보기');
   expect(trigger.querySelectorAll('.w-usage-meter')).toHaveLength(3);
   expect(screen.queryByText('Fable')).toBeNull();
@@ -58,13 +58,13 @@ it('aligns available account limits by duration and keeps model-specific limits 
   expect(trigger).toHaveAttribute('aria-expanded', 'false');
 });
 
-it('keeps only provider marks and remaining bars in the narrow sidebar', async () => {
+it('shows the same remaining limits in the summary and details', async () => {
   stubFetch({ [claude]: both, [codex]: weekly });
-  renderWithClient(<AgentUsageBar compact />, createQueryClient());
+  renderWithClient(<AgentUsageBar />, createQueryClient());
   const trigger = await screen.findByRole('button', {
     name: /Claude · 5시간 100% · 주간 73%, Codex · 주간 88%/,
   });
-  expect(trigger.textContent).toBe('');
+  expect(trigger).toHaveTextContent('남은 한도');
   expect(trigger.querySelectorAll('[data-agent-icon]')).toHaveLength(2);
   const bars = trigger.querySelectorAll<HTMLElement>('.w-usage-meter > span');
   expect(Array.from(bars, (bar) => bar.style.width)).toEqual([
@@ -84,7 +84,7 @@ it('shows only the detected provider while another request is pending or fails',
   const client = createQueryClient();
   renderWithClient(
     <I18nProvider language="en">
-      <AgentUsageBar compact={false} />
+      <AgentUsageBar />
     </I18nProvider>,
     client,
   );
@@ -102,11 +102,9 @@ it('shows only the detected provider while another request is pending or fails',
 it('omits the whole section when neither provider has account limits', async () => {
   const client = createQueryClient();
   stubFetch({ [claude]: null, [codex]: null });
-  const view = renderWithClient(<AgentUsageBar compact={false} />, client);
+  const view = renderWithClient(<AgentUsageBar />, client);
   expect(view.container).toBeEmptyDOMElement();
   await waitFor(() => expect(client.isFetching()).toBe(0));
-  expect(view.container).toBeEmptyDOMElement();
-  view.rerender(<AgentUsageBar compact />);
   expect(view.container).toBeEmptyDOMElement();
 });
 
@@ -115,15 +113,15 @@ it('keeps an exhausted account visible without adding a missing provider', async
     [claude]: { windows: [{ minutes: 300, usedPercent: 100, resetsAt: null }] },
     [codex]: null,
   });
-  renderWithClient(<AgentUsageBar compact={false} />, createQueryClient());
+  renderWithClient(<AgentUsageBar />, createQueryClient());
   const trigger = await screen.findByRole('button', {
     name: '사용량, 남은 한도, Claude · 5시간 0%',
   });
-  expect(trigger).not.toHaveTextContent('%');
+  expect(trigger).toHaveTextContent('0%');
   expect(trigger.querySelector('.w-usage-meter > span')).toHaveStyle({
     width: '0%',
   });
   expect(screen.queryByText('Codex')).toBeNull();
   await userEvent.click(trigger);
-  expect(screen.getByText('0%')).toBeVisible();
+  expect(within(screen.getByRole('dialog')).getByText('0%')).toBeVisible();
 });

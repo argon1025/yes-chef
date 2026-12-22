@@ -1,8 +1,8 @@
 import type { TaskRecord, WorkflowDefinition } from '@yes-chef/core/api';
-import { useId, useState } from 'react';
+import { useState } from 'react';
 import { useTaskAction, type TaskAction } from '../../api';
 import { errorText, useT, type Translate } from '../../i18n';
-import { Icons, Textarea } from '../../ui';
+import { Icons, Menu, Textarea } from '../../ui';
 import { Dialog } from '../../ui/Dialog';
 import { resumeMode, taskActions } from '../../tasks/model';
 
@@ -32,7 +32,7 @@ function hint(t: Translate, action: TaskAction, { task, definition }: TaskAction
       return next?.name ? t('task.effect.next', { name: next.name }) : t('task.effect.proceed');
     }
     case 'resume':
-      return t(`task.effect.${resumeMode(current)}`);
+      return current ? t(`task.effect.${resumeMode(current)}`) : t('task.effect.first');
     case 'interrupt':
       if (current?.approval?.questions) return t('task.effect.stopQuestion');
       if (task.reason === 'approval') return t('task.effect.stopApproval');
@@ -47,12 +47,11 @@ function hint(t: Translate, action: TaskAction, { task, definition }: TaskAction
 /** Confirm before pausing, restarting or ending a task. */
 export function TaskActions(props: TaskActionsProps) {
   const { task, disabled } = props;
-  const t = useT();
-  const id = useId();
   const mutation = useTaskAction();
+  const t = useT();
   const [confirming, setConfirming] = useState<TaskAction | null>(null);
   const restart = resumeMode(task.current) === 'restart';
-  // If no ongoing session or polling state exists, both resuming and re-execution trigger a call to restartNode.
+  // When both actions restart the same node, offer resume only.
   const actions = taskActions(task).filter(
     (action) => !(action === 'rerun' && task.reason === 'interrupted' && restart),
   );
@@ -71,42 +70,38 @@ export function TaskActions(props: TaskActionsProps) {
     setConfirming(action);
   };
   const node = props.definition?.nodes.find((item) => item.id === (task.current?.node ?? props.definition?.start));
-  const name = node?.name || task.current?.nodeName || t('task.firstNode');
+  const name = task.current?.nodeName || node?.name || t('task.firstNode');
+  const round = task.current?.round?.number;
   const blocked = disabled || mutation.isPending;
   if (!actions.length) return null;
   return (
-    <div
-      role="group"
-      className="td-actions flex max-h-[60%] shrink-0 flex-col gap-[3px] overflow-y-auto border-t border-t-w-line p-2.5"
-      aria-label={t('task.actions')}
-    >
-      {mutation.isError ? (
+    <>
+      {mutation.isError && (
         <p role="alert" className="w-inline-error td-action-error">
           {errorText(t, mutation.error)}
         </p>
-      ) : null}
-      {actions.map((action) => {
-        const Icon = ICONS[action];
-        const label = t(`action.${action}`);
-        const note = hint(t, action, props);
-        return (
-          <button
-            type="button"
-            key={action}
-            data-action={action}
-            className="td-control disabled:opacity-55"
-            aria-label={label}
-            aria-describedby={id + action}
-            title={note}
-            disabled={blocked}
-            onClick={() => choose(action)}
-          >
-            <Icon size={15} />
-            <span>{label}</span>
-            <small id={id + action}>{note}</small>
-          </button>
-        );
-      })}
+      )}
+      <Menu
+        className="td-actions"
+        label={t('task.actions')}
+        caption={
+          task.current
+            ? [t('task.currentStep'), name, round && t('results.round', { number: round })].filter(Boolean).join(' · ')
+            : undefined
+        }
+        align="end"
+        items={actions.map((action) => {
+          const Icon = ICONS[action];
+          return {
+            label: t(`action.${action}`),
+            description: hint(t, action, props),
+            icon: <Icon size={16} />,
+            danger: action === 'close',
+            disabled: blocked,
+            onSelect: () => choose(action),
+          };
+        })}
+      />
       {confirming ? (
         <Dialog
           open
@@ -164,6 +159,6 @@ export function TaskActions(props: TaskActionsProps) {
           </div>
         </Dialog>
       ) : null}
-    </div>
+    </>
   );
 }

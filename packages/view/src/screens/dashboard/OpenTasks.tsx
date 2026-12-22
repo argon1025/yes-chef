@@ -3,8 +3,7 @@ import { useState } from 'react';
 import { useT, type Translate } from '../../i18n';
 import { Link, taskRoute } from '../../router';
 import { displayReason, stateCaption, stateDetail, stateTone } from '../../status';
-import { REASON_ICON, TaskStateIcon } from '../../tasks';
-import { progressOf } from '../../tasks/model';
+import { REASON_ICON, TaskStateIcon, TaskProgressCard } from '../../tasks';
 import { Icons } from '../../ui';
 import { WorkflowIcon } from '../../workflow/WorkflowIcon';
 import { groupQuestions, pageSize, type Entry } from './activity';
@@ -72,7 +71,7 @@ function Request({ items }: { items: Entry[] }) {
   if (!grouped)
     return (
       <Link
-        className="db-row db-need"
+        className="db-row"
         to={taskRoute(task)}
         title={[workflow.name, task.title, caption, hint].filter(Boolean).join(' · ')}
       >
@@ -81,7 +80,7 @@ function Request({ items }: { items: Entry[] }) {
     );
   return (
     <div className="db-pack">
-      <button type="button" className="db-row db-need" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <button type="button" className="db-row" aria-expanded={open} onClick={() => setOpen(!open)}>
         {content}
       </button>
       {open && (
@@ -99,6 +98,15 @@ function Request({ items }: { items: Entry[] }) {
           </Page>
         </div>
       )}
+    </div>
+  );
+}
+
+function EmptyTasks({ title, hint }: { title: string; hint: string }) {
+  return (
+    <div className="db-empty">
+      <p>{title}</p>
+      <p>{hint}</p>
     </div>
   );
 }
@@ -147,48 +155,19 @@ export function Requests({ entries }: { entries: Entry[] }) {
         size={pageSize.requests}
         name={name}
       >
-        {(rows) => (
-          <div className="db-list">
-            {rows.map((items) => (
-              <Request key={items[0]!.task.id} items={items} />
-            ))}
-          </div>
-        )}
+        {(rows) =>
+          rows.length ? (
+            <div className="db-list">
+              {rows.map((items) => (
+                <Request key={items[0]!.task.id} items={items} />
+              ))}
+            </div>
+          ) : (
+            <EmptyTasks title={t('screen.dashboard.noRequests')} hint={t('screen.dashboard.requestsHint')} />
+          )
+        }
       </Page>
     </section>
-  );
-}
-
-function ActiveTask({ task, workflow }: Entry) {
-  const t = useT();
-  const step = progressOf(task);
-  const paused = task.reason === 'interrupted';
-  const running = task.status === 'running';
-  const note = paused ? stateDetail(t, task) || task.current?.nodeName : undefined;
-  const caption = stateCaption(t, task);
-  const summary = [workflow.name, task.title, caption, task.current?.nodeName, note].filter(Boolean).join(' · ');
-  return (
-    <Link className="db-row db-live" to={taskRoute(task)} title={summary}>
-      <WorkflowIcon size={27} icon={workflow.icon} />
-      <span className="db-info">
-        <strong>{task.title}</strong>
-        <span className="db-sub">
-          {workflow.name}
-          {note && <span> · {note}</span>}
-        </span>
-      </span>
-      <span className="db-stage" data-tone={stateTone(task)} title={caption}>
-        <TaskStateIcon task={task} />
-        <span>{running ? task.current?.nodeName || caption : caption}</span>
-        {running && step && (
-          <small>
-            {step.position} / {step.total}
-          </small>
-        )}
-      </span>
-      <Time iso={paused ? task.updatedAt : task.createdAt} elapsed={!paused} />
-      <Icons.ChevronRight size={14} className="db-arrow" />
-    </Link>
   );
 }
 
@@ -199,13 +178,22 @@ export function ActiveTasks({ entries }: { entries: Entry[] }) {
     <section className="db-active" aria-label={name}>
       <Heading icon={<Icons.Activity size={18} />} title={name} count={entries.length} />
       <Page items={entries} size={pageSize.active} name={name}>
-        {(rows) => (
-          <div className="db-list">
-            {rows.map((entry) => (
-              <ActiveTask key={entry.task.id} {...entry} />
-            ))}
-          </div>
-        )}
+        {(rows) =>
+          rows.length ? (
+            <div className="db-cards">
+              {rows.map(({ task, workflow }) => (
+                <TaskProgressCard
+                  key={task.id}
+                  task={task}
+                  icon={<WorkflowIcon size={30} icon={workflow.icon} />}
+                  subtitle={workflow.name}
+                />
+              ))}
+            </div>
+          ) : (
+            <EmptyTasks title={t('tasks.noneActive')} hint={t('screen.dashboard.activeHint')} />
+          )
+        }
       </Page>
     </section>
   );

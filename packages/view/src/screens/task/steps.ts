@@ -10,7 +10,6 @@ export interface Step {
   node?: string;
   name?: string;
   type?: NodeType;
-  at: string;
   agent?: string;
   model?: string;
   continued?: boolean;
@@ -22,8 +21,7 @@ export interface Step {
 export function taskSteps({ task, runs }: TaskDetail, groups: readonly RunGroup[]): Step[] {
   const byRun = new Map(groups.map((group) => [group.key, group]));
   const records = new Map(runs.map((record) => [record.run, record]));
-  const start = groups.find((group) => !group.start);
-  const steps: Step[] = [{ key: 'task', at: task.createdAt, rows: start?.rows ?? [] }];
+  const steps: Step[] = [{ key: 'task', rows: groups.find((group) => !group.start)?.rows ?? [] }];
 
   // Completion records and conversation events originate from separate requests. Failure to read events does not
   // affect the retention of completed outputs.
@@ -35,8 +33,7 @@ export function taskSteps({ task, runs }: TaskDetail, groups: readonly RunGroup[
   for (const key of keys) {
     const group = byRun.get(key);
     const record = records.get(key);
-    const current = task.current?.run === key ? task.current : undefined;
-    const run = record ?? current;
+    const run = record ?? (task.current?.run === key ? task.current : undefined);
     const event = group?.start;
     const node = event?.node ?? run?.node ?? key;
     const session = event?.session ?? group?.session ?? run?.session;
@@ -45,7 +42,6 @@ export function taskSteps({ task, runs }: TaskDetail, groups: readonly RunGroup[
       node,
       name: event?.name || run?.nodeName,
       type: event?.type ?? run?.type,
-      at: event?.at ?? run?.startedAt ?? task.createdAt,
       agent: event?.agent ?? run?.agent,
       model: event?.model ?? run?.model,
       continued: event?.sessionMode ? event.sessionMode === 'continue' : session !== undefined && sessions.has(session),
@@ -92,5 +88,5 @@ export function stepRows(step: Step) {
     }
     conversation.push(row);
   }
-  return { input, conversation, history, failure: step.record?.error };
+  return { input, conversation, history };
 }

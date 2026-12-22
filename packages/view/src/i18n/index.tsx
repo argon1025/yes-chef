@@ -65,6 +65,9 @@ export function errorText(t: Translate, error: unknown, params?: TextParams): st
 }
 
 export function notificationText(t: Translate, notice: Notification) {
+  if (notice.kind === 'update') {
+    return { title: t('update.available', { version: notice.version }), body: t('notifications.update') };
+  }
   if (notice.kind === 'node') return { title: notice.title, body: notice.body };
   const tool = notice.tool ?? t('notifications.tool');
   const detail = notice.kind === 'error' && notice.error ? ' ' + t(notice.error) : '';

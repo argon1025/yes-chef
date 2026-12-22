@@ -1,25 +1,18 @@
 import type { WorkflowSummary } from '@yes-chef/core/api';
-import { useMemo, useState, useSyncExternalStore } from 'react';
+import { useMemo, useState } from 'react';
 import { useTasks, useUpdateConfig, useWorkflows } from '../../api';
 import { errorText, useT } from '../../i18n';
 import { useRoute } from '../../router';
 import { QUICK_THEMES, useTheme } from '../../theme';
 import { Alert, Icons } from '../../ui';
 import { PageLink, ChatsLink } from './Links';
-import { ConnectionIndicator, UpdateIndicator } from '../indicators';
+import { ConnectionIndicator } from '../indicators';
 import { WorkflowSection } from './WorkflowSection';
 import { WorkflowSearch } from './WorkflowSearch';
-import { AgentUsageBar } from './AgentUsageBar';
 import { summarizeTasks } from './tasks';
 import './sidebar.css';
 
 const NO_WORKFLOWS: readonly WorkflowSummary[] = [];
-
-const narrowScreen = window.matchMedia?.('(max-width: 600px)');
-function watchWidth(refresh: () => void) {
-  narrowScreen?.addEventListener('change', refresh);
-  return () => narrowScreen?.removeEventListener('change', refresh);
-}
 
 const SIDEBAR_KEY = 'yes-chef.sidebar.compact';
 function initialCompact() {
@@ -45,14 +38,9 @@ export function Sidebar() {
       ? tasks.data?.find((task) => task.id === route.task && task.workflow === route.id)
       : undefined;
   const summary = useMemo(() => (tasks.data ? summarizeTasks(tasks.data) : undefined), [tasks.data]);
-  const narrow = useSyncExternalStore(watchWidth, () => narrowScreen?.matches === true);
-  const [preferred, setCompact] = useState(initialCompact);
-  const [expandedTask, expandTask] = useState<string>();
-  const slim = page === 'task' && narrow;
-  const compact = slim ? expandedTask !== route.task : preferred;
+  const [compact, setCompact] = useState(initialCompact);
   const toggleLabel = t(compact ? 'nav.expand' : 'nav.collapse');
   function toggleSidebar() {
-    if (slim) return expandTask(compact ? route.task : undefined);
     try {
       localStorage.setItem(SIDEBAR_KEY, String(!compact));
     } catch {
@@ -104,10 +92,8 @@ export function Sidebar() {
       <div className="mx-2.5 grid shrink-0 gap-0.5 border-t border-w-line pt-2 short:gap-0 short:pt-1">
         <PageLink name="settings" current={page === 'settings'} />
         <PageLink name="plugins" current={page === 'plugins' || page === 'plugin'} />
-        <AgentUsageBar compact={compact} />
         <div className="w-side-statusbar mx-[5px] mt-1.5 flex items-center gap-1 border-t border-w-line pt-2 pl-1.5 short:mt-1 short:pt-1">
           <ConnectionIndicator />
-          <UpdateIndicator />
           <QuickTheme />
         </div>
       </div>

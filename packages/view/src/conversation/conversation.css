@@ -293,41 +293,21 @@ summary.td-fold::-webkit-details-marker {
   @apply border-t-0 pb-1.5;
 }
 
-.td-composer[data-tools] .td-composer-bar {
-  @apply flex-wrap gap-y-1 pl-2;
+.td-composer-bar {
+  @apply flex flex-wrap items-center gap-x-2 gap-y-1 pt-1.5 pr-2 pb-2 pl-2;
 }
-.td-composer[data-tools] .w-composer-input {
+.td-composer:not([data-compact]) .w-composer-input {
   @apply min-h-16 px-4 pt-3.5 pb-2;
 }
 @media (max-height: 690px) {
-  .td-composer[data-tools] .w-composer-input {
+  .td-composer:not([data-compact]) .w-composer-input {
     min-height: 44px;
   }
 }
-@media (max-width: 370px), (max-height: 520px) {
-  .td-composer:not([data-tools]) .td-composer-hint {
-    display: none;
-  }
-}
 @media (max-height: 520px) {
-  .td-composer:not([data-tools], [data-compact]) .w-composer-box {
-    @apply grid items-end;
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-  .td-composer:not([data-tools]) .td-composer-bar {
-    padding: 6px;
-  }
-  .td-composer:not([data-tools]) .w-composer-input {
+  .td-composer[data-compact] .w-composer-input {
     @apply max-h-[20vh] min-h-[41px] py-2.5;
   }
-}
-
-.td-composer-hint {
-  @apply inline-flex min-w-0 items-center gap-1 text-[11.5px] whitespace-nowrap text-w-fg-3;
-}
-
-.td-composer-hint kbd {
-  @apply rounded-[4px] border border-w-line-2 px-1 py-0 font-w-mono text-[10px] leading-[15px] text-w-fg-3;
 }
 
 .td-md .td-code {

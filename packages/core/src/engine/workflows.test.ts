@@ -404,6 +404,33 @@ describe('updateWorkflow, deleteWorkflow', () => {
     );
   });
 
+  it('removes an unreadable workflow from its group and saved order without dropping empty groups', async () => {
+    t = await createTestEngine({
+      config: {
+        workflowGroups: [
+          { name: 'Broken', color: 'blue', workflows: ['broken'] },
+          { name: 'Other', workflows: ['keep'] },
+        ],
+        workflowOrder: ['keep', 'broken'],
+      },
+    });
+    t.workflows.breakFile('broken', 'Invalid JSON');
+    await expect(t.engine.getWorkflow('broken')).rejects.toMatchObject({
+      code: 'INVALID',
+    });
+    await t.engine.deleteWorkflow('broken');
+    expect(await t.workflows.get('broken')).toBeNull();
+    const config = t.engine.getConfig();
+    expect(config).toMatchObject({
+      workflowGroups: [
+        { name: 'Broken', color: 'blue', workflows: [] },
+        { name: 'Other', workflows: ['keep'] },
+      ],
+      workflowOrder: ['keep'],
+    });
+    expect(t.stream).toContainEqual({ type: 'config', config });
+  });
+
   it('returns NOT_FOUND for a non-existent workflow', async () => {
     t = await createTestEngine({ validate });
     await expect(

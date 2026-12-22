@@ -1,12 +1,20 @@
 import type { TaskRecord, WorkflowSummary } from '@yes-chef/core/api';
-import { byRecent, isActive, isFinished } from '../../tasks/model';
+import type { Translate } from '../../i18n';
+import { byRecent, needsAttention, isFinished } from '../../tasks/model';
 import { workflowTitle } from '../../workflow';
 
-export const pageSize = { requests: 4, active: 5, workflows: 8, results: 6 };
+export const pageSize = { requests: 4, active: 4, workflows: 8, results: 6 };
 
 type Workflow = Pick<WorkflowSummary, 'id' | 'name' | 'icon'>;
 export type Entry = { task: TaskRecord; workflow: Workflow };
 export type WorkflowResults = { workflow: Workflow; results: Entry[] };
+
+export const outcomes = ['done', 'failed', 'closed'] as const;
+
+export function resultName(t: Translate, reason: TaskRecord['reason']) {
+  if (reason === 'done') return t('screen.dashboard.success');
+  return reason ? t(`reason.${reason}`) : t('status.finished');
+}
 
 function priority({ task }: Entry) {
   if (task.status === 'running') return 0;
@@ -23,12 +31,12 @@ export function dashboardActivity(workflows: WorkflowSummary[], tasks: TaskRecor
   const active: Entry[] = [];
   const history: Entry[] = [];
   for (const task of tasks) {
-    const workflow = summaries.get(task.workflow)?.workflow ?? { id: task.workflow, name: task.workflow };
+    const group = summaries.get(task.workflow);
+    const workflow = group?.workflow ?? { id: task.workflow, name: task.workflow };
     const entry = { task, workflow };
     if (isFinished(task)) history.push(entry);
-    // Paused work stays in progress until resumed or closed.
-    else if (isActive(task) || task.reason === 'interrupted') active.push(entry);
-    else requests.push(entry);
+    else if (needsAttention(task)) requests.push(entry);
+    else active.push(entry);
   }
   requests.sort((a, b) => byRecent(b.task, a.task));
   active.sort((a, b) => priority(a) - priority(b) || a.task.createdAt.localeCompare(b.task.createdAt));

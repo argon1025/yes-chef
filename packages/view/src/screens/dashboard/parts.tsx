@@ -1,7 +1,7 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { useLanguage, useT } from '../../i18n';
 import { useNow } from '../../tasks';
-import { formatDateTime, formatDuration } from '../../tasks/model';
+import { formatDateTime } from '../../tasks/model';
 import { Icons } from '../../ui';
 
 export function Heading({
@@ -92,14 +92,14 @@ function ago(ms: number, formatter: Intl.RelativeTimeFormat, now: string) {
   return formatter.format(-Math.floor(minutes / 1440), 'day');
 }
 
-export function Time({ iso, elapsed = false }: { iso: string; elapsed?: boolean }) {
+export function Time({ iso }: { iso: string }) {
   const t = useT();
   const language = useLanguage();
   const title = useMemo(() => formatDateTime(iso, language), [iso, language]);
   const ms = useNow() - Date.parse(iso);
   return (
     <time dateTime={iso} title={title}>
-      {elapsed ? formatDuration(ms, t) : ago(ms, relative[language], t('screen.dashboard.now'))}
+      {ago(ms, relative[language], t('screen.dashboard.now'))}
     </time>
   );
 }

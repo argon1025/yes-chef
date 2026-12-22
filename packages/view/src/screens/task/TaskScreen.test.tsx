@@ -12,7 +12,7 @@ import type {
   CompositionRequest,
   TaskDetail,
   TaskEvent,
-  WorkflowDetail,
+  WorkflowDefinition,
 } from '@yes-chef/core/api';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { stubLayoutApis } from '../../a2ui/test-dom';
@@ -34,20 +34,6 @@ import {
   workflowDefinition,
 } from '../../test/records';
 import { TaskScreen } from './TaskScreen';
-
-const WORKFLOW: WorkflowDetail = {
-  id: 'pr-review',
-  definition: {
-    version: 1,
-    name: 'PR review',
-    triggers: [],
-    start: 'n1',
-    nodes: [],
-    edges: [],
-  },
-  errors: [],
-  warnings: [],
-};
 
 const r1 = { run: 'r1', node: 'n1', session: 'abcdef1234567890' };
 
@@ -78,23 +64,31 @@ function setup({
     current: agentRun({ session: r1.session }),
   }),
   events = [START, PROMPT],
+  definition = workflowDefinition({ nodes: [], triggers: [] }),
   handlers = {},
 }: {
   detail?: TaskDetail;
   events?: TaskEvent[];
+  definition?: WorkflowDefinition;
   handlers?: Parameters<typeof stubFetch>[0];
 } = {}) {
   requests = stubFetch({
     'GET /api/tasks/t1': detail,
     'GET /api/tasks/t1/events': events,
-    'GET /api/workflows/pr-review': WORKFLOW,
     ...handlers,
   });
   window.location.hash = '#/workflows/pr-review/tasks/t1';
   renderWithClient(
-    <TaskScreen workflowId="pr-review" list="tasks" taskId="t1" />,
+    <TaskScreen definition={definition} taskId="t1" onClose={() => {}} />,
     client,
   );
+}
+
+async function managementItem(name: string) {
+  await userEvent.click(
+    await screen.findByRole('button', { name: '작업 관리' }),
+  );
+  return screen.getByRole('menuitem', { name });
 }
 
 const posted = (path: string) =>
@@ -126,16 +120,19 @@ beforeEach(() => {
 });
 
 describe('TaskScreen: head', () => {
-  it('returns task title, status, workflow name, current node name and type', async () => {
+  it('opens task status and step metadata from the task title', async () => {
     setup();
 
     await screen.findByRole('heading', { level: 1, name: 'PR 123' });
-    expect(
-      await screen.findByRole('link', { name: 'PR review' }),
-    ).toHaveAttribute('href', '#/workflows/pr-review');
     const info = within(
       screen.getByRole('complementary', { name: '작업 상세' }),
     );
+    const title = info.getByRole('button', { name: 'PR 123' });
+    expect(title).toHaveAttribute('aria-expanded', 'false');
+    expect(info.queryByText('답변 필요')).toBeNull();
+    expect(info.queryByText('현재 단계')).toBeNull();
+    await userEvent.click(title);
+    expect(title).toHaveAttribute('aria-expanded', 'true');
     expect(info.getByText('답변 필요')).toBeVisible();
     expect(info.getByText('현재 단계').nextElementSibling).toHaveTextContent(
       'Review',
@@ -164,7 +161,7 @@ describe('TaskScreen: head', () => {
     expect(reason).toHaveTextContent('요청에 실패했습니다. (Usage limit)');
   });
 
-  it('shows a missing task error and links back to the list', async () => {
+  it('shows a missing task error in place', async () => {
     setup({
       handlers: {
         'GET /api/tasks/t1': json(
@@ -183,10 +180,7 @@ describe('TaskScreen: head', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       '작업 t1이 없습니다.',
     );
-    await userEvent.click(screen.getByRole('link', { name: '진행 중인 작업' }));
-    await waitFor(() =>
-      expect(window.location.hash).toBe('#/workflows/pr-review/tasks'),
-    );
+    expect(screen.queryByRole('complementary')).toBeNull();
   });
 
   it('keeps withdrawn content and shows as no task when workflow and task are deleted while open', async () => {
@@ -213,9 +207,7 @@ describe('TaskScreen: head', () => {
       },
     });
     await screen.findByRole('heading', { level: 1, name: 'PR 123' });
-    expect(
-      screen.getByRole('button', { name: '노드 재실행' }),
-    ).toBeInTheDocument();
+    expect(await managementItem('노드 재실행')).toBeVisible();
 
     // The workflow engine only notifies `workflows` when a workflow is deleted
     deleted = true;
@@ -225,12 +217,8 @@ describe('TaskScreen: head', () => {
       '작업 t1이 없습니다.',
     );
     expect(
-      screen.queryByRole('button', { name: '노드 재실행' }),
+      screen.queryByRole('menuitem', { name: '노드 재실행' }),
     ).not.toBeInTheDocument();
-    await userEvent.keyboard('{Escape}');
-    await waitFor(() =>
-      expect(window.location.hash).toBe('#/workflows/pr-review/tasks'),
-    );
   });
 });
 
@@ -267,6 +255,7 @@ describe('TaskScreen: record', () => {
     expect(screen.queryByText('Write report')).toBeNull();
     expect(screen.queryByText(/abcdef12/)).toBeNull();
     await chooseStep(/^Report/);
+    await userEvent.click(screen.getByRole('button', { name: 'PR 123' }));
     expect(screen.getByText('Report', { selector: 'dd' })).toBeInTheDocument();
     expect(screen.getByText(/세션 재사용/)).toBeInTheDocument();
     expect(await log()).toHaveTextContent('Write report');
@@ -574,6 +563,7 @@ describe('TaskScreen: record', () => {
     expect(input).toHaveTextContent('"chatId": "1234"');
     expect(screen.getByText('플러그인 실행 성공')).toBeInTheDocument();
     // The type of the current node is also a plugin
+    await userEvent.click(screen.getByRole('button', { name: 'PR 123' }));
     const node = screen.getByText('Report', { selector: 'dd' });
     expect(node.parentElement).toHaveTextContent('플러그인');
   });
@@ -637,15 +627,13 @@ describe('TaskScreen: record', () => {
     )!;
     const state = within(line).getByText('폴링 상태').closest('details')!;
     expect(state).toHaveTextContent('"messageId": 900');
-    expect(
-      screen.getByRole('button', { name: '작업 일시정지' }),
-    ).toHaveAccessibleDescription(/응답 확인을 멈추고/);
+    const interrupt = await managementItem('작업 일시정지');
+    expect(interrupt).toHaveAccessibleDescription(/응답 확인을 멈추고/);
+    expect(within(interrupt).getByText(/응답 확인을 멈추고/)).toBeVisible();
     expect(
       screen.getByRole('button', { name: '묻기 실행 중' }),
     ).toBeInTheDocument();
-    await userEvent.click(
-      screen.getByRole('button', { name: '작업 일시정지' }),
-    );
+    await userEvent.click(interrupt);
     const confirm = screen.getByRole('dialog', {
       name: '‘묻기’ 단계에서 작업을 일시정지할까요?',
     });
@@ -1206,7 +1194,7 @@ describe('returns approval in TaskScreen', () => {
 
 describe('returns task control in TaskScreen', () => {
   it.each([
-    [reviewDefinition(), '다음 단계 · Is it mine'],
+    [reviewDefinition(), '‘Is it mine’ 단계로 이동합니다.'],
     [workflowDefinition(), '마지막 단계입니다. 작업을 완료합니다.'],
   ] as const)(
     'shows target for confirmation or completion based on current definition (%s)',
@@ -1217,28 +1205,24 @@ describe('returns task control in TaskScreen', () => {
           reason: 'review',
           current: agentRun({ done: true }),
         }),
-        handlers: {
-          'GET /api/workflows/pr-review': { ...WORKFLOW, definition },
-        },
+        definition,
       });
-      const proceed = await screen.findByRole('button', {
-        name: '확인 후 진행',
-      });
+      const proceed = await managementItem('확인 후 진행');
       await waitFor(() => expect(proceed).toHaveAccessibleDescription(hint));
     },
   );
 
   it('notifies on node reexecution, does not request on cancel, requests once on confirmation', async () => {
     setup({
+      definition: workflowDefinition(),
       handlers: {
-        'GET /api/workflows/pr-review': {
-          ...WORKFLOW,
-          definition: workflowDefinition(),
-        },
         'POST /api/tasks/t1/rerun': task({ current: agentRun({ run: 'r2' }) }),
       },
     });
-    const restart = await screen.findByRole('button', { name: '노드 재실행' });
+    const restart = await managementItem('노드 재실행');
+    expect(restart).toHaveAccessibleDescription(
+      '앞 단계는 유지하고 현재 노드를 다시 실행합니다.',
+    );
     await userEvent.click(restart);
     const confirm = screen.getByRole('dialog', { name: /Review.*다시 실행/ });
     expect(
@@ -1248,9 +1232,11 @@ describe('returns task control in TaskScreen', () => {
     expect(confirm).toHaveTextContent('외부 요청');
     await userEvent.keyboard('{Escape}');
     expect(confirm).not.toBeInTheDocument();
-    expect(restart).toHaveFocus();
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: '작업 관리' })).toHaveFocus(),
+    );
     expect(posted('/api/tasks/t1/rerun')).toHaveLength(0);
-    await userEvent.click(restart);
+    await userEvent.click(await managementItem('노드 재실행'));
     const dialog = screen.getByRole('dialog', { name: /Review.*다시 실행/ });
     await userEvent.click(
       within(dialog).getByRole('button', { name: '노드 재실행' }),
@@ -1263,16 +1249,12 @@ describe('returns task control in TaskScreen', () => {
     setup({
       detail: taskDetail({ status: 'stopped', reason: 'error', current: null }),
       events: [],
-      handlers: {
-        'GET /api/workflows/pr-review': {
-          ...WORKFLOW,
-          definition: workflowDefinition(),
-        },
-      },
+      definition: workflowDefinition(),
+      handlers: {},
     });
-    await userEvent.click(
-      await screen.findByRole('button', { name: '노드 재실행' }),
-    );
+    const rerun = await managementItem('노드 재실행');
+    expect(rerun).toHaveAccessibleDescription('첫 번째 노드부터 실행합니다.');
+    await userEvent.click(rerun);
     expect(
       await screen.findByRole('dialog', { name: /Review.*다시 실행/ }),
     ).toBeInTheDocument();
@@ -1281,9 +1263,7 @@ describe('returns task control in TaskScreen', () => {
 
   it('when run changes during confirmation, closes the previous node confirmation and does not request again', async () => {
     setup();
-    await userEvent.click(
-      await screen.findByRole('button', { name: '노드 재실행' }),
-    );
+    await userEvent.click(await managementItem('노드 재실행'));
     expect(
       screen.getByRole('dialog', { name: /Review.*다시 실행/ }),
     ).toBeInTheDocument();
@@ -1297,7 +1277,9 @@ describe('returns task control in TaskScreen', () => {
         }),
       ),
     );
-    await screen.findByText('Report', { selector: 'dd' });
+    expect(
+      await screen.findByRole('button', { name: /^Report / }),
+    ).toHaveAttribute('aria-current', 'step');
     expect(screen.queryByRole('dialog', { name: /다시 실행/ })).toBeNull();
     expect(posted('/api/tasks/t1/rerun')).toHaveLength(0);
   });
@@ -1313,9 +1295,9 @@ describe('returns task control in TaskScreen', () => {
         'POST /api/tasks/t1/resume': task({ current: agentRun({ run: 'r2' }) }),
       },
     });
-    const resume = await screen.findByRole('button', { name: '작업 재개' });
+    const resume = await managementItem('작업 재개');
     expect(resume).toHaveAccessibleDescription(/처음부터 실행/);
-    expect(screen.queryByRole('button', { name: '노드 재실행' })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: '노드 재실행' })).toBeNull();
     await userEvent.click(resume);
     expect(posted('/api/tasks/t1/resume')).toHaveLength(0);
     const confirm = screen.getByRole('dialog', { name: /다시 실행/ });
@@ -1363,8 +1345,9 @@ describe('returns task control in TaskScreen', () => {
         }),
       },
     });
-    const resume = await screen.findByRole('button', { name: '작업 재개' });
+    const resume = await managementItem('작업 재개');
     expect(resume).toHaveAccessibleDescription(/응답만 확인/);
+    await userEvent.keyboard('{Escape}');
     const history = await log();
     await userEvent.click(
       await within(history).findByText('상태 변경 및 실행 기록 3건'),
@@ -1379,7 +1362,7 @@ describe('returns task control in TaskScreen', () => {
     expect(
       screen.queryByRole('textbox', { name: '일시정지 메모 (선택)' }),
     ).toBeNull();
-    await userEvent.click(resume);
+    await userEvent.click(await managementItem('작업 재개'));
     await waitFor(() => expect(posted('/api/tasks/t1/resume')).toHaveLength(1));
   });
   it('shows the correct action button based on state and requests the action when clicked', async () => {
@@ -1392,15 +1375,20 @@ describe('returns task control in TaskScreen', () => {
       handlers: { 'POST /api/tasks/t1/proceed': task({ status: 'running' }) },
     });
 
-    const actions = await screen.findByRole('group', { name: '작업 제어' });
     expect(
-      within(actions)
-        .getAllByRole('button')
-        .map((button) => button.getAttribute('aria-label')),
+      within(await log()).queryByRole('button', { name: '노드 재실행' }),
+    ).toBeNull();
+    const finish = await managementItem('작업 종료');
+    expect(finish).toHaveAccessibleDescription(/재개할 수 없습니다/);
+    expect(within(finish).getByText(/재개할 수 없습니다/)).toBeVisible();
+    const actions = within(screen.getByRole('menu', { name: '작업 관리' }));
+    expect(
+      actions
+        .getAllByRole('menuitem')
+        .map((item) => item.getAttribute('aria-label')),
     ).toEqual(['확인 후 진행', '노드 재실행', '작업 종료']);
-
     await userEvent.click(
-      within(actions).getByRole('button', { name: '확인 후 진행' }),
+      actions.getByRole('menuitem', { name: '확인 후 진행' }),
     );
 
     await waitFor(() =>
@@ -1425,9 +1413,7 @@ describe('returns task control in TaskScreen', () => {
         }),
       },
     });
-    await userEvent.click(
-      await screen.findByRole('button', { name: '작업 일시정지' }),
-    );
+    await userEvent.click(await managementItem('작업 일시정지'));
     const confirm = screen.getByRole('dialog', {
       name: /작업을 일시정지할까요/,
     });
@@ -1468,20 +1454,16 @@ describe('returns task control in TaskScreen', () => {
         }),
       },
     });
-    await userEvent.click(
-      await screen.findByRole('button', { name: '작업 일시정지' }),
-    );
+    await userEvent.click(await managementItem('작업 일시정지'));
     const pause = screen.getByRole('dialog', { name: /작업을 일시정지할까요/ });
     await userEvent.type(within(pause).getByRole('textbox'), 'Discard');
     await userEvent.click(within(pause).getByRole('button', { name: '취소' }));
     expect(posted('/api/tasks/t1/interrupt')).toHaveLength(0);
-    await userEvent.click(screen.getByRole('button', { name: '작업 종료' }));
+    await userEvent.click(await managementItem('작업 종료'));
     const close = screen.getByRole('dialog', { name: '작업을 종료할까요?' });
     expect(within(close).getByRole('textbox')).toHaveValue('');
     await userEvent.click(within(close).getByRole('button', { name: '취소' }));
-    await userEvent.click(
-      screen.getByRole('button', { name: '작업 일시정지' }),
-    );
+    await userEvent.click(await managementItem('작업 일시정지'));
     const again = screen.getByRole('dialog', { name: /작업을 일시정지할까요/ });
     expect(within(again).getByRole('textbox')).toHaveValue('');
     await userEvent.click(
@@ -1503,9 +1485,7 @@ describe('returns task control in TaskScreen', () => {
       },
     });
 
-    await userEvent.click(
-      await screen.findByRole('button', { name: '작업 종료' }),
-    );
+    await userEvent.click(await managementItem('작업 종료'));
     const confirm = screen.getByRole('dialog', { name: '작업을 종료할까요?' });
     expect(confirm).toHaveTextContent('남은 단계를 건너뜁니다');
     expect(confirm).toHaveTextContent('작업을 재개할 수 없습니다');
@@ -1542,8 +1522,10 @@ describe('returns task control in TaskScreen', () => {
       },
     });
 
-    const resume = await screen.findByRole('button', { name: '작업 재개' });
-    expect(resume).toHaveAccessibleDescription('기존 세션에서 이어서 실행');
+    const resume = await managementItem('작업 재개');
+    expect(resume).toHaveAccessibleDescription(
+      '기존 세션에서 작업을 이어갑니다.',
+    );
     await userEvent.click(resume);
 
     expect(await screen.findByText('이어 갈 수 없습니다.')).toBeInTheDocument();
@@ -1560,7 +1542,7 @@ describe('returns task control in TaskScreen', () => {
 
     await screen.findByRole('heading', { level: 1, name: 'PR 123' });
     expect(
-      screen.queryByRole('group', { name: '작업 제어' }),
+      screen.queryByRole('button', { name: '작업 관리' }),
     ).not.toBeInTheDocument();
   });
 });
@@ -1642,15 +1624,17 @@ describe('TaskScreen: input and output per run', () => {
     await userEvent.type(await screen.findByRole('textbox'), 'Drafting');
     await chooseStep(/^Review 완료 · 1회차$/);
     expect(screen.queryByRole('textbox')).toBeNull();
-    expect(screen.queryByRole('group', { name: '작업 제어' })).toBeNull();
+    expect(await managementItem('작업 일시정지')).toBeEnabled();
+    expect(screen.getByRole('menu')).toHaveAccessibleDescription(
+      '현재 단계 · Review',
+    );
+    await userEvent.keyboard('{Escape}');
     expect(screen.getByText('No issues')).toBeInTheDocument();
     await userEvent.click(
       screen.getByRole('button', { name: '현재 단계로 돌아가기' }),
     );
     expect(screen.getByRole('textbox')).toHaveValue('Drafting');
-    expect(
-      screen.getByRole('button', { name: '작업 일시정지' }),
-    ).toBeInTheDocument();
+    expect(await managementItem('작업 일시정지')).toBeVisible();
   });
 
   it('keeps consecutive follow-ups and their last reply accessible after advancing through other steps', async () => {
@@ -1848,7 +1832,9 @@ describe('TaskScreen: input and output per run', () => {
         }),
       ),
     );
-    await screen.findByText('Report', { selector: 'dd' });
+    expect(
+      await screen.findByRole('button', { name: /^Report / }),
+    ).toHaveAttribute('aria-current', 'step');
     const input = screen.getByRole('textbox');
     expect(input).toHaveValue('');
     expect(screen.getByRole('button', { name: '보내기' })).toBeDisabled();
@@ -1893,7 +1879,9 @@ describe('TaskScreen: input and output per run', () => {
     await userEvent.click(
       screen.getByRole('button', { name: '현재 단계로 돌아가기' }),
     );
-    expect(screen.getByText('Report', { selector: 'dd' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /Report 실행 중/ }),
+    ).toHaveAttribute('aria-current', 'step');
   });
 
   it('opens the exact step selected by the recorded branch even if the live graph changed', async () => {
@@ -2289,10 +2277,6 @@ describe('TaskScreen: user input', () => {
     expect(input).toHaveValue('Keep this answer');
     expect(window.location.hash).toBe('#/workflows/pr-review/tasks/t1');
     expect(posted('/api/tasks/t1/compose')).toHaveLength(0);
-    await userEvent.keyboard('{Escape}');
-    await waitFor(() =>
-      expect(window.location.hash).toBe('#/workflows/pr-review/tasks'),
-    );
   });
 
   it('retains a modified answer while reviewing the task input', async () => {

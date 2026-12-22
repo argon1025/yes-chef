@@ -1,0 +1,221 @@
+@reference '../../index.css';
+.wd-layout {
+  @apply relative isolate grid h-full min-h-0;
+  --panel-width: min(42%, clamp(316px, 28%, 368px));
+  grid-template: minmax(0, 1fr) / var(--panel-width) minmax(0, 1fr);
+  container: workflow / inline-size;
+}
+.wd-panel {
+  --panel-inset: 14px;
+  @apply pointer-events-none relative z-10 col-start-1 row-start-1 m-3 flex min-h-0 min-w-0 flex-col gap-2.5;
+}
+.wd-header,
+.wd-side,
+.wd-main {
+  @apply pointer-events-auto rounded-[16px] border border-w-line-2;
+  background: --alpha(var(--color-w-overlay) / 55%);
+  box-shadow:
+    0 8px 26px light-dark(#17181f10, #0003),
+    inset 0 1px 0 light-dark(#ffffff82, #ffffff07);
+  backdrop-filter: blur(9px) saturate(135%);
+}
+@media (prefers-reduced-transparency: reduce) {
+  .wd-header,
+  .wd-side,
+  .wd-main {
+    background: var(--color-w-overlay);
+    backdrop-filter: none;
+  }
+}
+.wd-header {
+  @apply relative z-10 flex min-w-0 shrink-0 flex-col pt-3.5;
+  padding-inline: var(--panel-inset);
+}
+.wd-identity {
+  @apply flex min-w-0 items-center gap-2.5;
+}
+.wd-title {
+  @apply grid min-w-0 flex-1 justify-items-start gap-0.5 rounded-w-sm text-[16px] leading-5 font-semibold;
+}
+.wd-title > span {
+  max-width: 100%;
+}
+.wd-meta {
+  @apply truncate text-w-sm leading-4 font-normal text-w-fg-3;
+}
+.wd-actions {
+  @apply mt-3.5 grid min-w-0 grid-cols-2 items-center gap-2;
+}
+.wd-actions > div > button,
+.wd-actions > .w-btn {
+  @apply w-full;
+}
+.wd-actions > span {
+  @apply sr-only;
+}
+.wd-actions [role='dialog'] {
+  @apply right-auto left-0;
+  max-width: min(85vw, 100cqw - 32px);
+}
+.wd-toggle {
+  @apply relative flex h-6.5 items-center justify-center rounded-b-[15px] text-w-fg-3 hover:text-w-fg;
+  margin-inline: calc(-1 * var(--panel-inset));
+}
+.wd-toggle::before {
+  @apply absolute h-[19px] w-11 rounded-full;
+  content: '';
+  transition: background-color var(--w-motion);
+}
+.wd-toggle:is(:hover, :focus-visible)::before {
+  @apply bg-w-press;
+}
+.wd-toggle svg {
+  @apply relative;
+  transition: transform var(--w-motion);
+}
+.wd-toggle[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+.wd-side:not([hidden]),
+.wd-main {
+  @apply flex min-h-0 min-w-0 flex-col;
+}
+.wd-main {
+  @apply relative z-1 col-start-2 row-start-1 my-3 mr-3 overflow-hidden;
+}
+/* The canvas always measures the entire workflow surface, independently of the panel and task columns. */
+.wd-graph-view {
+  @apply absolute inset-0 z-0 flex flex-col;
+}
+.wd-graph-view .w-flow-tools {
+  @apply right-0 bottom-4 left-auto;
+}
+.wd-notices:not(:empty) {
+  @apply absolute top-3 right-3 z-10 overflow-hidden rounded-w-md border border-w-line-2 bg-w-raised shadow-(--w-shadow-card);
+  left: var(--panel-width);
+}
+.wd-side {
+  @apply flex-1 overflow-y-auto pt-3.5;
+  container: info / inline-size;
+  transition:
+    opacity var(--w-motion),
+    transform var(--w-motion),
+    display var(--w-motion) allow-discrete;
+}
+.wd-side[hidden] {
+  opacity: 0;
+  transform: translateY(-10px);
+}
+@starting-style {
+  .wd-side:not([hidden]) {
+    opacity: 0;
+    transform: translateY(-10px);
+  }
+}
+.wt-destinations {
+  @apply mb-1 flex shrink-0 items-center gap-1 rounded-[10px] bg-w-hover p-[3px];
+  margin-inline: var(--panel-inset);
+}
+.wt-destinations a {
+  @apply flex min-h-8 flex-1 items-center justify-center gap-1.5 rounded-[8px] px-1 text-[12.5px] font-medium whitespace-nowrap text-w-fg-3 transition-colors hover:text-w-fg;
+}
+.wt-destinations a[aria-current] {
+  @apply bg-w-raised font-semibold text-w-fg shadow-(--w-shadow-sm);
+}
+.wt-destinations a[aria-current] .wd-count {
+  @apply text-w-blue;
+  background: --alpha(var(--color-w-blue) / 10%);
+}
+.wt-content {
+  @apply flex min-h-0 flex-1 flex-col;
+}
+.wt-tools {
+  @apply flex min-h-11 shrink-0 items-center gap-1 py-1.5;
+  padding-inline: var(--panel-inset);
+}
+.wt-tools .w-filter {
+  @apply h-7 rounded-w text-[12px] font-medium text-w-fg-2;
+}
+.wt-tools .w-filter[data-filtered] {
+  @apply bg-w-blue/10 text-w-blue;
+}
+.wt-tools .w-filter svg {
+  @apply shrink-0;
+}
+.wt-tools > .w-btn {
+  @apply h-7 text-[12px];
+}
+.wt-tools > .w-btn-icon {
+  @apply w-7;
+}
+.wt-tools:has(.wt-search) .w-filter:not([data-filtered]) > span,
+.wt-tools:has(.wt-search) .w-filter svg:last-of-type {
+  display: none;
+}
+.wt-search {
+  @apply h-7 min-w-20 flex-1 rounded-w border border-w-line-2 bg-w-panel px-2 text-[12px] text-w-fg outline-none placeholder:text-w-fg-3 focus:border-w-blue;
+}
+.wt-select-all {
+  @apply flex min-w-0 cursor-pointer items-center gap-2.5 pl-2.5 text-[12px] font-medium text-w-fg-2;
+}
+.wt-select-all input {
+  @apply shrink-0;
+}
+.wt-rows {
+  @apply min-h-20 flex-1 overflow-y-auto overscroll-contain pb-3;
+  padding-inline-start: var(--panel-inset);
+}
+/* Keep the scrollbar in the outside gutter so filtering does not resize the rows. */
+.wt-rows > ul {
+  width: min(100%, 100cqw - 2 * var(--panel-inset));
+}
+.wt-row {
+  @apply flex cursor-pointer items-center gap-2.5 rounded-[10px] p-2.5 text-w-sm text-w-fg-3 hover:bg-w-hover focus-visible:outline-offset-[-2px] has-checked:bg-(--w-selected);
+}
+.wt-row-line {
+  @apply flex min-w-0 items-center justify-between gap-2;
+}
+.wt-rows ul:not(.wt-cards) > li + li {
+  @apply mt-0.5;
+}
+.wt-row[aria-current] {
+  @apply bg-(--w-selected);
+}
+.wt-state {
+  @apply inline-flex shrink-0 items-center gap-[5px] rounded-w-sm px-[7px] py-0.5 text-w-sm font-[550] whitespace-nowrap text-(--tone);
+  background: --alpha(var(--tone) / 9%);
+}
+.wt-cards {
+  @apply grid gap-2;
+}
+.wt-cards > li {
+  @apply min-w-0 scroll-my-2;
+}
+.wt-content > .wt-rows:first-child {
+  @apply pt-2;
+}
+
+.wt-empty,
+.wd-idle {
+  @apply flex flex-1 flex-col items-center justify-center gap-3 px-2 text-center text-w-base text-w-fg-3;
+}
+.wd-idle {
+  @apply text-w-md;
+}
+@container info (width < 337px) {
+  .wt-destinations {
+    @apply gap-0;
+  }
+  .wt-destinations a {
+    @apply gap-1 px-0.5;
+  }
+  .wt-tools .w-btn:not(.w-btn-icon) {
+    @apply px-1.5;
+  }
+}
+.wt-node-filter {
+  @apply max-w-[42%] min-w-0 shrink text-w-fg-2;
+}
+.wt-node-filter svg:last-child {
+  @apply ml-1 text-w-fg-3;
+}

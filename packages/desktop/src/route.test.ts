@@ -5,6 +5,13 @@ import { parseRoute } from '../../view/src/router/routes.js';
 import { navigationTo, notificationRoute, watchingChat } from './route.js';
 
 describe('notificationRoute', () => {
+  it('opens the version section from an update notification', () => {
+    expect(parseRoute(notificationRoute({ kind: 'update' })!)).toEqual({
+      name: 'settings',
+      section: 'version',
+    });
+  });
+
   it('returns workflow and task detail address when both workflow and task exist', () => {
     expect(notificationRoute({ workflow: 'pr-review', taskId: 't1' })).toBe(
       '#/workflows/pr-review/tasks/t1',

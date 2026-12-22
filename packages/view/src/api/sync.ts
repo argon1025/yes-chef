@@ -55,11 +55,17 @@ function taskDetail(client: QueryClient, id: string, edit: (task: TaskRecord) =>
   });
 }
 
-export function applyTask(client: QueryClient, task: TaskRecord) {
-  taskLists(client, (list, filter) => cache.upsertTask(list, task, filter));
-  taskDetail(client, task.id, (old) => (cache.isOlder(task, old) ? old : task));
-  invalidate(client, keys.workflows.list);
+function taskWriter(stale: typeof cache.isOlder) {
+  return (client: QueryClient, task: TaskRecord) => {
+    taskLists(client, (list, filter) => cache.upsertTask(list, task, filter, stale));
+    taskDetail(client, task.id, (old) => (stale(task, old) ? old : task));
+    invalidate(client, keys.workflows.list);
+  };
 }
+
+// Only the creation snapshot loses a tie. Stream events can advance multiple nodes in a millisecond.
+export const applyCreatedTask = taskWriter((task, old) => Date.parse(task.updatedAt) <= Date.parse(old.updatedAt));
+export const applyTask = taskWriter(cache.isOlder);
 
 export function removeTasks(client: QueryClient, taskIds: readonly string[]) {
   const removed = new Set(taskIds);
@@ -67,13 +73,10 @@ export function removeTasks(client: QueryClient, taskIds: readonly string[]) {
     list.some((task) => removed.has(task.id)) ? list.filter((task) => !removed.has(task.id)) : list,
   );
   // Scan loaded task details and events once, even when a whole history is selected.
-  const queries = client.getQueryCache();
-  for (const query of queries.findAll({ queryKey: keys.tasks.all })) {
-    const [, kind, id] = query.queryKey;
-    if (typeof id !== 'string' || !removed.has(id)) continue;
-    if (query.isActive()) refresh(client, query.queryKey, kind === 'detail');
-    else queries.remove(query);
-  }
+  client.removeQueries({
+    queryKey: keys.tasks.all,
+    predicate: ({ queryKey: [, , id] }) => typeof id === 'string' && removed.has(id),
+  });
   invalidate(client, keys.workflows.list);
 }
 
@@ -132,6 +135,7 @@ export function applyStreamEvent(client: QueryClient, event: StreamEvent) {
     case 'config':
       return replaceSnapshot(client, keys.config, event.config);
     case 'notification':
+      if (event.notification.kind === 'update') invalidate(client, keys.update);
       return event.notification;
   }
 }

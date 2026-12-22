@@ -23,6 +23,7 @@ type WorkflowServices = Pick<Execution, 'emit' | 'lock' | 'newId' | 'signal'> &
   Pick<EngineDeps, 'validate' | 'checkCron'> & {
     agentIds: string[];
     agentInfo: ValidateContext['agentInfo'];
+    onRemoved(id: string): Promise<void>;
     workflows: Omit<EngineDeps['workflows'], 'get'>;
     tasks: Pick<EngineDeps['tasks'], 'get' | 'list' | 'removeWorkflow' | 'removeTask'>;
     lists: Pick<EngineDeps['lists'], 'removeWorkflow'>;
@@ -234,6 +235,8 @@ export function createWorkflows(ctx: WorkflowServices, lists: WorkflowLists, onS
           await ctx.lists.removeWorkflow(id);
           await ctx.workflows.remove(id);
         });
+        // Finish cleanup while the workflow lock still prevents reuse of this ID.
+        await ctx.onRemoved(id);
       });
       await syncCron();
       // The screen receives this event and reads the workflow list and previously deleted tasks again.

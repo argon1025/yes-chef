@@ -9,12 +9,12 @@ import {
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { AppConfig, WorkflowDetail } from '@yes-chef/core/api';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { queryKeys } from '../api/keys';
 import { createQueryClient } from '../api/query-client';
 import { useStreamStatus } from '../api/stream';
 import { stubEventSource, type FakeEventSource } from '../test/event-source';
-import { chatRoutes, stubFetch } from '../test/fetch';
+import { apiError, chatRoutes, stubFetch } from '../test/fetch';
 import {
   agentInfo,
   agentRun,
@@ -71,6 +71,7 @@ function setup(
     },
     'GET /api/workflows': [workflowSummary()],
     'GET /api/tasks': [],
+    'GET /api/tasks?workflow=pr-review': [],
     'GET /api/tasks/t1/events': [],
     'GET /api/workflows/pr-review': DETAIL,
     'GET /api/tasks/t1': taskDetail({
@@ -93,10 +94,33 @@ beforeEach(() => {
   client = createQueryClient();
   Source = stubEventSource();
   useStreamStatus.setState({ status: 'connecting' });
-  useNotifications.setState({ items: [] });
+  useNotifications.setState(useNotifications.getInitialState());
 });
 
 describe('App: screen address', () => {
+  it('keeps running tasks reachable when the workflow definition is unreadable', async () => {
+    const running = task({ current: agentRun(), title: 'Review in progress' });
+    setup('#/workflows/pr-review', config(), {
+      'GET /api/workflows/pr-review': () =>
+        apiError('INVALID', 'Invalid JSON', 422),
+      'GET /api/tasks?workflow=pr-review': [running],
+      'GET /api/tasks/t1': {
+        ...taskDetail(running),
+        definition: workflowDefinition(),
+      },
+    });
+    const main = within(screen.getByRole('main'));
+    expect(await main.findByRole('alert')).toHaveTextContent('Invalid JSON');
+    await userEvent.click(main.getByRole('button', { name: '작업 목록' }));
+    await userEvent.click(main.getByRole('link', { name: running.title }));
+    expect(
+      await main.findByRole('heading', { name: running.title }),
+    ).toBeVisible();
+    await userEvent.click(main.getByRole('button', { name: '작업 관리' }));
+    expect(main.getByRole('menuitem', { name: '작업 일시정지' })).toBeEnabled();
+    expect(main.queryByRole('button', { name: '직접 트리거' })).toBeNull();
+  });
+
   it.each([
     ['#/', '대시보드'],
     ['#/workflows/pr-review', 'PR review'],
@@ -128,7 +152,7 @@ describe('App: screen address', () => {
     );
   });
 
-  it('opens a workflow task as a full page with a return link', async () => {
+  it('opens a workflow task alongside the workflow information', async () => {
     setup('#/workflows/pr-review/tasks/t1');
 
     await screen.findByRole('heading', {
@@ -138,7 +162,11 @@ describe('App: screen address', () => {
     expect(screen.getByRole('navigation', { name: '주 메뉴' })).toBeVisible();
     expect(screen.queryByRole('dialog')).toBeNull();
     const sidebar = screen.getByRole('complementary', { name: '작업 상세' });
-    expect(within(sidebar).getByText('답변 필요')).toBeInTheDocument();
+    expect(within(sidebar).queryByText('답변 필요')).toBeNull();
+    await userEvent.click(
+      within(sidebar).getByRole('button', { name: 'PR 123' }),
+    );
+    expect(within(sidebar).getByText('답변 필요')).toBeVisible();
     expect(
       within(screen.getByRole('main')).getByRole('link', { name: 'PR review' }),
     ).toHaveAttribute('href', '#/workflows/pr-review');
@@ -147,7 +175,7 @@ describe('App: screen address', () => {
     ).toBeNull();
   });
 
-  it('opens one task page from the graph and the task list, with no hidden pages', async () => {
+  it('keeps the graph and the workflow list mounted when selecting and dismissing a task', async () => {
     setup('#/workflows/pr-review', config(), {
       'GET /api/workflows/pr-review': {
         ...DETAIL,
@@ -164,7 +192,7 @@ describe('App: screen address', () => {
     expect(direct).toHaveAttribute('href', expected);
     await userEvent.click(direct);
     await main.findByRole('heading', { level: 1, name: 'PR 123' });
-    expect(direct).not.toBeInTheDocument();
+    expect(direct.closest('[inert]')).toHaveAttribute('aria-hidden', 'true');
     expect(main.getByRole('link', { name: '진행 중인 작업' })).toHaveAttribute(
       'href',
       '#/workflows/pr-review/tasks',
@@ -179,9 +207,249 @@ describe('App: screen address', () => {
     await userEvent.click(fromList);
     await main.findByRole('heading', { level: 1, name: 'PR 123' });
     expect(window.location.hash).toBe(expected);
-    expect(fromList).not.toBeInTheDocument();
+    expect(fromList).toHaveAttribute('aria-current', 'true');
     await userEvent.click(main.getByRole('link', { name: 'PR review' }));
     await main.findByRole('list', { name: 'Review 작업' });
+  });
+
+  it('restores the graph on reselection, empty space and close without losing the search or active tab', async () => {
+    const running = task({ current: agentRun(), title: 'Review changes' });
+    const queued = task({
+      id: 't2',
+      status: 'queued',
+      title: 'Review comments',
+    });
+    const completed = task({
+      id: 'f1',
+      status: 'finished',
+      reason: 'done',
+      title: 'Published',
+    });
+    setup('#/workflows/pr-review', config(), {
+      'GET /api/workflows/pr-review': {
+        ...DETAIL,
+        definition: workflowDefinition(),
+      },
+      'GET /api/tasks?workflow=pr-review': [running, queued, completed],
+      'GET /api/tasks/t1': taskDetail(running),
+      'GET /api/tasks/t2': taskDetail(queued),
+      'GET /api/tasks/t2/events': [],
+      'GET /api/tasks/f1': taskDetail(completed),
+      'GET /api/tasks/f1/events': [],
+    });
+    const main = within(screen.getByRole('main'));
+    const toggle = await main.findByRole('button', { name: '작업 목록' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await userEvent.click(toggle);
+    const panel = main.getByRole('complementary', { name: '작업 목록' });
+    const side = within(panel);
+    const graph = await main.findByRole('list', { name: 'Review 작업' });
+    const first = side.getByRole('link', { name: running.title });
+    const revealCard = vi.fn();
+    first.closest('li')!.scrollIntoView = revealCard;
+    expect(first).not.toHaveAttribute('aria-current');
+    await userEvent.click(first);
+    await main.findByRole('heading', { level: 1, name: running.title });
+    expect(first).toHaveAttribute('aria-current', 'true');
+    expect(revealCard).toHaveBeenCalledWith({
+      block: 'nearest',
+      inline: 'nearest',
+    });
+    await userEvent.click(toggle);
+    expect(await main.findByRole('list', { name: 'Review 작업' })).toBe(graph);
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(panel).not.toBeVisible();
+    expect(main.queryByRole('button', { name: '작업 상세 닫기' })).toBeNull();
+    expect(window.location.hash).toBe('#/workflows/pr-review/tasks');
+    await userEvent.click(toggle);
+    expect(first).not.toHaveAttribute('aria-current');
+    await userEvent.click(first);
+    await main.findByRole('heading', { level: 1, name: running.title });
+    expect(graph.closest('[inert]')).toHaveAttribute('aria-hidden', 'true');
+    expect(graph.closest('[inert]')).toBeVisible();
+    expect(side.getByRole('link', { name: /Review changes/ })).toHaveAttribute(
+      'aria-current',
+      'true',
+    );
+    expect(side.queryByRole('searchbox')).toBeNull();
+    await userEvent.click(side.getByRole('button', { name: '작업명 검색' }));
+    const search = side.getByRole('searchbox');
+    await userEvent.type(search, 'Review');
+    await userEvent.click(side.getByRole('link', { name: /Review comments/ }));
+    await main.findByRole('heading', { level: 1, name: queued.title });
+    expect(search).toHaveValue('Review');
+    expect(side.getByRole('link', { name: /Review comments/ })).toHaveAttribute(
+      'aria-current',
+      'true',
+    );
+    await userEvent.click(side.getByRole('link', { name: queued.title }));
+    expect(await main.findByRole('list', { name: 'Review 작업' })).toBe(graph);
+    expect(search).toHaveValue('Review');
+    await userEvent.click(first);
+    await main.findByRole('heading', { level: 1, name: running.title });
+    await userEvent.click(side.getByRole('list', { name: '진행 중인 작업' }));
+    expect(await main.findByRole('list', { name: 'Review 작업' })).toBe(graph);
+    expect(search).toHaveValue('Review');
+    await userEvent.click(side.getByRole('link', { name: '히스토리' }));
+    const row = await side.findByRole('link', { name: /Published/ });
+    expect(row).not.toHaveAttribute('aria-current');
+    expect(main.getByRole('list', { name: 'Review 작업' })).toBe(graph);
+    await userEvent.click(row);
+    await main.findByRole('heading', { level: 1, name: completed.title });
+    expect(graph.closest('[inert]')).toHaveAttribute('aria-hidden', 'true');
+    expect(graph.closest('[inert]')).toBeVisible();
+    expect(side.getByRole('link', { name: /Published/ })).toHaveAttribute(
+      'aria-current',
+      'true',
+    );
+    expect(main.queryByRole('button', { name: '작업 관리' })).toBeNull();
+    expect(main.queryByRole('textbox')).toBeNull();
+    await userEvent.click(main.getByRole('button', { name: '작업 상세 닫기' }));
+    expect(await main.findByRole('list', { name: 'Review 작업' })).toBe(graph);
+    expect(graph.closest('[inert]')).toBeNull();
+    expect(side.getByRole('link', { name: '히스토리' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    expect(panel).toBeVisible();
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(main.queryByRole('complementary', { name: '작업 상세' })).toBeNull();
+  });
+
+  it('opens a collapsed list with every task and clears history details on collapse', async () => {
+    const active = task({ current: agentRun({ node: 'n1' }) });
+    const done = task({
+      id: 'f1',
+      title: 'Published',
+      status: 'finished',
+      reason: 'done',
+    });
+    setup('#/workflows/pr-review/history/f1', config(), {
+      'GET /api/workflows/pr-review': {
+        ...DETAIL,
+        definition: workflowDefinition(),
+      },
+      'GET /api/tasks?workflow=pr-review': [active, done],
+      'GET /api/tasks/f1': taskDetail(done),
+      'GET /api/tasks/f1/events': [],
+      'GET /api/tasks/t1': taskDetail(active),
+    });
+    const main = within(screen.getByRole('main'));
+    await main.findByRole('heading', { name: done.title });
+    const toggle = main.getByRole('button', { name: '작업 목록' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await userEvent.click(toggle);
+    const graph = await main.findByRole('list', { name: 'Review 작업' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(window.location.hash).toBe('#/workflows/pr-review/history');
+    await userEvent.click(toggle);
+    expect(main.getByRole('link', { name: /Published/ })).not.toHaveAttribute(
+      'aria-current',
+    );
+    await userEvent.click(main.getByRole('link', { name: '진행 중인 작업' }));
+    await main.findByRole('list', { name: '진행 중인 작업' });
+    await userEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await userEvent.click(within(graph).getByRole('link'));
+    await main.findByRole('heading', { name: active.title });
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(main.getByRole('link', { name: active.title })).toHaveAttribute(
+      'aria-current',
+      'true',
+    );
+    await userEvent.click(main.getByRole('button', { name: '작업 상세 닫기' }));
+    expect(await main.findByRole('list', { name: 'Review 작업' })).toBe(graph);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('selects history when an active task link is opened after completion', async () => {
+    const completed = task({ status: 'finished', reason: 'done' });
+    setup('#/workflows/pr-review/tasks/t1', config(), {
+      'GET /api/tasks?workflow=pr-review': [completed],
+      'GET /api/tasks/t1': taskDetail(completed),
+    });
+    const main = within(screen.getByRole('main'));
+    await main.findByRole('heading', { level: 1, name: completed.title });
+    const list = await main.findByRole('list', { name: '히스토리' });
+    expect(main.getByRole('link', { name: '히스토리' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    expect(within(list).getByRole('link')).toHaveAttribute(
+      'aria-current',
+      'true',
+    );
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() =>
+      expect(window.location.hash).toBe('#/workflows/pr-review/history'),
+    );
+  });
+
+  it.each(['tasks', 'history'])(
+    'closes only the deleted detail from a %s link without requesting it again',
+    async (list) => {
+      const done = task({
+        status: 'finished',
+        reason: 'done',
+        title: 'Published',
+      });
+      const other = task({ ...done, id: 'other', title: 'Archived' });
+      const getDetail = vi.fn(() => taskDetail(done));
+      setup(`#/workflows/pr-review/${list}/t1`, config(), {
+        'GET /api/tasks?workflow=pr-review': [done, other],
+        'GET /api/tasks/t1': getDetail,
+      });
+      const main = within(screen.getByRole('main'));
+      const heading = await main.findByRole('heading', { name: done.title });
+      const history = await main.findByRole('list', { name: '히스토리' });
+      act(() =>
+        Source.last.send({ type: 'tasks-deleted', taskIds: ['other'] }),
+      );
+      await waitFor(() =>
+        expect(within(history).getAllByRole('link')).toHaveLength(1),
+      );
+      expect(heading).toBeInTheDocument();
+
+      act(() =>
+        Source.last.send({ type: 'tasks-deleted', taskIds: [done.id] }),
+      );
+      await waitFor(() => expect(heading).not.toBeInTheDocument());
+      expect(window.location.hash).toBe('#/workflows/pr-review/history');
+      expect(main.getByRole('link', { name: '히스토리' })).toHaveAttribute(
+        'aria-current',
+        'page',
+      );
+      expect(getDetail).toHaveBeenCalledTimes(1);
+      expect(
+        client.getQueryData(queryKeys.tasks.detail(done.id)),
+      ).toBeUndefined();
+      expect(
+        client.getQueryData(queryKeys.tasks.events(done.id)),
+      ).toBeUndefined();
+    },
+  );
+
+  it('dismisses a popup before history selection and ignores a collapsed list on Escape', async () => {
+    setup('#/workflows/pr-review/history', config(), {
+      'GET /api/tasks?workflow=pr-review': [
+        task({ status: 'finished', reason: 'done' }),
+      ],
+    });
+    const main = within(await screen.findByRole('main'));
+    await userEvent.click(await main.findByRole('button', { name: '삭제' }));
+    const select = main.getByRole('checkbox', { name: /전체 선택/ });
+    await userEvent.click(select);
+    const bell = screen.getByRole('button', { name: '알림 목록' });
+    await userEvent.click(bell);
+    expect(screen.getByRole('dialog')).toBeVisible();
+    await userEvent.keyboard('{Escape}');
+    expect(bell).toHaveFocus();
+    expect(select).toBeChecked();
+    await userEvent.click(main.getByRole('button', { name: '작업 목록' }));
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() =>
+      expect(window.location.hash).toBe('#/workflows/pr-review'),
+    );
   });
 
   it('opens a finished task from search and dismisses search before returning to history', async () => {
@@ -225,7 +493,7 @@ describe('App: screen address', () => {
     expect(window.location.hash).toBe('#/workflows/pr-review/history');
   });
 
-  it('keeps recovery controls in the sidebar and locks the completed conversation', async () => {
+  it('groups actions in the task menu and locks the completed conversation', async () => {
     const run = agentRun({ done: true, model: 'opus', session: 's1' });
     const detail = taskDetail({
       status: 'action-required',
@@ -263,18 +531,21 @@ describe('App: screen address', () => {
     const sidebar = within(
       await screen.findByRole('complementary', { name: 'Task details' }),
     );
-    const actions = sidebar.getByRole('group', { name: 'Task controls' });
+    const actions = sidebar.getByRole('button', { name: 'Manage task' });
+    expect(screen.queryByRole('button', { name: 'Rerun node' })).toBeNull();
+    await userEvent.click(actions);
+    expect(sidebar.getByRole('menuitem', { name: 'Proceed' })).toBeVisible();
     expect(
-      within(actions)
-        .getAllByRole('button')
-        .map((b) => b.getAttribute('aria-label')),
-    ).toEqual(['Proceed', 'Rerun node', 'Close task']);
+      sidebar.getByRole('menuitem', { name: 'Rerun node' }),
+    ).toHaveAccessibleDescription(/current node/);
+    const close = sidebar.getByRole('menuitem', { name: 'Close task' });
+    expect(close).toHaveAccessibleDescription(/cannot be resumed/);
+    await userEvent.keyboard('{Escape}');
+    expect(actions).toHaveFocus();
     expect(sidebar.queryByText('Review the patch')).toBeNull();
-    expect(sidebar.getByText('Task started')).toBeVisible();
-    await userEvent.click(
-      sidebar.getByRole('button', { name: 'Task summary' }),
-    );
     expect(sidebar.queryByText('Task started')).toBeNull();
+    await userEvent.click(sidebar.getByRole('button', { name: 'PR 123' }));
+    expect(sidebar.getByText('Task started')).toBeVisible();
     expect(sidebar.getByRole('heading', { name: 'PR 123' })).toBeVisible();
     expect(
       await within(screen.getByRole('log')).findByText('Comment 5'),
@@ -286,13 +557,29 @@ describe('App: screen address', () => {
     expect(
       within(screen.getByRole('log')).getByText('Review the patch'),
     ).toBeVisible();
-    expect(actions).not.toBeInTheDocument();
+    expect(actions).toBeVisible();
+    await userEvent.click(actions);
+    expect(sidebar.getByRole('menu')).toHaveAccessibleDescription(
+      'Current step · Review',
+    );
+    await userEvent.click(
+      sidebar.getByRole('menuitem', { name: 'Rerun node' }),
+    );
+    expect(screen.getByRole('dialog', { name: /Review/ })).toBeVisible();
+    await userEvent.keyboard('{Escape}');
+    expect(
+      sidebar.getByRole('button', { name: /^Task request/ }),
+    ).toHaveAttribute('aria-current', 'step');
+    expect(screen.queryByRole('button', { name: 'Rerun node' })).toBeNull();
     expect(screen.queryByRole('textbox')).toBeNull();
     await userEvent.click(
       screen.getByRole('button', { name: 'Back to current step' }),
     );
     expect(screen.queryByRole('textbox')).toBeNull();
-    await userEvent.click(sidebar.getByRole('button', { name: 'Rerun node' }));
+    await userEvent.click(sidebar.getByRole('button', { name: 'Manage task' }));
+    await userEvent.click(
+      sidebar.getByRole('menuitem', { name: 'Rerun node' }),
+    );
     expect(screen.getByRole('dialog')).toBeVisible();
     await userEvent.keyboard('{Escape}');
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -490,6 +777,41 @@ describe('App: template', () => {
     act(() => Source.last.open());
 
     expect(screen.getByRole('status', { name: /연결됨/ })).toBeInTheDocument();
+  });
+
+  it('lists a startup update once, even after the same stream event, and opens version settings', async () => {
+    setup('#/', config(), {
+      'GET /api/update': {
+        current: '0.1.0',
+        latest: '0.2.0',
+        available: true,
+        url: 'https://example.org/releases',
+        checkedAt: null,
+      },
+    });
+    act(() => Source.last.open());
+    const footer = within(screen.getByRole('contentinfo'));
+    const bell = await footer.findByRole('button', {
+      name: /읽지 않은 알림 1개/,
+    });
+    act(() =>
+      Source.last.send({
+        type: 'notification',
+        notification: { kind: 'update', version: '0.2.0' },
+      }),
+    );
+    await userEvent.click(bell);
+    const dialog = within(footer.getByRole('dialog'));
+    expect(dialog.getAllByRole('listitem')).toHaveLength(1);
+    expect(within(nav()).queryByText(/새 버전/)).toBeNull();
+    await userEvent.click(
+      dialog.getByRole('button', { name: /새 버전 0.2.0/ }),
+    );
+    expect(
+      await screen.findByRole('heading', { name: '버전과 업데이트' }),
+    ).toHaveFocus();
+    expect(window.location.hash).toBe('#/settings?section=version');
+    expect(bell).toHaveAccessibleName('알림 목록');
   });
 
   it('displays an alert received from a stream and opens the corresponding task conversation when clicked', async () => {

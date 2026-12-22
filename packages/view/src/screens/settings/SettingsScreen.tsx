@@ -1,6 +1,7 @@
 import type { AppConfig } from '@yes-chef/core/api';
 import { useConfig, useHealth } from '../../api';
 import { createT, LANGUAGES, useT } from '../../i18n';
+import type { SettingsSection } from '../../router';
 import { Screen, EnumSelect, Switch, QueryStatus, Icons } from '../../ui';
 import { AgentSection } from './AgentSection';
 import { CliSection } from './CliSection';
@@ -15,7 +16,7 @@ import { VersionSection } from './VersionSection';
  * Settings: theme, language, agent status, concurrent execution limit, A2UI, API port, CLI connection, plugin stores and folder,
  * version. No save button. Updates are saved immediately when an item is changed.
  */
-export function SettingsScreen({ section }: { section?: 'plugins' }) {
+export function SettingsScreen({ section }: { section?: SettingsSection }) {
   const t = useT();
   const config = useConfig();
 
@@ -38,14 +39,14 @@ export function SettingsScreen({ section }: { section?: 'plugins' }) {
         {!config.isSuccess ? (
           <QueryStatus query={config} layout="page" />
         ) : (
-          <Settings config={config.data} plugins={section === 'plugins'} />
+          <Settings config={config.data} section={section} />
         )}
       </div>
     </Screen>
   );
 }
 
-function Settings({ config, plugins }: { config: AppConfig; plugins: boolean }) {
+function Settings({ config, section }: { config: AppConfig; section?: SettingsSection }) {
   const t = useT();
   const language = useSetting(config, 'language');
   const a2ui = useSetting(config, 'a2ui');
@@ -80,8 +81,8 @@ function Settings({ config, plugins }: { config: AppConfig; plugins: boolean }) 
       <IntegerSection config={config} name="port" inUse={inUse} />
       <CliSection />
       <MarketSection />
-      <PluginFolderSection focus={plugins} />
-      <VersionSection />
+      <PluginFolderSection focus={section === 'plugins'} />
+      <VersionSection focus={section === 'version'} />
     </div>
   );
 }

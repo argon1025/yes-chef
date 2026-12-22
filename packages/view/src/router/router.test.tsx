@@ -58,6 +58,12 @@ describe('navigate', () => {
     navigate(to);
     expect(window.location.hash).toBe('#/workflows/test/tasks?node=%40entry');
     await waitFor(() => expect(result.current).toEqual(to));
+    const selected = { ...to, name: 'task', task: 'task-17' } as const;
+    navigate(selected);
+    expect(window.location.hash).toBe(
+      '#/workflows/test/tasks/task-17?node=%40entry',
+    );
+    await waitFor(() => expect(result.current).toEqual(selected));
   });
 
   it('encodes ID when navigating to plugin details', async () => {

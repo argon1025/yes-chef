@@ -4,6 +4,11 @@
   @apply relative isolate flex size-full overflow-hidden;
 }
 
+/* Keep the graph, list and task at the desktop window minimum when the browser is narrower. */
+.w-app:has([data-workflow-detail]) {
+  min-width: 960px;
+}
+
 /* Light pulsing at the edges of the frame */
 .w-app::before {
   @apply pointer-events-none absolute inset-0 -z-1;
@@ -12,10 +17,135 @@
 }
 
 .w-main {
-  @apply my-2 mr-2 ml-0 flex min-w-0 flex-1 flex-col overflow-hidden rounded-w-lg border border-w-line bg-w-panel;
+  @apply mt-2 mr-2 ml-0 flex min-w-0 flex-1 flex-col overflow-hidden rounded-w-lg border border-w-line bg-w-panel;
   box-shadow: var(--w-shadow-card);
 }
 
 .w-main > :first-child {
   animation: w-appear var(--w-enter);
+}
+
+.w-statusbar {
+  @apply flex h-10 shrink-0 items-center gap-2 pr-3 pl-2 text-w-sm text-w-fg-2;
+  container: statusbar / inline-size;
+}
+.w-statusbar:has([aria-expanded='true']) {
+  @apply relative z-50;
+}
+.w-usage {
+  @apply relative min-w-0 shrink-0;
+  max-width: calc(100% - 116px);
+}
+.w-notification-area {
+  @apply relative ml-auto flex min-w-0 flex-1 items-center justify-end gap-2;
+  container: notifications / inline-size;
+}
+.w-usage-button,
+.w-notification-preview,
+.w-notification-button {
+  @apply flex h-7 max-w-full items-center gap-2 rounded-w px-2 hover:bg-w-hover aria-expanded:bg-w-press;
+}
+.w-usage-button {
+  @apply gap-4 overflow-hidden text-[12px] whitespace-nowrap;
+}
+.w-usage-title {
+  @apply font-medium;
+}
+.w-usage-row,
+.w-usage-value {
+  @apply inline-flex items-center gap-1.5;
+}
+.w-usage-row + .w-usage-row {
+  @apply border-l border-w-line-2 pl-4;
+}
+.w-usage-value {
+  @apply ml-1.5 text-w-fg-3;
+}
+.w-usage-value b {
+  @apply font-medium text-w-fg-2 tabular-nums;
+}
+.w-usage-meter {
+  @apply block h-1 overflow-hidden rounded-full bg-w-press;
+}
+.w-usage-value .w-usage-meter {
+  @apply w-10;
+}
+.w-usage-meter > span {
+  @apply block h-full rounded-full bg-w-fg-3;
+}
+.w-notification-button {
+  @apply shrink-0;
+}
+.w-notification-preview {
+  @apply gap-1.5 overflow-hidden text-[12px];
+  animation: w-appear var(--w-enter);
+}
+.w-notification-area:has([aria-expanded='true']) .w-notification-preview {
+  @apply hidden;
+}
+@container notifications (width < 252px) {
+  .w-notification-preview {
+    display: none;
+  }
+}
+.w-notification-button b {
+  @apply min-w-4 rounded-full bg-w-blue px-1 text-center text-[11px] leading-4 font-semibold text-w-panel tabular-nums;
+}
+.w-notifications {
+  @apply absolute right-0 bottom-full z-50 mb-1 flex max-h-[min(520px,75vh)] w-[min(380px,100vw-24px)] flex-col overflow-hidden rounded-w-lg p-0;
+}
+.w-notifications li > button {
+  @apply flex w-full items-start gap-2.5 rounded-w-md px-2.5 py-3 text-left text-w-base hover:bg-w-hover focus-visible:outline-offset-[-2px];
+}
+.w-notifications li > button > i {
+  @apply mt-1.5 shrink-0;
+}
+.w-notifications li > button:not([data-unread]) i {
+  @apply bg-transparent ring-1 ring-w-line-2;
+}
+.w-notifications li > button:not([data-unread]) strong {
+  @apply font-medium text-w-fg-2;
+}
+.w-notifications li > button[data-unread] strong {
+  @apply text-w-fg;
+}
+.w-notifications button[aria-disabled='true'] {
+  @apply cursor-default text-w-fg-4;
+}
+@container statusbar (width < 770px) {
+  .w-usage-value .w-usage-meter {
+    display: none;
+  }
+}
+@container statusbar (width < 590px) {
+  .w-usage-name,
+  .w-usage-title {
+    display: none;
+  }
+  .w-usage-button {
+    gap: 8px;
+  }
+  .w-usage-row + .w-usage-row {
+    padding-left: 8px;
+  }
+  .w-usage-value {
+    margin-left: 0;
+  }
+  .w-usage-panel {
+    @apply fixed right-3 bottom-10 left-auto;
+  }
+}
+@container statusbar (width < 440px) {
+  .w-usage-value,
+  .w-notification-button > span {
+    display: none;
+  }
+  .w-usage-title {
+    display: inline;
+  }
+}
+@container statusbar (width < 220px) {
+  .w-usage-title {
+    display: none;
+  }
 }

@@ -1,7 +1,13 @@
-import { act, screen, waitFor, within } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { TaskRecord } from '@yes-chef/core/api';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createQueryClient } from '../../api';
 import { queryKeys } from '../../api/keys';
 import { apiError, noContent, stubFetch } from '../../test/fetch';
@@ -10,9 +16,10 @@ import {
   agentRun,
   reviewDefinition,
   task,
+  taskDetail,
   workflowDetail,
 } from '../../test/records';
-import { WorkflowTasksPage } from './WorkflowTasksPage';
+import { WorkflowDetailScreen } from './WorkflowDetailScreen';
 
 const key = queryKeys.tasks.list({ workflow: 'pr-review' });
 const path = '/api/workflows/pr-review/history/delete';
@@ -42,7 +49,12 @@ function setup(
   const list = history ? 'history' : 'tasks';
   window.location.hash = '#/workflows/pr-review/' + list;
   renderWithClient(
-    <WorkflowTasksPage id="pr-review" list={list} node={node} />,
+    <WorkflowDetailScreen
+      id="pr-review"
+      list={list}
+      node={node}
+      renderTask={(id) => <div data-testid="detail">{id}</div>}
+    />,
     client,
   );
   return { client, requests };
@@ -62,6 +74,18 @@ function finished(
 }
 const activeRows = () => screen.findByRole('list', { name: '진행 중인 작업' });
 const historyRows = () => screen.findByRole('list', { name: '히스토리' });
+const filterStatus = (value: string) =>
+  userEvent.selectOptions(
+    screen.getByRole('combobox', { name: '작업 상태 필터' }),
+    value,
+  );
+const openSearch = async () => {
+  expect(screen.queryByRole('searchbox')).toBeNull();
+  await userEvent.click(screen.getByRole('button', { name: '작업명 검색' }));
+  const field = screen.getByRole('searchbox');
+  expect(field).toHaveFocus();
+  return field;
+};
 const startSelection = async () =>
   userEvent.click(await screen.findByRole('button', { name: '삭제' }));
 const selectAll = () => screen.getByRole('checkbox', { name: /^전체 선택/ });
@@ -69,7 +93,7 @@ const confirm = (count: number) =>
   screen.getByRole('button', { name: count + '개 영구 삭제' });
 
 describe('Workflow tasks', () => {
-  it('shows only nodes with open tasks, and keeps task state and step position in the list', async () => {
+  it('shows status and compact progress without automatically selecting the first task', async () => {
     setup([
       task({
         id: 'r',
@@ -85,47 +109,110 @@ describe('Workflow tasks', () => {
         current: agentRun(),
       }),
       task({ id: 'waiting', title: 'Next', status: 'queued' }),
+      task({
+        id: 'paused',
+        title: 'On hold',
+        status: 'stopped',
+        reason: 'interrupted',
+      }),
       finished(3),
     ]);
     const info = within(
-      await screen.findByRole('complementary', { name: '워크플로 정보' }),
+      await screen.findByRole('complementary', { name: '작업 목록' }),
     );
-    expect(info.getByRole('heading', { name: 'PR review' })).toBeVisible();
-    expect(info.getByText('시작 방식')).toBeVisible();
+    expect(
+      screen.getByRole('heading', { name: 'PR review', level: 1 }),
+    ).toBeVisible();
+    expect(screen.getByText(/노드 4개/)).toBeVisible();
     expect(info.queryByText(/claude|에이전트/i)).toBeNull();
-    const stages = within(
-      info.getByRole('region', { name: '작업이 있는 노드' }),
-    );
-    const [review, start] = stages.getAllByRole('link');
-    expect(stages.getAllByRole('link')).toHaveLength(2);
-    expect(review).toHaveAttribute(
-      'href',
-      '#/workflows/pr-review/tasks?node=n1',
-    );
-    expect(review).not.toHaveTextContent(/답변 필요|실행 중/);
-    expect(
-      stages.getByRole('img', { name: '답변 필요 1' }),
-    ).toBeInTheDocument();
-    expect(
-      stages.getByRole('img', { name: '실행 중 1' }).querySelector('.w-spin'),
-    ).toBeInTheDocument();
-    expect(start).toHaveAttribute(
-      'href',
-      '#/workflows/pr-review/tasks?node=%40entry',
-    );
+    expect(screen.queryByTestId('detail')).toBeNull();
     expect(info.getByRole('link', { name: /히스토리/ })).toHaveAttribute(
       'href',
       '#/workflows/pr-review/history',
     );
     const rows = within(await activeRows());
     const links = rows.getAllByRole('link');
-    expect(links).toHaveLength(3);
+    expect(links).toHaveLength(4);
     expect(links[0]).toHaveAttribute('href', '#/workflows/pr-review/tasks/q');
-    expect(rows.getByTitle('Review, 3단계 중 2단계')).toHaveTextContent(
-      'Review2/3',
+    expect(
+      rows.getByRole('link', { name: 'Running' }),
+    ).toHaveAccessibleDescription('실행 중 · Review, 3단계 중 2단계');
+    expect(rows.queryByText('실행 중')).toBeNull();
+    expect(rows.queryByText('일시정지')).toBeNull();
+    expect(
+      rows.getByRole('link', { name: 'On hold' }),
+    ).toHaveAccessibleDescription(/일시정지/);
+    expect(rows.getByText('답변 필요')).toAppearBefore(
+      rows.getByRole('link', { name: 'Review patch' }),
     );
-    expect(rows.queryByRole('progressbar')).toBeNull();
+    expect(rows.getByText('33%')).toBeVisible();
+    expect(rows.queryByRole('button')).toBeNull();
+    expect(rows.getAllByRole('list', { name: '실행 단계' })).toHaveLength(2);
     expect(screen.queryByRole('button', { name: '삭제' })).toBeNull();
+  });
+
+  it('loads a visible preview from the saved plan and stops at unresolved branches', async () => {
+    let reveal: (visible: boolean) => void = () => {};
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        constructor(
+          onChange: (entries: { isIntersecting: boolean }[]) => void,
+        ) {
+          reveal = (visible) => onChange([{ isIntersecting: visible }]);
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    try {
+      const first = task({ current: agentRun() });
+      const { client, requests } = setup([first], {
+        handlers: {
+          'GET /api/tasks/t1': {
+            ...taskDetail(first),
+            definition: reviewDefinition(),
+          },
+        },
+      });
+      const rows = within(await activeRows());
+      expect(rows.getByRole('list', { name: '실행 단계' })).toHaveTextContent(
+        'Review',
+      );
+      expect(requests.some((r) => r.url === '/api/tasks/t1')).toBe(false);
+      act(() => reveal(true));
+      expect(await rows.findByText('Is it mine')).toBeVisible();
+      const preview = within(rows.getByRole('list', { name: '실행 단계' }));
+      expect(preview.getAllByRole('listitem')).toHaveLength(2);
+      expect(preview.queryByText('Fix')).toBeNull();
+      const branch = task({
+        current: agentRun({
+          node: 'n2',
+          nodeName: 'Is it mine',
+          run: 'branch',
+        }),
+      });
+      act(() => {
+        client.setQueryData(key, [branch]);
+        client.setQueryData(queryKeys.tasks.detail('t1'), {
+          ...taskDetail(branch),
+          definition: reviewDefinition(),
+          runs: [
+            { ...first.current, status: 'done', endedAt: first.updatedAt },
+          ],
+        });
+      });
+      await waitFor(() =>
+        expect(preview.getAllByRole('listitem')[1]).toHaveAttribute(
+          'aria-current',
+          'step',
+        ),
+      );
+      expect(preview.getAllByRole('listitem')).toHaveLength(2);
+      expect(preview.queryByText('Report')).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('filters by node and status, and clears the search before leaving the page', async () => {
@@ -152,19 +239,48 @@ describe('Workflow tasks', () => {
     expect(
       screen.getByRole('link', { name: /노드 필터 해제.*Review/ }),
     ).toHaveAttribute('href', '#/workflows/pr-review/tasks');
-    await userEvent.click(screen.getByRole('button', { name: /^확인 필요/ }));
+    await filterStatus('action-required');
     expect(rows.getAllByRole('link')).toHaveLength(1);
     expect(rows.getByText('Follow up')).toBeVisible();
-    await userEvent.click(screen.getByRole('button', { name: /^전체/ }));
-    const field = screen.getByRole('searchbox');
+    expect(rows.getByRole('link')).toHaveAttribute(
+      'href',
+      '#/workflows/pr-review/tasks/q?node=n1',
+    );
+    await filterStatus('');
+    const field = await openSearch();
     await userEvent.type(field, ' puLL ');
     expect(rows.getAllByRole('link')).toHaveLength(1);
     await userEvent.type(field, 'nothing');
     expect(screen.getByText('검색 결과가 없습니다')).toBeVisible();
+    fireEvent.keyDown(field, { key: 'Escape', keyCode: 229 });
+    expect(screen.getByText('검색 결과가 없습니다')).toBeVisible();
     await userEvent.keyboard('{Escape}');
     expect(field).toHaveValue('');
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByRole('searchbox')).toBeNull();
+    expect(screen.getByRole('button', { name: '작업명 검색' })).toHaveFocus();
     expect(window.location.hash).toBe('#/workflows/pr-review/tasks');
     expect(within(await activeRows()).getAllByRole('link')).toHaveLength(2);
+  });
+
+  it('keeps the search and status filter when reopening the task list', async () => {
+    setup([
+      task({ title: 'First review', current: agentRun() }),
+      task({ id: 'q', title: 'Queued review', status: 'queued' }),
+      task({ id: 'r', title: 'Release', current: agentRun() }),
+    ]);
+    await activeRows();
+    await filterStatus('running');
+    await userEvent.type(await openSearch(), 'review');
+    const toggle = screen.getByRole('button', { name: '작업 목록' });
+    await userEvent.click(toggle);
+    expect(screen.queryByRole('searchbox')).toBeNull();
+    await userEvent.click(toggle);
+    expect(screen.getByRole('searchbox')).toHaveValue('review');
+    expect(screen.getByRole('combobox')).toHaveValue('running');
+    expect(within(await activeRows()).getByRole('link')).toHaveAccessibleName(
+      'First review',
+    );
   });
 
   it('uses the recorded name when a node was removed and keeps the task reachable', async () => {
@@ -172,25 +288,25 @@ describe('Workflow tasks', () => {
       task({ current: agentRun({ node: 'missing', nodeName: 'Old node' }) }),
     ]);
     expect(within(await activeRows()).getByText('Old node')).toBeVisible();
-    const stages = within(
-      await screen.findByRole('region', { name: '작업이 있는 노드' }),
-    );
-    expect(stages.getByRole('link', { name: /Old node/ })).toHaveAttribute(
-      'href',
-      '#/workflows/pr-review/tasks?node=missing',
-    );
+    expect(screen.queryByRole('searchbox')).toBeNull();
+    expect(
+      within(await activeRows()).getByRole('link', { name: 'PR 123' }),
+    ).toHaveAttribute('href', '#/workflows/pr-review/tasks/t1');
   });
 
-  it('omits activity for an idle workflow and keeps history accessible with the sidebar collapsed', async () => {
+  it('lets the user collapse and reopen the workflow panel on an empty list', async () => {
     setup([finished(1)]);
     expect(await screen.findByText('진행 중인 작업이 없습니다')).toBeVisible();
-    const toggle = await screen.findByRole('button', { name: '워크플로 정보' });
+    const toggle = await screen.findByRole('button', { name: '작업 목록' });
     expect(screen.queryByText('작업이 있는 노드')).toBeNull();
     await userEvent.click(toggle);
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
-    expect(
-      within(toggle.closest('header')!).getByRole('link', { name: /히스토리/ }),
-    ).toHaveAttribute('href', '#/workflows/pr-review/history');
+    expect(screen.queryByRole('link', { name: '히스토리' })).toBeNull();
+    await userEvent.click(toggle);
+    expect(screen.getByRole('link', { name: '히스토리' })).toHaveAttribute(
+      'href',
+      '#/workflows/pr-review/history',
+    );
   });
 });
 
@@ -212,12 +328,16 @@ describe('Workflow history', () => {
     );
     await userEvent.click(screen.getByRole('button', { name: '3개 더 보기' }));
     expect(rows.getAllByRole('link')).toHaveLength(33);
-    await userEvent.click(screen.getByRole('button', { name: /^실패/ }));
+    await filterStatus('failed');
     expect(rows.getAllByRole('link')).toHaveLength(1);
     await startSelection();
     await userEvent.click(selectAll());
     expect(confirm(1)).toBeEnabled();
     await userEvent.click(screen.getByRole('button', { name: '취소' }));
+    expect(
+      screen.getByRole('combobox', { name: '작업 상태 필터' }),
+    ).toHaveValue('failed');
+    expect(screen.queryByRole('searchbox')).toBeNull();
     expect(rows.getAllByRole('link')).toHaveLength(1);
   });
 
@@ -227,8 +347,8 @@ describe('Workflow history', () => {
       { history: true, handlers: { ['POST ' + path]: noContent() } },
     );
     await historyRows();
-    await userEvent.click(screen.getByRole('button', { name: /^실패/ }));
-    const field = screen.getByRole('searchbox');
+    await filterStatus('failed');
+    const field = await openSearch();
     await userEvent.type(field, 'Finished 2');
     expect(screen.getByText('검색 결과가 없습니다')).toBeVisible();
     expect(screen.getByRole('button', { name: '삭제' })).toBeDisabled();
@@ -260,6 +380,7 @@ describe('Workflow history', () => {
     expect(within(await historyRows()).queryByRole('link')).toBeNull();
     expect(confirm(0)).toBeDisabled();
     expect(confirm(0)).toHaveAccessibleDescription(/워크스페이스/);
+    expect(screen.queryByText(/워크스페이스 파일/)).toBeNull();
     await userEvent.click(screen.getByText('Finished 1'));
     expect(selectAll()).toBePartiallyChecked();
     const posts = () => requests.filter((request) => request.method === 'POST');
@@ -286,6 +407,9 @@ describe('Workflow history', () => {
     ).not.toBeChecked();
     expect(selectAll()).toBePartiallyChecked();
     expect(confirm(items.length)).toBeEnabled();
+    fireEvent.keyDown(document, { key: 'Escape', isComposing: true });
+    fireEvent.keyDown(document, { key: 'Escape', keyCode: 229 });
+    expect(selectAll()).toBePartiallyChecked();
     await userEvent.keyboard('{Escape}');
     expect(screen.queryByRole('checkbox')).toBeNull();
     expect(window.location.hash).toBe('#/workflows/pr-review/history');

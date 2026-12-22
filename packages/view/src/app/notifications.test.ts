@@ -1,6 +1,6 @@
 import type { Notification } from '@yes-chef/core/api';
-import { beforeEach, describe, expect, it } from 'vitest';
-import { MAX_NOTIFICATIONS, useNotifications } from './notifications';
+import { beforeEach, expect, it } from 'vitest';
+import { MAX_HISTORY, useNotifications } from './notifications';
 
 const asking = (title: string): Notification => ({
   kind: 'node',
@@ -10,84 +10,63 @@ const asking = (title: string): Notification => ({
   workflow: 'pr-review',
 });
 
-describe('useNotifications', () => {
-  beforeEach(() => useNotifications.setState({ items: [] }));
+beforeEach(() => {
+  window.location.hash = '#/';
+  useNotifications.setState(useNotifications.getInitialState());
+});
 
-  it('appends number to each received notification and stacks them in order', () => {
-    const { push } = useNotifications.getState();
+it('keeps the newest 100 entries, including repeated workflow messages, in arrival order', () => {
+  const { push } = useNotifications.getState();
+  push(asking('Oldest'));
+  for (let i = 0; i < MAX_HISTORY - 1; i++) push(asking('Same task'));
+  push(asking('Latest'));
+  const { history } = useNotifications.getState();
+  expect(history).toHaveLength(MAX_HISTORY);
+  expect(history[0]).toMatchObject({ ...asking('Latest'), read: false });
+  expect(history.at(-1)).toMatchObject(asking('Same task'));
+  expect(new Set(history.map((item) => item.id)).size).toBe(MAX_HISTORY);
+});
 
-    push(asking('First'));
-    push(asking('Second'));
+it('keeps read notifications and marks later messages as unread', () => {
+  const { push, markRead } = useNotifications.getState();
+  push(asking('First'));
+  push(asking('Second'));
+  markRead(useNotifications.getState().history[1]!.id);
+  expect(useNotifications.getState().history.map((item) => item.read)).toEqual([
+    false,
+    true,
+  ]);
+  markRead();
+  push(asking('Third'));
+  expect(useNotifications.getState().history.map((item) => item.read)).toEqual([
+    false,
+    true,
+    true,
+  ]);
+});
 
-    const { items } = useNotifications.getState();
-    expect(items.map((item) => item.kind === 'node' && item.title)).toEqual([
-      'First',
-      'Second',
-    ]);
-    expect(items[0]!.id).not.toBe(items[1]!.id);
-    expect(items[0]).toMatchObject(asking('First'));
+it('remembers the last announced update even after it leaves the history', () => {
+  const { push } = useNotifications.getState();
+  push({ kind: 'update', version: '2.0.0' });
+  for (let i = 0; i < MAX_HISTORY; i++) push(asking('Activity'));
+  push({ kind: 'update', version: '2.0.0' });
+  expect(useNotifications.getState().history[0]?.kind).toBe('node');
+  push({ kind: 'update', version: '2.1.0' });
+  expect(useNotifications.getState().history[0]).toMatchObject({
+    kind: 'update',
+    version: '2.1.0',
   });
+});
 
-  it('removes closed notifications', () => {
-    const { push, dismiss } = useNotifications.getState();
-    push(asking('First'));
-    push(asking('Second'));
-
-    dismiss(useNotifications.getState().items[0]!.id);
-
-    expect(
-      useNotifications
-        .getState()
-        .items.map((item) => item.kind === 'node' && item.title),
-    ).toEqual(['Second']);
-  });
-
-  it('removes older notifications when count exceeds defined limit', () => {
-    const { push } = useNotifications.getState();
-
-    for (let index = 0; index <= MAX_NOTIFICATIONS; index++) {
-      push(asking(`${index}`));
-    }
-
-    const { items } = useNotifications.getState();
-    expect(items).toHaveLength(MAX_NOTIFICATIONS);
-    expect(items[0]).toMatchObject(asking('1'));
-  });
-
-  describe('shows assistant conversation notification', () => {
-    const done = (chatId: string): Notification => ({
-      kind: 'done',
-      chat: 'PR review setup',
-      chatId,
-    });
-
-    it('does not add when conversation is already open', () => {
-      window.location.hash = '#/chats/c-1';
-
-      useNotifications.getState().push(done('c-1'));
-
-      expect(useNotifications.getState().items).toEqual([]);
-    });
-
-    it('adds when in different conversation, new conversation, or different screen', () => {
-      const { push } = useNotifications.getState();
-
-      window.location.hash = '#/chats/c-2';
-      push(done('c-1'));
-      window.location.hash = '#/chats';
-      push(done('c-1'));
-      window.location.hash = '#/';
-      push(done('c-1'));
-
-      expect(useNotifications.getState().items).toHaveLength(3);
-    });
-
-    it('adds notification for task even when assistant conversation is open', () => {
-      window.location.hash = '#/chats/c-1';
-
-      useNotifications.getState().push(asking('작업'));
-
-      expect(useNotifications.getState().items).toHaveLength(1);
-    });
-  });
+it('keeps replies to the open chat as read without muting other tasks or chats', () => {
+  window.location.hash = '#/chats/c-1';
+  const { push } = useNotifications.getState();
+  push({ kind: 'done', chatId: 'c-1', chat: 'Current' });
+  push({ kind: 'done', chatId: 'c-2', chat: 'Other' });
+  push(asking('Task'));
+  expect(useNotifications.getState().history.map((item) => item.read)).toEqual([
+    false,
+    false,
+    true,
+  ]);
 });

@@ -46,9 +46,11 @@ describe('ManualDialog', () => {
     const { dialog, submit, onClose, requests } = setup(undefined);
     const input = within(dialog).getByRole('textbox', { name: '입력' });
     expect(input).toHaveFocus();
-    expect(input).toHaveAccessibleDescription(
-      '입력한 텍스트를 그대로 사용합니다.',
-    );
+    const tools = within(dialog).getByRole('group', { name: '마크다운 서식' });
+    expect(
+      within(tools).getByRole('button', { name: '파일 첨부' }),
+    ).toBeVisible();
+    expect(within(dialog).queryByText(/파일을 선택하거나/)).toBeNull();
 
     await userEvent.type(input, 'PR 123{Enter}description');
     await userEvent.click(
@@ -85,6 +87,29 @@ describe('ManualDialog', () => {
     });
     expect(onClose).not.toHaveBeenCalled();
     expect(within(dialog).getByRole('listitem')).toHaveTextContent('image.png');
+  });
+
+  it.each([
+    {
+      type: 'object',
+      properties: { name: { type: 'string' }, notes: { type: 'string' } },
+    },
+    { type: 'object', additionalProperties: true },
+  ])('keeps a single picker for a structured input %j', async (schema) => {
+    const { dialog } = setup(schema);
+    expect(
+      within(dialog).getAllByRole('button', { name: '파일 첨부' }),
+    ).toHaveLength(1);
+    const file = new File(['sample'], 'brief.txt');
+    await userEvent.upload(
+      dialog.querySelector<HTMLInputElement>('input[type=file]')!,
+      file,
+    );
+    expect(within(dialog).getByText('brief.txt')).toBeVisible();
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'brief.txt 첨부 취소' }),
+    );
+    expect(within(dialog).queryByText('brief.txt')).toBeNull();
   });
 
   it('keeps line breaks, indentation and Markdown in nested string fields', async () => {

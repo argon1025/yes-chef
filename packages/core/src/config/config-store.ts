@@ -123,5 +123,16 @@ export async function createConfigStore(file: string): Promise<ConfigStore & { m
         return structuredClone(current);
       });
     },
+    forgetWorkflow(id) {
+      return queue.run('config', async () => {
+        const { workflowGroups, workflowOrder } = current;
+        if (!workflowOrder.includes(id) && !workflowGroups.some((group) => group.workflows.includes(id))) return;
+        const next = structuredClone(current);
+        next.workflowOrder = next.workflowOrder.filter((item) => item !== id);
+        for (const group of next.workflowGroups) group.workflows = group.workflows.filter((item) => item !== id);
+        await persist(next, markets);
+        return structuredClone(current);
+      });
+    },
   };
 }

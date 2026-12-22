@@ -1,9 +1,9 @@
 import type { AgentUsage, UsageWindow } from '@yes-chef/core/api';
-import { useAgentUsage } from '../../api';
-import { useLanguage, useT, type Translate } from '../../i18n';
-import { useNow } from '../../tasks';
-import { formatDateTime, formatDuration } from '../../tasks/model';
-import { AgentIcon, Icons, usePopup } from '../../ui';
+import { useAgentUsage } from '../api';
+import { useLanguage, useT, type Translate } from '../i18n';
+import { useNow } from '../tasks';
+import { formatDateTime, formatDuration } from '../tasks/model';
+import { AgentIcon, Icons, usePopup } from '../ui';
 
 const WEEK = 7 * 24 * 60;
 
@@ -33,7 +33,7 @@ function service(name: 'Claude' | 'Codex', data: AgentUsage | null | undefined) 
 
 type Service = NonNullable<ReturnType<typeof service>>;
 
-export function AgentUsageBar({ compact }: { compact: boolean }) {
+export function AgentUsageBar() {
   const claude = useAgentUsage('claude');
   const codex = useAgentUsage('codex');
   const services = [
@@ -44,7 +44,6 @@ export function AgentUsageBar({ compact }: { compact: boolean }) {
 
   return (
     <UsageSummary
-      compact={compact}
       services={services}
       busy={claude.isFetching || codex.isFetching}
       refresh={() => {
@@ -55,36 +54,15 @@ export function AgentUsageBar({ compact }: { compact: boolean }) {
   );
 }
 
-function UsageSummary({
-  compact,
-  services,
-  busy,
-  refresh,
-}: {
-  compact: boolean;
-  services: Service[];
-  busy: boolean;
-  refresh(): void;
-}) {
+function UsageSummary({ services, busy, refresh }: { services: Service[]; busy: boolean; refresh(): void }) {
   const t = useT();
   const popup = usePopup('dialog');
-  const periods = [...new Set(services.flatMap(({ limits }) => limits.map(({ minutes }) => minutes)))].sort(
-    (a, b) => (a ?? Infinity) - (b ?? Infinity),
-  );
-  // Keep the sidebar to two meters per row even when the providers use different windows.
-  const labelRows = periods.length > 2;
   const summary = services.map(({ name, limits }) => {
     const values = limits.map((limit) => periodName(limit.minutes, t) + ' ' + remaining(limit) + '%');
     return [name, ...values].join(' · ');
   });
   return (
-    <div
-      ref={popup.root}
-      className="w-usage"
-      onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget)) popup.close(false);
-      }}
-    >
+    <div {...popup.container} className="w-usage">
       <button
         {...popup.trigger}
         type="button"
@@ -92,33 +70,18 @@ function UsageSummary({
         aria-label={[t('usage.detail'), t('usage.remaining'), ...summary].join(', ')}
         title={t('usage.open')}
       >
-        {!compact && (
-          <span className="w-usage-head">
-            <span>{t('usage.remaining')}</span>
-            {!labelRows && periods.map((minutes) => <span key={String(minutes)}>{periodName(minutes, t)}</span>)}
-          </span>
-        )}
+        <span className="w-usage-title">{t('usage.remaining')}</span>
         {services.map(({ id, name, limits }) => (
-          <span key={id} className="w-usage-row" title={compact ? name : undefined}>
-            <span className="w-usage-name">
-              <AgentIcon agent={id} />
-              {!compact && name}
-            </span>
-            {periods.map((minutes) => {
-              const limit = limits.find((window) => window.minutes === minutes);
-              if (!limit)
-                return compact || labelRows ? null : (
-                  <span key={String(minutes)} className="w-usage-value text-w-fg-3">
-                    —
-                  </span>
-                );
-              return (
-                <span key={String(minutes)} className="w-usage-value">
-                  {!compact && labelRows && <span className="text-w-xs text-w-fg-3">{periodName(minutes, t)}</span>}
-                  <Meter limit={limit} />
-                </span>
-              );
-            })}
+          <span key={id} className="w-usage-row">
+            <AgentIcon agent={id} size={15} />
+            <span className="w-usage-name">{name}</span>
+            {limits.map((limit, i) => (
+              <span key={i} className="w-usage-value">
+                <span>{periodName(limit.minutes, t)}</span>
+                <Meter limit={limit} />
+                <b>{remaining(limit)}%</b>
+              </span>
+            ))}
           </span>
         ))}
       </button>
@@ -126,8 +89,7 @@ function UsageSummary({
         <div
           {...popup.panel}
           aria-label={t('usage.detail')}
-          tabIndex={-1}
-          className="w-menu absolute bottom-full left-0 z-50 mb-1 max-h-[65vh] w-84 max-w-[calc(100vw-30px)] overflow-y-auto p-3 outline-none"
+          className="w-menu w-usage-panel absolute bottom-full left-0 z-50 mb-1 max-h-[65vh] w-84 max-w-[calc(100vw-30px)] overflow-y-auto p-3 outline-none"
         >
           <div className="flex items-center gap-1.5 font-semibold">
             {t('usage.detail')}

@@ -37,7 +37,7 @@ interface UpdateChecker {
   /** Result of the last check. If no check has been performed, checks now */
   get(): Promise<UpdateInfo>;
   /** Confirm once, then check again at intervals. */
-  start(): void;
+  start(onAvailable?: (version: string) => void): void;
   stop(): void;
 }
 
@@ -51,6 +51,7 @@ export function createUpdateChecker(options: UpdateCheckerOptions): UpdateChecke
   let last: UpdateInfo | null = null;
   let pending: Promise<UpdateInfo> | null = null;
   let timer: ReturnType<typeof setInterval> | null = null;
+  let announced: string | null = null;
 
   async function request(): Promise<UpdateInfo> {
     const info: UpdateInfo = {
@@ -89,9 +90,16 @@ export function createUpdateChecker(options: UpdateCheckerOptions): UpdateChecke
 
   return {
     get: () => (last ? Promise.resolve(last) : check()),
-    start() {
-      void check();
-      timer ??= setInterval(() => void check(), options.intervalMs ?? DAY_MS);
+    start(onAvailable) {
+      if (timer) return;
+      const poll = async () => {
+        const { available, latest } = await check();
+        if (!timer || !available || !latest || latest === announced) return;
+        announced = latest;
+        onAvailable?.(latest);
+      };
+      timer = setInterval(() => void poll(), options.intervalMs ?? DAY_MS);
+      void poll();
       // Prevents the process from hanging due to the timer.
       timer.unref?.();
     },

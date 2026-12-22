@@ -1,0 +1,228 @@
+@reference '../index.css';
+
+.tp-card {
+  @apply relative min-w-0 rounded-[17px] border border-w-line-2 px-3.5 py-3 shadow-(--w-shadow-sm);
+  background: light-dark(white, #101012);
+  container: task-card / inline-size;
+  --expand: 320ms cubic-bezier(0.4, 0, 0.6, 1);
+  transition:
+    border-color var(--w-motion),
+    box-shadow var(--w-motion);
+}
+.tp-card:has(button[aria-expanded='true']),
+.tp-card:hover {
+  border-color: color-mix(
+    in srgb,
+    var(--color-w-fg-3) 40%,
+    var(--color-w-line-2)
+  );
+  box-shadow: 0 4px 14px light-dark(#00000009, #00000029);
+}
+.tp-card-head {
+  @apply flex min-h-11 min-w-0 items-center gap-2.5;
+}
+.tp-card-name {
+  @apply grid min-w-0 flex-1 gap-0.5;
+}
+.tp-card-head a {
+  @apply relative z-1 w-fit max-w-full min-w-0 truncate text-w-md font-semibold tracking-tight hover:underline hover:underline-offset-2;
+}
+.tp-progress,
+.tp-card-head button {
+  @apply ml-auto flex h-5 shrink-0 items-center gap-2 text-w-sm font-medium whitespace-nowrap text-w-fg-3 tabular-nums;
+}
+.tp-card-head button {
+  @apply hover:text-w-fg;
+}
+.tp-card-head button::after {
+  @apply absolute inset-0 rounded-[17px];
+  content: '';
+}
+.tp-card-head button svg {
+  transition: transform var(--expand);
+}
+.tp-card-head button[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+.tp-meter {
+  @apply h-1.5 overflow-hidden rounded-full;
+  background: light-dark(rgb(0 0 0 / 10%), rgb(255 255 255 / 14%));
+  width: clamp(34px, 19cqw, 80px);
+}
+.tp-meter span {
+  @apply block h-full rounded-full;
+  background: light-dark(#727272, #b3b3b3);
+  transition: width 760ms cubic-bezier(0.42, 0, 0.28, 1);
+}
+.tp-card-facts {
+  @apply mt-1 mb-0.5 grid grid-cols-[auto_minmax(0,1fr)] gap-x-7 gap-y-1.5 text-[13px] tabular-nums;
+}
+.tp-card-facts dt {
+  @apply text-w-fg-3;
+}
+.tp-card-facts dd {
+  @apply flex items-center gap-2;
+}
+.tp-card-facts svg {
+  @apply text-w-blue;
+}
+.tp-card-body {
+  @apply grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows var(--expand),
+    opacity var(--expand);
+}
+.tp-card-body > div {
+  @apply min-h-0 overflow-y-clip;
+}
+.tp-card-body[aria-hidden='false'] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+.tp-run-window {
+  /* The mask stays still while connectors slide through it. Leave room for the widest pulse. */
+  @apply relative -mx-2 overflow-y-clip px-2 py-2;
+  --step-height: 34px;
+  mask-image: linear-gradient(
+    to bottom,
+    transparent,
+    black 14px,
+    black calc(100% - 14px),
+    transparent
+  );
+}
+.tp-runs {
+  @apply relative z-1;
+}
+.tp-runs li {
+  @apply relative flex min-w-0 items-center pl-10 text-[13px] text-w-fg-3;
+  height: var(--step-height);
+  transition: color 580ms ease;
+}
+.tp-runs li[aria-hidden] {
+  @apply pointer-events-none absolute inset-x-0 bottom-full;
+}
+.tp-runs svg {
+  @apply pointer-events-none absolute bottom-1/2 left-0 overflow-visible fill-none stroke-w-blue;
+  stroke-width: 1.5;
+  transition: opacity 580ms ease;
+}
+.tp-runs li > i {
+  @apply absolute z-1 size-2 rounded-full border-[1.5px] border-w-blue bg-w-blue;
+  transition:
+    background-color 360ms,
+    border-color 420ms;
+}
+.tp-runs [data-state='upcoming'] {
+  color: color-mix(in srgb, var(--color-w-fg-3) 78%, var(--color-w-panel));
+}
+.tp-runs :is([data-state='upcoming'], [aria-current]) > i {
+  background: light-dark(white, #101012);
+}
+.tp-runs [data-state='upcoming'] svg {
+  opacity: 0.7;
+}
+.tp-runs [data-state='failed'] > i {
+  @apply border-w-red bg-w-red;
+}
+.tp-runs [data-state='cancelled'] > i {
+  @apply border-w-fg-3 bg-w-fg-3;
+}
+.tp-runs [aria-current='step'] {
+  @apply font-medium text-w-fg;
+}
+.tp-runs [aria-current] > i {
+  @apply border-2 border-(--tone);
+}
+.tp-cursor {
+  @apply pointer-events-none absolute top-2 left-2 size-2 rounded-full;
+  background: --alpha(var(--tone) / 16%);
+  box-shadow: 0 0 0 4px --alpha(var(--tone) / 16%);
+  transition: transform 760ms cubic-bezier(0.42, 0, 0.28, 1);
+}
+.tp-cursor::after {
+  @apply absolute -inset-0.5 rounded-full border border-(--tone);
+  content: '';
+  animation: tp-pulse 1850ms 180ms ease-out infinite both;
+}
+@keyframes tp-pulse {
+  0% {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  12% {
+    opacity: 0.95;
+  }
+  70%,
+  100% {
+    opacity: 0;
+    transform: scale(2.3);
+  }
+}
+@container task-card (width < 250px) {
+  .tp-card-head button .tp-meter {
+    display: none;
+  }
+}
+.tp-card[data-selectable] {
+  @apply rounded-[13px] px-3 py-2;
+  background: light-dark(rgb(255 255 255 / 55%), rgb(12 12 16 / 46%));
+}
+.tp-card[data-selectable] .tp-card-head {
+  @apply min-h-6 gap-2;
+}
+.tp-action {
+  @apply inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-w-sm font-medium text-(--tone);
+  background: --alpha(var(--tone) / 10%);
+}
+.tp-action svg {
+  @apply size-3.5;
+}
+.tp-progress .tp-meter {
+  width: clamp(32px, 16cqw, 52px);
+}
+@container task-card (width < 272px) {
+  .tp-action ~ .tp-progress .tp-meter {
+    display: none;
+  }
+}
+.tp-card[data-selectable] .tp-card-head a {
+  @apply static font-[550] hover:no-underline;
+}
+.tp-card[data-selectable] .tp-card-head a::after {
+  @apply absolute inset-0 rounded-[13px];
+  content: '';
+}
+.tp-card:has(a[aria-current]) {
+  border-color: --alpha(var(--color-w-blue) / 54%);
+  background: color-mix(in srgb, var(--color-w-blue) 7%, var(--color-w-panel));
+}
+.tp-preview {
+  @apply pointer-events-none min-h-px;
+}
+.tp-preview .tp-run-window {
+  @apply -mb-1 py-1.5;
+  --step-height: 26px;
+}
+.tp-preview .tp-cursor {
+  @apply top-1.5;
+}
+.tp-preview .tp-runs li {
+  @apply pl-8 text-[12.5px];
+}
+.tp-preview .tp-runs svg {
+  height: 100%;
+}
+.tp-card[data-paused] .tp-cursor::after {
+  animation: none;
+  opacity: 0;
+}
+.tp-card[data-selectable]:has(a:focus-visible) {
+  outline: 2px solid var(--color-w-blue);
+  outline-offset: 1px;
+}
+.tp-card[data-selectable] .tp-card-head a:focus-visible {
+  outline: none;
+}

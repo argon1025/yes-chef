@@ -11,6 +11,10 @@ export const TASK_GROUP: Readonly<Record<TaskStatus, TaskGroup>> = {
 
 export const isActive = (task: TaskRecord) => TASK_GROUP[task.status] === 'active';
 
+// A task that the user paused remains in the active queue until resumed or closed.
+export const needsAttention = (task: TaskRecord) =>
+  TASK_GROUP[task.status] === 'attention' && task.reason !== 'interrupted';
+
 export const isFinished = (task: TaskRecord) => TASK_GROUP[task.status] === 'finished';
 
 export const byRecent = (a: TaskRecord, b: TaskRecord) =>

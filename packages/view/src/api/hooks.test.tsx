@@ -464,6 +464,50 @@ describe('requests task restoration', () => {
     },
   );
 
+  it.each(['POST first', 'POST last', 'list pending'])(
+    'keeps the last streamed state for equal timestamps (%s)',
+    async (order) => {
+      const initial = task({ progress: { done: 0, total: 5 } });
+      const waiting = task({
+        status: 'action-required',
+        reason: 'question',
+        progress: { done: 3, total: 5 },
+      });
+      const list = queryKeys.tasks.list({ workflow: initial.workflow });
+      const detail = queryKeys.tasks.detail(initial.id);
+      const pending = Promise.withResolvers<ReturnType<typeof task>[]>();
+      if (order === 'list pending') {
+        void client.fetchQuery({
+          queryKey: list,
+          queryFn: () => pending.promise,
+        });
+      } else client.setQueryData(list, []);
+      client.setQueryData(detail, taskDetail());
+      stubFetch({ 'POST /api/workflows/pr-review/tasks': initial });
+      const { result } = render(useCreateTask);
+      const submit = () =>
+        act(() =>
+          result.current.mutateAsync({
+            workflow: initial.workflow,
+            trigger: 'manual',
+            input: 'PR 1',
+          }),
+        );
+
+      if (order === 'POST first') await submit();
+      applyStreamEvent(client, { type: 'task', task: initial });
+      applyStreamEvent(client, { type: 'task', task: waiting });
+      if (order !== 'POST first') await submit();
+      if (order === 'list pending') {
+        pending.resolve([]);
+        await waitFor(() => expect(client.isFetching()).toBe(0));
+      }
+
+      expect(client.getQueryData(list)).toEqual([waiting]);
+      expect(client.getQueryData(detail)).toMatchObject({ task: waiting });
+    },
+  );
+
   it('splits request body according to path', async () => {
     const requests = stubFetch({
       'POST /api/tasks/t1/approval': later,

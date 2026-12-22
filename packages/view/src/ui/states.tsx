@@ -38,13 +38,11 @@ export function EmptyState({
 
 export function ErrorState({
   error,
-  message,
   title,
   onRetry,
   className,
 }: {
   error: unknown;
-  message?: string;
   title?: string;
   onRetry?: () => void;
   className?: string;
@@ -54,7 +52,7 @@ export function ErrorState({
     <div role="alert" className={cx('flex flex-col items-center gap-2 px-6 py-12 text-center', className)}>
       <Icons.TriangleAlert size={18} className="mb-1 text-w-red" />
       <p className="text-w-md font-semibold">{title ?? t('common.error')}</p>
-      <p className="max-w-md break-words text-w-fg-2">{message ?? errorText(t, error)}</p>
+      <p className="max-w-md break-words text-w-fg-2">{errorText(t, error)}</p>
       {onRetry ? (
         <Button className="mt-2" onClick={onRetry}>
           {t('common.retry')}

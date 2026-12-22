@@ -29,6 +29,11 @@ function subscribe(listener: () => void): () => void {
 }
 
 const getNow = () => now;
+const getToday = () => new Date(now).setHours(0, 0, 0, 0);
+
+export function useToday(): number {
+  return useSyncExternalStore(subscribe, getToday);
+}
 
 /**
  * Current time in milliseconds. The elapsed times share a single timer, updated every `NOW_TICK_MS`. This avoids

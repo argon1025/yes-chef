@@ -129,4 +129,43 @@ describe('createUpdateChecker', () => {
     await vi.advanceTimersByTimeAsync(24 * 60 * 60 * 1000);
     expect(fetch).toHaveBeenCalledTimes(2);
   });
+
+  it('announces each new version once even across offline checks and repeated reads', async () => {
+    const onAvailable = vi.fn();
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(release('v0.1.0'))
+      .mockResolvedValueOnce(release('v0.2.0'))
+      .mockRejectedValueOnce(new Error('Offline'))
+      .mockResolvedValueOnce(release('v0.2.0'))
+      .mockResolvedValueOnce(release('v0.3.0'));
+    const checker = createUpdateChecker({
+      current: '0.1.0',
+      repo: 'o/r',
+      fetch,
+      intervalMs: 1000,
+    });
+    checker.start(onAvailable);
+    await vi.advanceTimersByTimeAsync(1000);
+    await checker.get();
+    expect(onAvailable.mock.calls).toEqual([['0.2.0']]);
+    await vi.advanceTimersByTimeAsync(3000);
+    checker.stop();
+    expect(onAvailable.mock.calls).toEqual([['0.2.0'], ['0.3.0']]);
+  });
+
+  it('does not announce a release if shutdown precedes the response', async () => {
+    const pending = Promise.withResolvers<Response>();
+    const onAvailable = vi.fn();
+    const checker = createUpdateChecker({
+      current: '0.1.0',
+      repo: 'o/r',
+      fetch: () => pending.promise,
+    });
+    checker.start(onAvailable);
+    checker.stop();
+    pending.resolve(release('v0.2.0'));
+    await checker.get();
+    expect(onAvailable).not.toHaveBeenCalled();
+  });
 });

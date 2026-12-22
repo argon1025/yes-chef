@@ -28,7 +28,11 @@ function parseEvent(data: unknown): StreamEvent | null {
  * exponentially, starting from 1 second and doubling up to 30 seconds, and invalidates all queries. Upon
  * reconnection, it reads missed data from the period between disconnection and reconnection.
  */
-export function connectStream(client: QueryClient, notify: (value: Notification) => void): () => void {
+export function connectStream(
+  client: QueryClient,
+  notify: (value: Notification) => void,
+  onTasksDeleted?: (ids: string[]) => void,
+): () => void {
   let source: EventSource | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let failures = 0;
@@ -50,6 +54,7 @@ export function connectStream(client: QueryClient, notify: (value: Notification)
       if (source !== current) return;
       const event = parseEvent(message.data);
       if (!event) return;
+      if (event.type === 'tasks-deleted') onTasksDeleted?.(event.taskIds);
       const notification = applyStreamEvent(client, event);
       if (notification) notify(notification);
     });
