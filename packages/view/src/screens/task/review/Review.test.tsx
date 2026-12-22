@@ -28,7 +28,7 @@ const file = {
   pointer: '/poster',
   mediaType: 'image/png',
   size: 123,
-  digest: 'abc',
+  path: 'output/r2-1/image',
 };
 const runs: RunRecord[] = [
   {
@@ -355,7 +355,10 @@ describe('Review', () => {
           ],
         },
       ],
-      { 'GET /api/tasks/t1/runs/r2/files/image': () => new Response(source) },
+      {
+        'GET /api/tasks/t1/workspace/file?path=output%2Fr2-1%2Fimage': () =>
+          new Response(source),
+      },
     );
     const preview = within(screen.getByRole('region', { name: '미리보기' }));
     const heading = await preview.findByRole('heading', { name: 'Noon' });
@@ -405,7 +408,10 @@ describe('Review', () => {
           ],
         },
       ],
-      { 'GET /api/tasks/t1/runs/r2/files/image': () => new Response(source) },
+      {
+        'GET /api/tasks/t1/workspace/file?path=output%2Fr2-1%2Fimage': () =>
+          new Response(source),
+      },
     );
     const preview = screen.getByRole('region', { name: '미리보기' });
     await waitFor(() =>
@@ -480,7 +486,7 @@ describe('Review', () => {
         },
       ],
       {
-        'GET /api/tasks/t1/runs/r2/files/image': () =>
+        'GET /api/tasks/t1/workspace/file?path=output%2Fr2-1%2Fimage': () =>
           new Response('day,hour\nFriday,09:00'),
       },
     );

@@ -5,9 +5,17 @@ import { openPlan } from './plan.js';
 import { CoreError, diagnostic } from '../../errors.js';
 import { problems } from '../problems.js';
 import { prompts } from '../../prompts/index.js';
-import { canInterrupt, hasPollingState, isState, type HumanAction, type TaskRecord } from '../../records.js';
+import {
+  canInterrupt,
+  hasPollingState,
+  isState,
+  type HumanAction,
+  type StoredFile,
+  type TaskRecord,
+  type Upload,
+} from '../../records.js';
 import { clearDeclaration, launchAgent, liveProcess, recordAgent, userMessage } from './agent.js';
-import { stopLive, recordFor, setStatus, type TaskContext } from './state.js';
+import { attachedPaths, stopLive, recordFor, setStatus, type TaskContext } from './state.js';
 import { advance, completeNodeRun, cancelCurrent, startNode } from './run.js';
 import { resumePolling } from './plugin.js';
 
@@ -27,35 +35,50 @@ function human(ctx: TaskContext, task: TaskRecord, action: HumanAction) {
   recordFor(ctx, task, { kind: 'human', action });
 }
 
+/** Find the process or saved session that receives a message. */
+function recipient(ctx: TaskContext, task: TaskRecord, run: string) {
+  const current = task.current;
+  if (current?.type !== 'agent' || current.done || current.run !== run) throw conflict(task, 'send a message');
+  if (task.status === 'running' || isState(task, 'action-required', 'approval')) {
+    const proc = liveProcess(ctx, task.id);
+    if (proc) return { proc };
+  } else if (task.status === 'action-required' || task.status === 'stopped') {
+    if (current.session && task.reason !== 'review') return { session: current.session };
+  }
+  throw conflict(task, 'send a message');
+}
+
 export async function sendMessage(
   ctx: TaskContext,
   task: TaskRecord,
   run: string,
   text: string,
-  display: string | undefined,
+  display?: string,
+  uploads?: readonly Upload[],
 ): Promise<void> {
-  const current = task.current;
-  if (current?.type !== 'agent' || current.done || current.run !== run) throw conflict(task, 'send a message');
-  if (task.status === 'running' || isState(task, 'action-required', 'approval')) {
+  let target = recipient(ctx, task, run);
+  let attachments: StoredFile[] | undefined;
+  if (uploads?.length) {
+    attachments = await ctx.tasks.saveAttachments(task.id, uploads);
+    try {
+      // The process can end while the files are being saved.
+      target = recipient(ctx, task, run);
+    } catch (error) {
+      await ctx.tasks.removeAttachments(task.id, attachments);
+      throw error;
+    }
+  }
+  const event = userMessage(text, display, attachments);
+  const message = prompts.message(text, attachedPaths(ctx, task.id, attachments));
+  if (target.proc) {
     // If sent during a turn, the agent reads it sequentially.
-    const proc = liveProcess(ctx, task.id);
-    if (!proc) throw conflict(task, 'send a message');
-    clearDeclaration(ctx, task, proc);
-    recordAgent(ctx, proc, userMessage(text, display));
-    proc.turn.followUp(text);
+    clearDeclaration(ctx, task, target.proc);
+    recordAgent(ctx, target.proc, event);
+    target.proc.turn.followUp(message);
     return;
   }
-  if (task.status === 'action-required' || task.status === 'stopped') {
-    if (!current.session || task.reason === 'review') throw conflict(task, 'send a message');
-    recordFor(ctx, task, userMessage(text, display));
-    return launchAgent(ctx, task, {
-      message: text,
-      complete: completeNodeRun,
-      recordPrompt: false,
-      resume: current.session,
-    });
-  }
-  throw conflict(task, 'send a message');
+  recordFor(ctx, task, event);
+  return launchAgent(ctx, task, { message, complete: completeNodeRun, recordPrompt: false, resume: target.session });
 }
 
 export async function submitComposition(ctx: TaskContext, task: TaskRecord, run: string, draft: Draft) {

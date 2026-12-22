@@ -111,7 +111,7 @@ function pluginRun(ctx: TaskContext, { id, workflow }: TaskRecord, complete: Com
   async function succeed(task: TaskRecord, use: string, def: PluginNodeDef, value: unknown) {
     const checked = def.output && pluginOutput(producerSchema(def.output), value);
     if (checked && !checked.ok) return failed(task, problems.pluginOutput(use, checked.errors));
-    const output = def.output && checked && (await captureOutput(ctx, id, def.output, checked.value));
+    const output = def.output && checked && (await captureOutput(ctx, id, task.current!, def.output, checked.value));
     if (output && !output.ok) return failed(task, output.error);
     ctx.live.delete(id);
     recordFor(ctx, task, { kind: 'plugin-end', ok: true });

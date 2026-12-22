@@ -15,6 +15,36 @@
   box-shadow: 0 0 0 3px --alpha(var(--tone) / 14%);
 }
 
+.w-usage {
+  @apply relative mx-[5px] mt-1.5 border-t border-w-line pt-1.5 short:mt-1 short:pt-1;
+}
+.w-usage-button {
+  @apply grid w-full gap-y-2 rounded-w px-[5px] py-1 text-center text-[12px] font-medium text-w-fg-2;
+  @apply hover:bg-w-hover aria-expanded:bg-w-press;
+}
+.w-usage-head,
+.w-usage-row {
+  @apply grid auto-cols-[minmax(0,1fr)] grid-flow-col grid-cols-[76px] items-center gap-x-3;
+}
+.w-usage-head {
+  @apply text-w-xs font-medium text-w-fg-3;
+}
+.w-usage-head > :first-child {
+  @apply text-left;
+}
+.w-usage-name {
+  @apply flex items-center gap-2.5 text-[13px];
+}
+.w-usage-value {
+  @apply grid gap-0.5 leading-4;
+}
+.w-usage-meter {
+  @apply block h-1 overflow-hidden rounded-full bg-w-press;
+}
+.w-usage-meter > span {
+  @apply block h-full rounded-full bg-w-fg-3;
+}
+
 .w-theme-option {
   @apply grid h-[23px] w-7 place-items-center rounded-w-sm text-w-fg-2 hover:text-w-fg;
   @apply aria-pressed:bg-(--w-switcher-active) aria-pressed:text-w-fg aria-pressed:shadow-(--w-shadow-sm);
@@ -81,6 +111,24 @@
   }
   .w-side-statusbar {
     @apply mx-0 flex-col gap-2 pl-0;
+  }
+  .w-usage {
+    @apply mx-0;
+  }
+  .w-usage-button {
+    @apply flex flex-col items-center gap-3;
+  }
+  .w-usage-row {
+    @apply flex flex-col items-center gap-[3px];
+  }
+  .w-usage-name {
+    @apply mb-0.5;
+  }
+  .w-usage-value {
+    @apply w-6;
+  }
+  .w-usage-value .w-usage-meter {
+    @apply h-[3px];
   }
   .w-connection {
     @apply h-3 gap-0 text-[0px];

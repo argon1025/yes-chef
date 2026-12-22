@@ -151,8 +151,10 @@ export const enDiagnostics = {
 export const koDiagnostics = {
   PLAN_UNAVAILABLE: '저장된 실행 계획을 읽을 수 없습니다. 새 작업을 시작하세요.',
   ROUND_NOT_FOUND: '이 노드의 {round}회차 결과가 없습니다.',
-  OUTPUT_FILE: '{location}의 파일을 저장할 수 없습니다. 작업 폴더에서 읽을 수 있는 파일의 상대 경로를 입력하세요.',
-  FILE_UNAVAILABLE: '결과 파일을 열 수 없습니다.',
+  OUTPUT_FILE: '{location}의 파일을 저장할 수 없습니다. 읽을 수 있는 파일의 경로를 입력하세요.',
+  FILE_UNAVAILABLE: '파일을 열 수 없습니다.',
+  ATTACHMENTS_TOO_LARGE: '첨부 파일은 합계 {megabytes}MB까지 보낼 수 있습니다.',
+  ATTACHMENTS_NOT_SUPPORTED: '목록에서 만드는 작업에는 파일을 첨부할 수 없습니다.',
   'workflow-type': '워크플로 정의는 JSON 객체여야 합니다.',
   'field-exclusive': '다음 중 하나만 지정하세요. {names}',
   'field-binding': '참조 하나 또는 고정값을 지정하세요.',

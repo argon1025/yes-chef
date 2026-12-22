@@ -1,6 +1,7 @@
 import { useId, useRef, type FormEvent, type KeyboardEvent, type ReactNode, type Ref } from 'react';
 import { errorText, useT } from '../i18n';
 import { Button, Icons, MarkdownEditor } from '../ui';
+import { useAttachments, type SetFiles } from './attachments';
 import { isSendKey, messageText } from './message';
 
 interface ComposerProps {
@@ -8,13 +9,16 @@ interface ComposerProps {
   renderPreview(text: string): ReactNode;
   draft: string;
   onDraft(draft: string): void;
-  onSend(text: string, onSent: () => void): void;
+  files: readonly File[];
+  onFiles: SetFiles;
+  onSend(text: string, files: readonly File[], onSent: () => void): void;
   sending: boolean;
   error: unknown;
   top?: ReactNode;
   tools?: ReactNode;
   end?: ReactNode;
   disabled?: boolean;
+  sendDisabled?: boolean;
   placeholder?: string;
   compact?: boolean;
 }
@@ -24,6 +28,8 @@ export function Composer({
   renderPreview,
   draft,
   onDraft: setDraft,
+  files,
+  onFiles,
   onSend,
   sending,
   error,
@@ -31,6 +37,7 @@ export function Composer({
   tools,
   end,
   disabled = false,
+  sendDisabled = false,
   placeholder,
   compact = false,
 }: ComposerProps) {
@@ -42,14 +49,16 @@ export function Composer({
     setDraft(next);
   };
 
+  const attachments = useAttachments(files, onFiles, disabled);
   const text = messageText(draft);
-  const blocked = text === null || sending || disabled;
+  const blocked = text === null || sending || disabled || sendDisabled;
   const submit = () => {
     if (blocked) return;
     // A slow response must not erase the next message.
     const revision = edits.current;
-    onSend(text, () => {
+    onSend(text, files, () => {
       if (edits.current === revision) setDraft('');
+      onFiles((current) => current.filter((file) => !files.includes(file)));
     });
   };
   const inline = compact && !tools && !end;
@@ -76,8 +85,9 @@ export function Composer({
       data-compact={inline || undefined}
       onSubmit={onSubmit}
     >
-      <div className="w-composer-box">
+      <div className="w-composer-box relative" onPaste={attachments.onPaste}>
         {top}
+        {attachments.tray}
         <label htmlFor={id} className="sr-only">
           {t('task.message')}
         </label>
@@ -87,7 +97,13 @@ export function Composer({
           id={id}
           className="w-composer-input w-scroll overflow-auto"
           rows={inline ? 1 : 2}
-          toolbarEnd={inline ? send : undefined}
+          toolbarEnd={
+            <>
+              {attachments.button}
+              {inline && send}
+            </>
+          }
+          disabled={disabled}
           autoFocus
           placeholder={placeholder ?? t('task.messagePlaceholder')}
           value={draft}

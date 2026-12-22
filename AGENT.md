@@ -29,7 +29,7 @@ React Query cache   ← /api/stream (SSE)       ← engine events
 1. [Workflow validation](packages/core/src/workflow/validate.ts) checks the definition. [Trigger handling](packages/core/src/engine/tasks/create.ts) maps and validates inputs, groups items when requested, and persists a queued task.
 2. [The node runner](packages/core/src/engine/tasks/run.ts) loads the [saved task plan](packages/core/src/engine/tasks/plan.ts), resolves references, and runs an [agent](packages/core/src/engine/tasks/agent.ts), a [plugin](packages/core/src/engine/tasks/plugin.ts), or a built-in step. User input waits for an answer, [branches](packages/core/src/nodes/condition.ts) select one edge, and end nodes set the task outcome.
 3. [Declarations](packages/core/src/engine/tasks/declare.ts) and [user actions](packages/core/src/engine/tasks/actions.ts) determine when to ask, wait, retry, or advance. Agent adapters translate process events. Keep transition rules in the engine.
-4. [The task store](packages/core/src/store/task-store.ts) separates the saved workflow, current state, run results, [file snapshots](packages/core/src/store/output-files.ts), and display events. Check [record types](packages/core/src/records.ts) before changing any of them. [Recovery](packages/core/src/engine/tasks/recovery.ts) restores interrupted work without automatically repeating external calls or running the next node.
+4. [The task store](packages/core/src/store/task-store.ts) separates the saved workflow, current state, run results, [workspace files](packages/core/src/store/workspace-files.ts), and display events. Check [record types](packages/core/src/records.ts) before changing any of them. [Recovery](packages/core/src/engine/tasks/recovery.ts) restores interrupted work without automatically repeating external calls or running the next node.
 
 ## Code boundaries
 
@@ -37,6 +37,7 @@ React Query cache   ← /api/stream (SSE)       ← engine events
 - **API** — View and CLI import types only from [`@yes-chef/core/api`](packages/core/src/api-types.ts). Keep HTTP parsing and response mapping in `core/src/http`. Put execution rules in `core/src/engine` and inject OS capabilities through the host.
 - **UI** — Compose screens in `RouteView`. Keep requests and cache updates in [`api`](packages/view/src/api), shared chat UI in [`conversation`](packages/view/src/conversation), and editor rules in [`workflow`](packages/view/src/workflow). [The event stream](packages/view/src/api/stream.ts) invalidates cached queries on reconnect.
 - **Storage** — [Data paths](packages/core/src/config/paths.ts) default to `~/.yes-chef`. Use `$task.workspace` for task-specific files and `$workflow.shared` for files used across tasks in the same workflow. Treat prompts, event logs, and plugin data as potentially sensitive.
+- **Files** — A task or conversation owns its `workspace`, so deleting the owner deletes its files. Sent files go to `attachments/`. A copy of each returned file goes to `output/{run ID}-{round}/`, wherever the agent saved the original. Records store workspace-relative paths, while agents and plugins receive absolute paths. Files sent with the task input reach every agent node and `$task.attachments`. Files sent with a message reach only that session. [Policy tests](packages/core/src/engine/file-policy.test.ts) define these rules.
 
 ## Extension points
 

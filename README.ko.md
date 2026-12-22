@@ -66,6 +66,13 @@ yes-chef는 여러 에이전트의 작업을 한곳에서 관리하는 **로컬 
 </details>
 
 <details>
+<summary><strong>파일 첨부</strong> · 파일 선택, 드래그 앤 드롭, 이미지 붙여넣기</summary>
+
+도우미 대화, 실행 중인 에이전트에게 보내는 메시지, 작업 직접 입력 창에 파일을 선택하거나 끌어다 놓아 첨부하고, 이미지를 붙여넣을 수 있습니다. 한 번에 합계 50MB까지 보낼 수 있으며, 대화나 작업을 삭제하면 첨부 파일도 함께 삭제합니다.
+
+</details>
+
+<details>
 <summary><strong>에이전트 협업</strong> · 역할 분담과 세션 재사용</summary>
 
 ![한 PR이 답변을 기다리는 동안 다른 PR이 코드 리뷰에서 테스트 검토 단계로 넘어가는 그래프](docs/assets/readme/workflow-live.gif)
@@ -92,7 +99,7 @@ yes-chef는 여러 에이전트의 작업을 한곳에서 관리하는 **로컬 
 
 사용할 에이전트 CLI(`claude` 또는 `codex`)를 설치하고 로그인하세요.
 
-- **macOS** [v0.0.3 베타](https://github.com/argon1025/yes-chef/releases/tag/v0.0.3)에서 Mac에 맞는 DMG를 받아 앱을 응용 프로그램 폴더로 옮기세요.
+- **macOS** [v0.0.4 베타](https://github.com/argon1025/yes-chef/releases/tag/v0.0.4)에서 Mac에 맞는 DMG를 받아 앱을 응용 프로그램 폴더로 옮기세요.
 - **소스 실행** Node.js 24 이상과 pnpm 10.16 이상을 설치하고 아래 명령을 실행하세요.
 
 ```sh

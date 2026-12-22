@@ -1,5 +1,6 @@
 export { ApprovalCard, type PendingApproval } from './ApprovalCard';
 export { Composer } from './Composer';
+export { SentFileViewer, SentFiles, useAttachments, type SetFiles } from './attachments';
 export { ConversationLog } from './ConversationLog';
 export { toolSummary } from './format';
 export { isSendKey } from './message';

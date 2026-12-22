@@ -35,11 +35,13 @@ function binDirWithClaude(): string {
 
 interface FakeQueryOptions {
   getContextUsage?: () => Promise<unknown>;
+  usage?: (options: { skipBehaviors: boolean }) => Promise<unknown>;
   interrupt?: () => Promise<unknown>;
   account?: {
     apiProvider: string;
     tokenSource?: string;
     apiKeySource?: string;
+    subscriptionType?: string;
   };
   supportedModels?: () => Promise<ModelInfo[]>;
   /** Throws an exception if a value is present, as the SDK cannot start. */
@@ -78,6 +80,7 @@ function setup(env: NodeJS.ProcessEnv = {}, fake: FakeQueryOptions = {}) {
       ...(fake.getContextUsage
         ? { getContextUsage: fake.getContextUsage }
         : {}),
+      usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET: fake.usage,
       accountInfo: async () =>
         fake.account ?? { apiProvider: 'firstParty', tokenSource: 'oauth' },
       ...(fake.supportedModels
@@ -1215,8 +1218,23 @@ describe('models', () => {
     );
     await expect(t.adapter.models()).rejects.toMatchObject({
       status: 'login-required',
+      message: `Sign in to Claude Code. (executable: ${join(t.bin, CLAUDE)}, tokenSource: none, apiKeySource: none, CLAUDE_CONFIG_DIR: not set)`,
     });
     expect(t.received).toEqual([]);
+  });
+
+  it('accepts a Claude subscription login without a cached account profile', async () => {
+    const t = setup(
+      {},
+      {
+        supportedModels: async () => MODELS,
+        account: {
+          apiProvider: 'firstParty',
+          subscriptionType: 'Claude Enterprise',
+        },
+      },
+    );
+    expect(await t.adapter.models()).toHaveLength(2);
   });
 
   it('does not prompt for Claude login with external providers', async () => {
@@ -1268,6 +1286,80 @@ describe('models', () => {
     await vi.advanceTimersByTimeAsync(30_000);
 
     await rejected;
+    expect(t.options.abortController?.signal.aborted).toBe(true);
+  });
+});
+
+describe('account usage', () => {
+  it('reads only plan windows, without saving a session, scanning transcripts or sending a message', async () => {
+    const usage = vi.fn(async () => ({
+      rate_limits_available: true,
+      subscription_type: 'team',
+      rate_limits: {
+        five_hour: { utilization: 0, resets_at: null },
+        seven_day: { utilization: 87, resets_at: '2026-12-26T15:00:00+09:00' },
+        seven_day_opus: { utilization: 32 },
+        model_scoped: [
+          { display_name: 'Fable', utilization: 50 },
+          { display_name: 'Hidden', utilization: null },
+        ],
+      },
+      session: { total_cost_usd: 12 },
+    }));
+    const t = setup({}, { usage });
+    const report = await t.adapter.usage!(new AbortController().signal);
+    expect(report).toEqual({
+      plan: 'team',
+      windows: [
+        { minutes: 300, usedPercent: 0, resetsAt: null },
+        {
+          minutes: 10_080,
+          usedPercent: 87,
+          resetsAt: '2026-12-26T06:00:00.000Z',
+        },
+        { minutes: 10_080, usedPercent: 32, resetsAt: null, model: 'Opus' },
+        { minutes: 10_080, usedPercent: 50, resetsAt: null, model: 'Fable' },
+      ],
+    });
+    expect(usage).toHaveBeenCalledWith({ skipBehaviors: true });
+    expect(t.options).toMatchObject({
+      persistSession: false,
+      strictMcpConfig: true,
+      settings: { disableAllHooks: true },
+    });
+    expect(t.received).toEqual([]);
+    expect(t.options.abortController?.signal.aborted).toBe(true);
+  });
+
+  it('does not fabricate zeroes for unsupported accounts or missing limits', async () => {
+    const usage = vi
+      .fn()
+      .mockResolvedValueOnce({
+        rate_limits_available: false,
+        rate_limits: null,
+      })
+      .mockResolvedValueOnce({
+        rate_limits_available: true,
+        rate_limits: {
+          five_hour: { utilization: null },
+          seven_day: { utilization: 100, resets_at: 'bad' },
+        },
+      });
+    const { adapter } = setup({}, { usage });
+    const { signal } = new AbortController();
+    expect(await adapter.usage!(signal)).toBeNull();
+    expect(await adapter.usage!(signal)).toEqual({
+      windows: [{ minutes: 10_080, usedPercent: 100, resetsAt: null }],
+    });
+  });
+
+  it('closes a pending usage query on shutdown', async () => {
+    const t = setup({}, { usage: () => new Promise(() => {}) });
+    const controller = new AbortController();
+    const pending = t.adapter.usage!(controller.signal);
+    await tick();
+    controller.abort();
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
     expect(t.options.abortController?.signal.aborted).toBe(true);
   });
 });

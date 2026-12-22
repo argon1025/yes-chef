@@ -18,6 +18,7 @@ function useStick(count: number, follow = true) {
     const inner = content.current;
     if (!view || !inner) return;
     let lastTop = view.scrollTop;
+    let lastHeight = view.clientHeight;
     // Does not pull the content to the bottom while reading expanded inputs or execution records.
     const onClick = (event: MouseEvent) => {
       if (event.target instanceof Element && event.target.closest('details:not([open]) > summary'))
@@ -25,14 +26,15 @@ function useStick(count: number, follow = true) {
     };
     const onScroll = () => {
       const fromBottom = view.scrollHeight - view.scrollTop - view.clientHeight;
-      // Only detaches when the user scrolls up, not just because content has increased.
+      // Only detaches when the user scrolls up, not because content was added or the message box shrank after sending.
       if (fromBottom < NEAR_BOTTOM) {
         stuck.current = true;
         setFresh(false);
-      } else if (view.scrollTop < lastTop) {
+      } else if (view.scrollTop < lastTop && view.clientHeight === lastHeight) {
         stuck.current = false;
       }
       lastTop = view.scrollTop;
+      lastHeight = view.clientHeight;
     };
     view.addEventListener('scroll', onScroll, { passive: true });
     view.addEventListener('click', onClick);

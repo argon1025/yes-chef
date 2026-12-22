@@ -3,6 +3,7 @@ import type { MessageRequest, SubagentSnapshot, TextPart } from '@yes-chef/core/
 import { Fragment, lazy, memo, type ReactNode, useState } from 'react';
 import { useLanguage, useT } from '../i18n';
 import { cx, Icons, RenderGuard, type Tone } from '../ui';
+import { SentFiles } from './attachments';
 import { shortToolName, toolSummary } from './format';
 import { Markdown } from './Markdown';
 import { sameRow, type ApprovalState, type EventOf, type Row, type TimelineEvent } from './rows';
@@ -195,6 +196,7 @@ export function UserRow({ event, children }: { event: EventOf<'user'>; children?
   return (
     <EventCard event={event} icon={<Icons.MessageSquare size={12} />} title={t('task.you')}>
       <p className="mt-1 text-w-md wrap-anywhere whitespace-pre-wrap text-w-fg">{event.display ?? event.text}</p>
+      <SentFiles files={event.attachments} />
       {children}
     </EventCard>
   );

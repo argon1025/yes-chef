@@ -7,7 +7,7 @@ import type {
   ChatRecord,
   ProfileInfo,
 } from '@yes-chef/core/api';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { queryKeys } from '../../api/keys';
 import { createQueryClient } from '../../api/query-client';
 import { applyStreamEvent } from '../../api/sync';
@@ -76,6 +76,9 @@ let requests: FakeRequest[];
 beforeEach(() => {
   client = createQueryClient();
 });
+
+const LAST_MODEL = 'yes-chef.assistant.last-model';
+afterEach(() => localStorage.removeItem(LAST_MODEL));
 
 function setup({
   hash = '#/chats',
@@ -249,14 +252,6 @@ describe('workflow assistant: new conversation', () => {
       },
     });
     await screen.findByRole('option', { name: 'Claude' });
-    await userEvent.selectOptions(
-      screen.getByRole('combobox', { name: '에이전트' }),
-      'claude',
-    );
-    await userEvent.selectOptions(
-      screen.getByRole('combobox', { name: '모델' }),
-      'sonnet',
-    );
 
     await send('Create a PR review workflow');
 
@@ -276,7 +271,7 @@ describe('workflow assistant: new conversation', () => {
     expect(sent('GET', '/api/chats/c-new')).toEqual([]);
   });
 
-  it('keeps from sending until a user explicitly selects a conversation', async () => {
+  it('preselects the first available built-in without inferring a preference from conversation history', async () => {
     setup({
       agents: [CLAUDE, CODEX],
       chats: [chat({ agent: 'codex', model: 'gpt', permission: 'safe' })],
@@ -284,49 +279,117 @@ describe('workflow assistant: new conversation', () => {
     await screen.findByRole('option', { name: 'Codex' });
     await userEvent.type(box(), 'Create it');
     const agent = screen.getByRole('combobox', { name: '에이전트' });
-    expect(agent).toHaveValue('');
-    expect(sendButton()).toBeDisabled();
-    await userEvent.selectOptions(agent, 'codex');
-    expect(sendButton()).toBeDisabled();
-    await userEvent.selectOptions(
-      screen.getByRole('combobox', { name: '모델' }),
-      'gpt',
+    expect(agent).toHaveValue('claude');
+    expect(screen.getByRole('combobox', { name: '모델' })).toHaveValue(
+      'sonnet',
     );
     expect(sendButton()).toBeEnabled();
+    expect(sent('POST', '/api/chats')).toEqual([]);
+    expect(localStorage.getItem(LAST_MODEL)).toBeNull();
     expect(screen.getByRole('combobox', { name: '권한 모드' })).toHaveValue('');
   });
 
-  it('does not automatically select the only available agent', async () => {
-    setup({ agents: [BROKEN, CLAUDE], chats: [] });
+  it('remembers only the user-selected agent and model for the next new conversation', async () => {
+    const first = setup({ agents: [CLAUDE, CODEX] });
+    await screen.findByRole('option', { name: 'Codex' });
+    await userEvent.selectOptions(
+      screen.getByRole('combobox', { name: '에이전트' }),
+      'codex',
+    );
+    await userEvent.selectOptions(
+      screen.getByRole('combobox', { name: '권한 모드' }),
+      'safe',
+    );
+    expect(JSON.parse(localStorage.getItem(LAST_MODEL)!)).toEqual({
+      agent: 'codex',
+      model: 'gpt',
+    });
+    expect(requests.filter(({ method }) => method !== 'GET')).toEqual([]);
+    first.unmount();
+    setup({ agents: [CLAUDE, CODEX] });
+    await screen.findByRole('option', { name: 'Codex' });
+    expect(screen.getByRole('combobox', { name: '에이전트' })).toHaveValue(
+      'codex',
+    );
+    expect(screen.getByRole('combobox', { name: '모델' })).toHaveValue('gpt');
+    expect(screen.getByRole('combobox', { name: '권한 모드' })).toHaveValue('');
+  });
+
+  it('restores a non-default model and ignores a saved permission mode', async () => {
+    localStorage.setItem(
+      LAST_MODEL,
+      JSON.stringify({ agent: 'claude', model: 'opus', permission: 'plan' }),
+    );
+    setup({ agents: [CODEX, CLAUDE] });
+    await screen.findByRole('option', { name: 'Claude' });
+    const model = screen.getByRole('combobox', { name: '모델' });
+    expect(model).toHaveValue('opus');
+    expect(screen.getByRole('combobox', { name: '권한 모드' })).toHaveValue('');
+    await userEvent.selectOptions(model, 'sonnet');
+    expect(JSON.parse(localStorage.getItem(LAST_MODEL)!)).toEqual({
+      agent: 'claude',
+      model: 'sonnet',
+    });
+  });
+
+  it.each([
+    'invalid JSON',
+    '{"agent":"claude","model":"retired"}',
+    '{"agent":"offline","model":"gpt"}',
+  ])('falls back safely for a stale local choice %s', async (saved) => {
+    localStorage.setItem(LAST_MODEL, saved);
+    setup({ agents: [CLAUDE, CODEX] });
+    await screen.findByRole('option', { name: 'Claude' });
+    expect(screen.getByRole('combobox', { name: '모델' })).toHaveValue(
+      'sonnet',
+    );
+    expect(localStorage.getItem(LAST_MODEL)).toBe(saved);
+  });
+
+  it('skips unusable agents and prefers the recommended model over the first one', async () => {
+    setup({
+      agents: [
+        BROKEN,
+        { ...CLAUDE, status: 'login-required' },
+        {
+          ...CODEX,
+          models: [{ id: 'another', label: 'Another' }, ...CODEX.models],
+        },
+      ],
+      chats: [],
+    });
 
     const agent = await screen.findByRole('combobox', { name: '에이전트' });
-    await screen.findByRole('option', { name: 'Claude' });
-    expect(agent).toHaveValue('');
-    await userEvent.selectOptions(agent, 'claude');
-    expect(screen.getByRole('combobox', { name: '모델' })).toHaveValue('');
-    expect(screen.getByRole('combobox', { name: '모델' })).toHaveDisplayValue(
-      '모델 선택',
-    );
+    await screen.findByRole('option', { name: 'Codex' });
+    expect(agent).toHaveValue('codex');
+    expect(screen.getByRole('combobox', { name: '모델' })).toHaveValue('gpt');
+    expect(
+      screen.queryByRole('button', { name: '에이전트 상태 새로고침' }),
+    ).toBeNull();
     expect(
       screen.getByRole('combobox', { name: '권한 모드' }),
     ).toHaveDisplayValue('기본 권한 모드');
     expect(screen.getByRole('option', { name: /Gemini/ })).toBeDisabled();
   });
 
-  it('clears the model and permission mode when switching agents', async () => {
+  it('selects the new model and clears the previous permission mode when switching agents', async () => {
     setup({ agents: [CLAUDE, CODEX], chats: [] });
     const agent = await screen.findByRole('combobox', { name: '에이전트' });
     await screen.findByRole('option', { name: 'Claude' });
-    expect(agent).toHaveValue('');
-    await userEvent.selectOptions(agent, 'claude');
+    expect(agent).toHaveValue('claude');
     await userEvent.selectOptions(
       screen.getByRole('combobox', { name: '모델' }),
       'opus',
     );
+    await userEvent.selectOptions(
+      screen.getByRole('combobox', { name: '권한 모드' }),
+      'plan',
+    );
 
     await userEvent.selectOptions(agent, 'codex');
 
-    expect(screen.getByRole('combobox', { name: '모델' })).toHaveValue('');
+    expect(screen.getByRole('combobox', { name: '모델' })).toHaveValue('gpt');
+    expect(screen.getByRole('combobox', { name: '권한 모드' })).toHaveValue('');
     expect(
       within(screen.getByRole('combobox', { name: '모델' })).getByRole(
         'option',
@@ -335,20 +398,94 @@ describe('workflow assistant: new conversation', () => {
     ).toBeInTheDocument();
   });
 
-  it('shows the reason when no agents are available and blocks sending', async () => {
-    setup({ agents: [BROKEN], chats: [] });
+  it('retains valid manual choices on refresh and falls back when the selected agent becomes unavailable', async () => {
+    let agents = [CLAUDE, CODEX];
+    setup({ chats: [], handlers: { 'GET /api/agents': () => agents } });
+    await screen.findByRole('option', { name: 'Claude' });
+    const model = screen.getByRole('combobox', { name: '모델' });
+    const permission = screen.getByRole('combobox', { name: '권한 모드' });
+    const refresh = () => client.refetchQueries({ queryKey: queryKeys.agents });
+    await userEvent.selectOptions(model, 'opus');
+    await userEvent.selectOptions(permission, 'plan');
+    agents = [CODEX, CLAUDE];
+    await act(refresh);
+    const select = screen.getByRole('combobox', { name: '에이전트' });
+    await waitFor(() =>
+      expect(within(select).getAllByRole('option')[0]).toHaveValue('codex'),
+    );
+    expect(model).toHaveValue('opus');
+    expect(permission).toHaveValue('plan');
+    agents = [CODEX];
+    await act(refresh);
+    await waitFor(() => expect(model).toHaveValue('gpt'));
+    expect(permission).toHaveValue('');
+  });
 
+  it('keeps only refresh available and shows the empty state in the disabled composer', async () => {
+    setup({ agents: [BROKEN], chats: [] });
+    const input =
+      await screen.findByPlaceholderText('사용 가능한 에이전트가 없습니다.');
+    expect(input).toBeDisabled();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByText(/gemini not found/)).toBeNull();
     expect(
-      await screen.findByText(
-        '사용 가능한 에이전트가 없어 메시지를 보낼 수 없습니다.',
-      ),
-    ).toBeInTheDocument();
+      screen.getByRole('button', { name: '글머리 기호 목록' }),
+    ).toBeDisabled();
     expect(
-      within(screen.getByRole('alert')).getByText(
-        'Gemini · 모델 조회 실패 (gemini not found)',
-      ),
-    ).toBeInTheDocument();
+      screen.getByRole('button', { name: '워크플로 생성·수정 예시 넣기' }),
+    ).toBeDisabled();
+    expect(
+      screen.getByRole('button', { name: '에이전트 상태 새로고침' }),
+    ).toBeEnabled();
+    expect(screen.queryByRole('button', { name: '워크플로' })).toBeNull();
+    expect(sendButton()).toBeDisabled();
+  });
+
+  it('restores the draft and agent options when an agent becomes available again', async () => {
+    let agents = [CLAUDE];
+    setup({ chats: [], handlers: { 'GET /api/agents': () => agents } });
+    await screen.findByRole('option', { name: 'Claude' });
     await userEvent.type(box(), 'Create it');
+    agents = [];
+    await act(() => client.refetchQueries({ queryKey: queryKeys.agents }));
+    const input =
+      await screen.findByPlaceholderText('사용 가능한 에이전트가 없습니다.');
+    expect(input).toBeDisabled();
+    expect(input).toHaveValue('');
+    expect(sendButton()).toBeDisabled();
+    expect(screen.queryByRole('combobox', { name: '에이전트' })).toBeNull();
+    expect(screen.queryByRole('combobox', { name: '모델' })).toBeNull();
+    const refresh = screen.getByRole('button', {
+      name: '에이전트 상태 새로고침',
+    });
+    agents = [BROKEN, CODEX];
+    await userEvent.click(refresh);
+    expect(await screen.findByRole('combobox', { name: '모델' })).toHaveValue(
+      'gpt',
+    );
+    expect(refresh).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(box()).toBeEnabled();
+    expect(box()).toHaveValue('Create it');
+    expect(sendButton()).toBeEnabled();
+    expect(sent('POST', '/api/chats')).toHaveLength(0);
+  });
+
+  it('offers refresh when the initial agent request fails', async () => {
+    setup({
+      handlers: {
+        'GET /api/agents': apiError('INTERNAL', 'Agent query failed', 500),
+      },
+    });
+    expect(
+      await screen.findByPlaceholderText(
+        '에이전트 정보를 불러오지 못했습니다.',
+      ),
+    ).toBeDisabled();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(
+      screen.getByRole('button', { name: '에이전트 상태 새로고침' }),
+    ).toBeEnabled();
     expect(sendButton()).toBeDisabled();
   });
 

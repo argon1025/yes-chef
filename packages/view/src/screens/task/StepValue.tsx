@@ -1,9 +1,9 @@
-import type { JsonValue, RunRecord } from '@yes-chef/core/api';
+import type { JsonValue, RunRecord, StoredFile } from '@yes-chef/core/api';
 import { memo, type ReactNode } from 'react';
 import { displayValue } from '../../json';
 import { useCatalog } from '../../plugins/catalog';
 import { PluginIcon } from '../../plugins/PluginIcon';
-import { type EventOf } from '../../conversation';
+import { SentFiles, type EventOf } from '../../conversation';
 import { CodeCard } from '../../conversation/CodeCard';
 import { Markdown } from '../../conversation/Markdown';
 import type { StepInputEvent } from './steps';
@@ -19,6 +19,7 @@ interface StepValueProps {
   copy?: JsonValue;
   markdown?: boolean;
   note?: ReactNode;
+  files?: StoredFile[];
   children?: ReactNode;
 }
 
@@ -31,6 +32,7 @@ export const StepValue = memo(function StepValue({
   copy = value,
   markdown,
   note,
+  files,
   children,
 }: StepValueProps) {
   const t = useT();
@@ -46,6 +48,7 @@ export const StepValue = memo(function StepValue({
         <div className="td-io-content">
           {children}
           {value !== undefined && <Value value={value} markdown={markdown} />}
+          <SentFiles files={files} />
         </div>
       </details>
       {copy !== undefined && (
@@ -123,13 +126,26 @@ export function Result({ task, record, outcome, origin }: ResultProps) {
   );
 }
 
-export function StepInput({ event }: { event: Exclude<StepInputEvent, { kind: 'switch' }> }) {
+export function StepInput({
+  event,
+  files,
+}: {
+  event: Exclude<StepInputEvent, { kind: 'switch' }>;
+  files?: StoredFile[];
+}) {
   const t = useT();
   switch (event.kind) {
     case 'prompt':
-      return <StepValue kind="input" title={t('task.prompt')} value={event.text} markdown />;
+      return <StepValue kind="input" title={t('task.prompt')} value={event.text} markdown files={files} />;
     case 'user':
-      return <StepValue kind="input" title={t('task.followUp')} value={event.display ?? event.text} />;
+      return (
+        <StepValue
+          kind="input"
+          title={t('task.followUp')}
+          value={event.display ?? event.text}
+          files={event.attachments}
+        />
+      );
     case 'plugin-start':
       return <PluginInput event={event} />;
     case 'review':

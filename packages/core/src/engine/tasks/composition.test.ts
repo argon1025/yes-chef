@@ -1,5 +1,5 @@
 import { afterEach, describe, it, expect } from 'vitest';
-import { writeFile, symlink, readdir } from 'node:fs/promises';
+import { writeFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   fileSchema,
@@ -139,7 +139,7 @@ describe('independent human steps', () => {
       photos: [{ id: second.files![1]!.id }],
     });
     expect(t.adapter.last.sent[0]).toContain('Bravo');
-    expect(t.adapter.last.sent[0]).toContain('read-only snapshots');
+    expect(t.adapter.last.sent[0]).toContain('read-only copies');
     expect(t.adapter.last.sent[0]).not.toContain('Alpha');
     await finish('Delivered');
   });
@@ -453,7 +453,7 @@ describe('compose from the task journal', () => {
       ]);
       const bytes = async (run: RunRecord, i: number) =>
         new Response(
-          await t.engine.getTaskFile(id, run.run, run.files![i]!.id).open(),
+          await (await t.engine.getTaskFile(id, run.files![i]!.path)).open(),
         ).text();
       expect(await bytes(one, 1)).toBe('b');
       expect(await bytes(last, 2)).toBe('b2');
@@ -671,24 +671,25 @@ describe('capture', () => {
     t = await t.restart();
     const first = t.tasks.runs(id)[0]!;
     expect(first.files![0]!.id).not.toEqual(first.files![1]!.id);
-    expect(await readdir(join(t.taskDir(id), 'outputs'))).toHaveLength(1);
+    expect(
+      await readdir(join(t.tasks.workspaceDir(id), 'output', first.run + '-1')),
+    ).toHaveLength(1);
     expect(
       await new Response(
-        await t.engine.getTaskFile(id, first.run, first.files![0]!.id).open(),
+        await (await t.engine.getTaskFile(id, first.files![0]!.path)).open(),
       ).text(),
     ).toBe('a');
     expect(t.adapter.runs).toHaveLength(0);
   });
-  it('rejects escapes, symlinks, missing and forged file declarations', async () => {
+  it('rejects missing files, folders and forged file declarations', async () => {
     await begin();
     const dir = t.tasks.workspaceDir(id);
     await write('mine', 'file');
-    await symlink(join(dir, 'mine'), join(dir, 'link'));
     for (const data of [
       { path: 'missing' },
       { path: '../mine' },
-      { path: join(dir, 'mine') },
-      { path: 'link' },
+      { path: dir },
+      { path: '' },
       { path: 'mine', id: 'invented' },
     ])
       await expect(

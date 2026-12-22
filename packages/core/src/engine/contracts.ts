@@ -13,6 +13,8 @@ import type { JsonSchema, JsonValue } from '../json.js';
 
 export type {
   AgentInfo,
+  AgentUsage,
+  UsageWindow,
   Option,
   UserReply,
   UserQuestion,
@@ -42,6 +44,7 @@ export type {
   CurrentRun,
   RunRecord,
   ResultFile,
+  StoredFile,
   CompositionRequest,
   ReviewRequest,
   TaskProgress,

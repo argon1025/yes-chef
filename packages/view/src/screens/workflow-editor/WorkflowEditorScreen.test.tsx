@@ -11,7 +11,7 @@ import type {
   WorkflowDefinition,
   WorkflowDetail,
 } from '@yes-chef/core/api';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished } from 'vitest';
 import { createQueryClient } from '../../api';
 import { queryKeys } from '../../api/keys';
 import {
@@ -907,25 +907,37 @@ describe('WorkflowEditorScreen: node', () => {
     expect(screen.getByRole('button', { name: '저장' })).toBeDisabled();
   });
 
-  it('does not auto-select recent agent or unique model for new node', async () => {
+  it('requires a manual selection even when the only model matches the saved assistant choice', async () => {
+    const key = 'yes-chef.assistant.last-model';
+    localStorage.setItem(key, JSON.stringify({ agent: 'codex', model: 'gpt' }));
+    onTestFinished(() => localStorage.removeItem(key));
     const requests = await editing({
       detail: workflowDetail({ definition: chain }),
-      agents: [codex],
+      agents: [
+        { ...codex, models: [{ id: 'gpt', label: 'GPT', default: true }] },
+      ],
     });
     await addNode('에이전트');
     const form = within(panel());
     const select = form.getByRole('radio', { name: 'Codex' });
     expect(select).not.toBeChecked();
     expect(
-      panel().querySelector('header .yc-node-icon svg'),
-    ).toBeInTheDocument();
-    expect(select.closest('label')?.querySelector('svg')).toBeInTheDocument();
-    expect(form.getByRole('combobox', { name: '모델' })).toBeDisabled();
-    await userEvent.click(select);
-    expect(select).toBeChecked();
+      form.queryByRole('button', { name: '에이전트 상태 새로고침' }),
+    ).toBeNull();
     expect(
       panel().querySelector('header .yc-node-icon svg'),
     ).toBeInTheDocument();
+    expect(select.closest('label')?.querySelector('svg')).toHaveAttribute(
+      'data-agent-icon',
+      'codex',
+    );
+    expect(form.getByRole('combobox', { name: '모델' })).toBeDisabled();
+    await userEvent.click(select);
+    expect(select).toBeChecked();
+    expect(panel().querySelector('header .yc-node-icon svg')).toHaveAttribute(
+      'data-agent-icon',
+      'codex',
+    );
     expect(form.getByRole('combobox', { name: '모델' })).toHaveDisplayValue(
       '모델 선택',
     );
@@ -947,7 +959,7 @@ describe('WorkflowEditorScreen: node', () => {
     expect(missing).toHaveAccessibleDescription('목록에 없음');
     expect(form.getByRole('combobox', { name: '모델' })).toHaveValue('sonnet');
     await userEvent.click(
-      form.getByRole('button', { name: '에이전트 다시 확인' }),
+      form.getByRole('button', { name: '에이전트 상태 새로고침' }),
     );
     await lastChecked(requests, (definition) =>
       expect(definition.nodes[0]).toMatchObject({

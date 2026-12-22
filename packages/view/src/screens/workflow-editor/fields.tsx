@@ -1,4 +1,5 @@
 import {
+  AgentRefresh,
   Options,
   type OptionsProps,
   JsonControl,
@@ -11,7 +12,7 @@ import type { PluginInfo, WorkflowDefinition, AgentSettings } from '@yes-chef/co
 import { useId, useState, type ComponentProps, type ReactNode } from 'react';
 import { useT, type Translate } from '../../i18n';
 import type { useAgents } from '../../api';
-import { Button, ChoiceCardGroup, IconButton, Input, Select, Icons, cx } from '../../ui';
+import { AgentIcon, Button, ChoiceCardGroup, IconButton, Input, Select, Icons, cx } from '../../ui';
 import { NodeIcon } from '../../graph/NodeIcon';
 import { ProfileSelect } from '../../plugins/ProfileSelect';
 import type { PluginCatalog } from '../../plugins/catalog';
@@ -244,7 +245,7 @@ export function useAgentFields<T extends AgentSettings>(
     value: a.id,
     title: a.name,
     description: agentStatus(t, a),
-    icon: <Icons.Bot aria-hidden size={19} />,
+    icon: <AgentIcon agent={a.id} size={19} />,
     disabled: !isUsable(a),
   }));
   if (value.agent && !info) {
@@ -252,7 +253,7 @@ export function useAgentFields<T extends AgentSettings>(
       value: value.agent,
       title: value.agent,
       description: t(query.isPending ? 'common.loading' : 'screen.editor.agentMissing'),
-      icon: <Icons.Bot aria-hidden size={19} />,
+      icon: <AgentIcon agent={value.agent} size={19} />,
       disabled: true,
     });
   }
@@ -276,21 +277,16 @@ export function useAgentFields<T extends AgentSettings>(
           update({ ...value, agent, model: '', permission: undefined });
         }}
       />
+      {!query.isPending && !agents.some(isUsable) && <AgentRefresh query={query} />}
       {option('model')}
-      <div className="flex flex-wrap items-center gap-1">
-        {previous && (
-          <UndoChange
-            onUndo={() => {
-              update({ ...value, ...previous });
-              setPrevious(undefined);
-            }}
-          />
-        )}
-        <Button className="ml-auto" variant="quiet" disabled={query.isFetching} onClick={() => void query.refetch()}>
-          <Icons.RefreshCw size={13} />
-          {t('agent.refresh')}
-        </Button>
-      </div>
+      {previous && (
+        <UndoChange
+          onUndo={() => {
+            update({ ...value, ...previous });
+            setPrevious(undefined);
+          }}
+        />
+      )}
     </div>
   );
   return { info, selection, permission: option('permission') };

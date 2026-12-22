@@ -2,7 +2,7 @@ import type { PluginIndex } from '../plugins/model';
 import { referencePath, type NodeChoice, type ReferencePart } from '../workflow';
 import type { NodeType, NodeDefinition } from '@yes-chef/core/api';
 import { PluginIcon } from '../plugins/PluginIcon';
-import { type Tone, Icons } from '../ui';
+import { AgentIcon, type Tone, Icons } from '../ui';
 
 /** Icon box type: node type and trigger (`trigger`) */
 type IconKind = NodeType | 'trigger';
@@ -74,6 +74,8 @@ export function NodeIcon({
     >
       {trigger ? (
         <PluginIcon {...trigger} size={icon} fallback={Icons.Flag} />
+      ) : !start && node?.type === 'agent' && 'agent' in node ? (
+        <AgentIcon agent={node.agent} size={icon} />
       ) : Icon ? (
         <Icon size={icon} />
       ) : (

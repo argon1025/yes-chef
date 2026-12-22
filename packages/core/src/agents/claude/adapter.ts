@@ -22,6 +22,7 @@ import { requireExecutable, mergeEnv, type Env } from '../env.js';
 import { ContextMeter, toAgentEvents } from './events.js';
 import { InputQueue, type QueryFn } from './query.js';
 import { createModelList } from './models.js';
+import { readUsage } from './usage.js';
 import { SubagentTracker } from './subagents.js';
 
 const questionsSchema = z
@@ -64,6 +65,7 @@ export function createClaudeAdapter(options: ClaudeAdapterOptions = {}): AgentAd
     nodeDefaultPermission: NODE_MODE,
     supports: { compact: true, stopHook: true },
     models: createModelList(query, env),
+    usage: (signal) => readUsage(query, env, signal),
     permissionModes: () =>
       Object.entries(PERMISSION_MODE_LABELS).map(([id, label]): Option =>
         id === DEFAULT_PERMISSION_MODE ? { id, label, default: true } : { id, label },

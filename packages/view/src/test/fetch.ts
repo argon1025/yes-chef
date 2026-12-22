@@ -7,6 +7,8 @@ export interface FakeRequest {
   url: string;
   /** The body read as JSON. Undefined if the body is missing. */
   body: unknown;
+  /** Names of the files sent with the body. */
+  files?: string[];
 }
 
 type Reply = Response | unknown;
@@ -55,6 +57,12 @@ export function stubFetch(
         body:
           typeof init?.body === 'string' ? JSON.parse(init.body) : undefined,
       };
+      if (init?.body instanceof FormData) {
+        request.body = JSON.parse(init.body.get('body') as string);
+        request.files = (init.body.getAll('files') as File[]).map(
+          (file) => file.name,
+        );
+      }
       requests.push(request);
       const key = `${request.method} ${request.url}`;
       if (!(key in handlers)) {

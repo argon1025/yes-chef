@@ -6,7 +6,7 @@ import { createApp } from './app.js';
 import { createTestEngine } from '../test-support/test-engine.js';
 import { agentNode, workflow } from '../test-support/workflows.js';
 
-test('streams approved run files by ID, serves byte ranges and rejects unrelated paths', async ({
+test('streams workspace files by path, serves byte ranges and rejects unrelated paths', async ({
   onTestFinished,
 }) => {
   const t = await createTestEngine({
@@ -41,12 +41,12 @@ test('streams approved run files by ID, serves byte ranges and rejects unrelated
   await t.engine.idle();
   const app = createApp({ engine: t.engine, port: 4000 });
   const [clip, codeFile] = t.tasks.runs(id)[0]!.files!;
-  const path = '/api/tasks/' + id + '/runs/' + r + '/files/' + clip!.id;
+  const path = '/api/tasks/' + id + '/workspace/file?path=' + clip!.path;
   const get = (url: string, range?: string) =>
     app.request(url, {
       headers: { host: '127.0.0.1:4000', ...(range && { range }) },
     });
-  const code = await get(path.replace(clip!.id, codeFile!.id));
+  const code = await get(path.replace(clip!.path, codeFile!.path));
   expect(code.headers.get('content-type')).toBe('text/plain');
   expect(await code.text()).toBe(source);
   const res = await get(path, 'bytes=2-4');
@@ -57,7 +57,7 @@ test('streams approved run files by ID, serves byte ranges and rejects unrelated
   expect((await get(path, 'bytes=10-')).status).toBe(416);
   expect((await get(path.replace(id, 'other'))).status).toBe(404);
   expect((await get(path + '1')).status).toBe(404);
-  const download = await get(path + '?download=1');
+  const download = await get(path + '&download=1');
   expect(download.headers.get('content-disposition')).toMatch(/^attachment/);
   expect(await download.text()).toBe('0123456789');
 
@@ -67,9 +67,8 @@ test('streams approved run files by ID, serves byte ranges and rejects unrelated
   expect((await get(path, 'bytes=-0')).status).toBe(416);
   expect(await (await get(path, 'bytes=8-9999')).text()).toBe('89');
   expect((await get(path.replace(r, 'another'))).status).toBe(404);
-  expect((await get(path.replace(clip!.id, '0'))).status).toBe(404);
-  const file = t.engine.getTaskFile(id, r, clip!.id).file;
-  await unlink(join(t.taskDir(id), 'outputs', file.digest));
+  expect((await get(path.replace(clip!.path, ''))).status).toBe(404);
+  await unlink(join(t.tasks.workspaceDir(id), clip!.path));
   expect((await get(path)).status).toBe(404);
 });
 

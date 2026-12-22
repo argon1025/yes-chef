@@ -213,6 +213,86 @@ describe('retrieves Codex list', () => {
   });
 });
 
+describe('Codex account usage', () => {
+  async function usage(account = { type: 'chatgpt' }) {
+    const t = setup();
+    const controller = new AbortController();
+    const pending = t.adapter.usage!(controller.signal);
+    t.respond('initialize');
+    await setImmediate();
+    t.respond('account/read', { account, requiresOpenaiAuth: true });
+    await setImmediate();
+    return { ...t, controller, pending };
+  }
+
+  it('reads a weekly-only primary window from the Codex bucket without starting a thread', async () => {
+    const t = await usage();
+    t.respond('account/rateLimits/read', {
+      rateLimitsByLimitId: {
+        codex: {
+          planType: 'self_serve_business_prolite',
+          primary: {
+            usedPercent: 12,
+            windowDurationMins: 10_080,
+            resetsAt: 1_798_424_079,
+          },
+          secondary: null,
+        },
+        other: { primary: { usedPercent: 99 } },
+      },
+      rateLimits: { primary: { usedPercent: 65 } },
+      accountId: 'private',
+    });
+    expect(await t.pending).toEqual({
+      plan: 'self_serve_business_prolite',
+      windows: [
+        {
+          minutes: 10_080,
+          usedPercent: 12,
+          resetsAt: '2026-12-28T02:14:39.000Z',
+        },
+      ],
+    });
+    expect(t.messages.map(({ method }) => method)).toEqual([
+      'initialize',
+      'initialized',
+      'account/read',
+      'account/rateLimits/read',
+    ]);
+    expect(t.child.stdin.writableEnded).toBe(true);
+  });
+
+  it('supports single-bucket responses and preserves unknown durations', async () => {
+    const t = await usage();
+    t.respond('account/rateLimits/read', {
+      rateLimits: {
+        primary: { usedPercent: 0, windowDurationMins: 300, resetsAt: null },
+        secondary: { usedPercent: 55, windowDurationMins: null },
+      },
+    });
+    expect(await t.pending).toEqual({
+      windows: [
+        { minutes: 300, usedPercent: 0, resetsAt: null },
+        { minutes: null, usedPercent: 55, resetsAt: null },
+      ],
+    });
+  });
+
+  it('skips subscription requests for API key accounts', async () => {
+    const t = await usage({ type: 'apiKey' });
+    expect(await t.pending).toBeNull();
+    expect(t.messages.at(-1)?.method).toBe('account/read');
+    expect(t.child.stdin.writableEnded).toBe(true);
+  });
+
+  it('closes the server if the engine stops during a read', async () => {
+    const t = await usage();
+    t.controller.abort();
+    await expect(t.pending).rejects.toThrow(/closed/);
+    expect(t.child.stdin.writableEnded).toBe(true);
+  });
+});
+
 describe('runs Codex', () => {
   it('starts a follow-up on the same thread if completion beats the queued send', async () => {
     const t = setup();

@@ -22,7 +22,27 @@ export function useFileText(url: string) {
 
 export const useHealth = () => useQuery({ queryKey: keys.health, queryFn: api.getHealth, staleTime: 0 });
 export const useConfig = () => useQuery(read.configQuery);
-export const useAgents = () => useQuery({ queryKey: keys.agents, queryFn: api.listAgents });
+export const useAgents = () =>
+  useQuery({
+    queryKey: keys.agents,
+    queryFn: ({ client }) => {
+      // Recheck hidden limits when the user refreshes the agent list after signing in.
+      if (client.getQueryData(keys.agents)) {
+        void client.refetchQueries({ queryKey: keys.agentUsage.all, type: 'active' }, { cancelRefetch: false });
+      }
+      return api.listAgents();
+    },
+  });
+// Usage changes outside the workflow engine. Poll only while the app is visible.
+const USAGE_INTERVAL = 5 * 60_000;
+export const useAgentUsage = (id: string) =>
+  useQuery({
+    queryKey: keys.agentUsage.detail(id),
+    queryFn: () => api.getAgentUsage(id),
+    staleTime: USAGE_INTERVAL,
+    refetchInterval: USAGE_INTERVAL,
+    refetchOnWindowFocus: true,
+  });
 export const usePluginFolder = () => useQuery({ queryKey: keys.pluginFolder, queryFn: api.getPluginFolder });
 export const useProfiles = (enabled = true) =>
   useQuery({ queryKey: keys.profiles, queryFn: api.listProfiles, enabled });
@@ -133,15 +153,18 @@ export const useDeleteWorkflow = () =>
   );
 
 type WithId<T> = T & { id: string };
+type WithFiles<T> = T & { files?: readonly File[] };
 type Approval = { id: string; approval: string } & ({ allow: boolean } | { answers: string[][] });
 export const useCreateTask = () =>
   useWrite(
-    ({ workflow, ...request }: Api.CreateTaskRequest & { workflow: string }) => api.createTask(workflow, request),
+    ({ workflow, files, ...request }: WithFiles<Api.CreateTaskRequest & { workflow: string }>) =>
+      api.createTask(workflow, request, files),
     sync.applyTask,
   );
 export const useSendMessage = () =>
   useWrite(
-    ({ id, ...message }: WithId<Api.MessageRequest & { run: string }>) => api.sendMessage(id, message),
+    ({ id, files, ...message }: WithFiles<WithId<Api.MessageRequest & { run: string }>>) =>
+      api.sendMessage(id, message, files),
     sync.applyTask,
   );
 export const useAnswerApproval = () =>
@@ -168,15 +191,21 @@ export const useSubmitReview = () =>
   );
 
 export const useCreateChat = () =>
-  useWrite(api.createChat, (client, chat) => {
-    sync.applyChat(client, chat);
-    // SSE can arrive before the response to the initial request.
-    const listed = client.getQueryData<Api.ChatRecord[]>(keys.chats.list)?.find((item) => item.id === chat.id);
-    const newest = listed && isOlder(chat, listed) ? listed : chat;
-    client.setQueryData<Api.ChatRecord>(keys.chats.detail(chat.id), (old) => old ?? newest);
-  });
+  useWrite(
+    ({ files, ...request }: WithFiles<Api.CreateChatRequest>) => api.createChat(request, files),
+    (client, chat) => {
+      sync.applyChat(client, chat);
+      // SSE can arrive before the response to the initial request.
+      const listed = client.getQueryData<Api.ChatRecord[]>(keys.chats.list)?.find((item) => item.id === chat.id);
+      const newest = listed && isOlder(chat, listed) ? listed : chat;
+      client.setQueryData<Api.ChatRecord>(keys.chats.detail(chat.id), (old) => old ?? newest);
+    },
+  );
 export const useSendChatMessage = () =>
-  useWrite(({ id, ...message }: WithId<Api.ChatMessageRequest>) => api.sendChatMessage(id, message), sync.applyChat);
+  useWrite(
+    ({ id, files, ...message }: WithFiles<WithId<Api.ChatMessageRequest>>) => api.sendChatMessage(id, message, files),
+    sync.applyChat,
+  );
 export const useAnswerChatApproval = () =>
   useWrite(
     ({ id, approval, ...reply }: Approval) => api.answerChatApproval(id, { id: approval, ...reply }),

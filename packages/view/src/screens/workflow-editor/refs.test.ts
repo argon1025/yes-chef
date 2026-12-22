@@ -77,7 +77,7 @@ describe('refOptions', () => {
       expect(group.options.map((item) => item.ref)).toEqual(BUILTIN_REFS);
       for (const { ref, type, label, detail } of group.options) {
         expect(type).toBe(
-          ref === '$history'
+          ref === '$history' || ref === '$task.attachments'
             ? 'array'
             : ref === '$round.number'
               ? 'integer'

@@ -416,6 +416,18 @@ describe('Configuration and listings', () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual(agents);
   });
+
+  it('queries a single agent without loading the model list', async () => {
+    const usage = {
+      windows: [{ minutes: 300, usedPercent: 0, resetsAt: null }],
+    };
+    const getAgentUsage = vi.fn(async () => usage);
+    const { get } = setup({ getAgentUsage });
+    const response = await get('/api/agents/claude/usage');
+    expect(getAgentUsage).toHaveBeenCalledWith('claude');
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual(usage);
+  });
 });
 
 describe('plugin', () => {

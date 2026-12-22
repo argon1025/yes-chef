@@ -7,9 +7,12 @@ export function withQuery(path: string, query: Record<string, string | undefined
   return text ? `${path}?${text}` : path;
 }
 
-export function taskFileUrl(task: string, run: string, fileID: string, download = false) {
-  const path = `/api/tasks/${encodeURIComponent(task)}/runs/${encodeURIComponent(run)}/files/${encodeURIComponent(fileID)}`;
-  return download ? path + '?download=1' : path;
+/** `path` is relative to the workspace of the task or conversation. */
+export function workspaceFileUrl(owner: 'tasks' | 'chats', id: string, path: string, download = false) {
+  return withQuery(`/api/${owner}/${encodeURIComponent(id)}/workspace/file`, {
+    path,
+    download: download ? '1' : undefined,
+  });
 }
 
 export const pluginIconUrl = (id: string, part: { node?: string; source?: string } = {}): string =>

@@ -11,6 +11,7 @@ import {
 import { mergeEnv, type Env } from '../env.js';
 import { itemEvent } from './events.js';
 import { createModelList } from './models.js';
+import { readUsage } from './usage.js';
 import { CodexRequestError, CodexServer, RPC_TIMEOUT_MS } from './server.js';
 import { cliTool, handleRequest, type Cli } from './tools.js';
 
@@ -29,6 +30,7 @@ export function createCodexAdapter(cli: Cli, env: Env = process.env): AgentAdapt
     nodeDefaultPermission: NODE_MODE,
     supports: { compact: true, stopHook: false },
     models: createModelList(env),
+    usage: (signal) => readUsage(env, signal),
     permissionModes: () => [
       { id: DEFAULT_MODE, label: 'Workspace write', default: true },
       { id: 'read-only', label: 'Read only' },

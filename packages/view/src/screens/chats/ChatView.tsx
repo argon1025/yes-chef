@@ -9,6 +9,7 @@ import {
   useInterruptChat,
   useSendChatMessage,
 } from '../../api';
+import { FileWorkspace } from '../../files';
 import { useT } from '../../i18n';
 import { Link } from '../../router';
 import { formatCost } from '../../tasks/model';
@@ -75,7 +76,9 @@ function Conversation({ chat }: { chat: ChatRecord }) {
         ) : rows.length === 0 ? (
           <p className="py-2 text-w-fg-3">{t('task.empty')}</p>
         ) : (
-          <ChatRows rows={rows} workflows={workflows.items} />
+          <FileWorkspace owner="chats" id={chat.id}>
+            <ChatRows rows={rows} workflows={workflows.items} />
+          </FileWorkspace>
         )}
         {chat.status === 'running' && !waiting ? (
           <p className="w-shimmer mt-3.5 pl-8 text-[12.5px]" aria-hidden="true">

@@ -15,6 +15,7 @@ import {
   type FieldValues,
   type InputProblem,
 } from './input-form';
+import { useAttachments } from '../../conversation';
 import { DraftControl } from '../../forms';
 import { triggerTitle } from './triggers';
 
@@ -37,6 +38,8 @@ export function ManualDialog({ workflowId, trigger, schema, onClose }: ManualDia
   const [draft, setDraft] = useState(() => initialDraft(form));
   const [problems, setProblems] = useState<Record<string, InputProblem>>({});
   const create = useCreateTask();
+  const [files, setFiles] = useState<File[]>([]);
+  const attachments = useAttachments(files, setFiles, create.isPending);
   const formId = useId();
   const changeText = (text: string) => {
     setProblems({});
@@ -48,7 +51,10 @@ export function ManualDialog({ workflowId, trigger, schema, onClose }: ManualDia
     const read = readInput(form, draft);
     setProblems(read.ok ? {} : read.problems);
     if (!read.ok) return;
-    create.mutate({ workflow: workflowId, trigger: trigger.id, input: read.value }, { onSuccess: () => onClose() });
+    create.mutate(
+      { workflow: workflowId, trigger: trigger.id, input: read.value, files },
+      { onSuccess: () => onClose() },
+    );
   };
 
   const problemText = (name: string) => {
@@ -108,7 +114,7 @@ export function ManualDialog({ workflowId, trigger, schema, onClose }: ManualDia
       onClose={onClose}
       confirm={{ form: formId, label: t('screen.detail.create'), disabled: create.isPending }}
     >
-      <form id={formId} noValidate className="flex flex-col gap-3.5" onSubmit={submit}>
+      <form id={formId} noValidate className="flex flex-col gap-3.5" onSubmit={submit} onPaste={attachments.onPaste}>
         {form.kind === 'fields' ? (
           form.fields.map(renderField)
         ) : form.kind === 'text' ? (
@@ -140,6 +146,13 @@ export function ManualDialog({ workflowId, trigger, schema, onClose }: ManualDia
             </pre>
           </details>
         ) : null}
+        <div className="relative rounded-w border border-w-line pb-1.5">
+          {attachments.tray}
+          <div className="flex items-center gap-1.5 px-1.5 pt-1.5 text-[12.5px] text-w-fg-3">
+            {attachments.button}
+            {t('attachment.hint')}
+          </div>
+        </div>
         {create.isError ? <Alert>{errorText(t, create.error)}</Alert> : null}
       </form>
     </Dialog>

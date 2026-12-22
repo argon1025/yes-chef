@@ -60,15 +60,15 @@ export async function validateFeedback(
     const file = source.files?.find((f) => f.pointer === target.ref.path);
     if (!validLocation(location, value, file)) invalidRef();
     if (file && location.kind === 'text') {
-      let text = texts.get(file.digest);
+      let text = texts.get(file.path);
       if (text === undefined) {
         try {
-          const stream = await ctx.tasks.openFile(task, file, { start: 0, end: 65535 });
-          text = await new Response(stream).text();
+          const { open } = await ctx.tasks.openFile(task, file.path);
+          text = await new Response(await open({ start: 0, end: 65535 })).text();
         } catch {
           invalidRef();
         }
-        texts.set(file.digest, text);
+        texts.set(file.path, text);
       }
       if (text.slice(location.start, location.end) !== location.quote) invalidRef();
     }

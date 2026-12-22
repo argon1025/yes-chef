@@ -1,7 +1,16 @@
+import { join } from 'node:path';
 import { CoreError, diagnostic, type Diagnostic } from '../../errors.js';
 import { defined, type JsonValue } from '../../json.js';
 import type { StatusNotice } from '../../nodes/types.js';
-import type { ResultFile, CurrentRun, TaskEventBody, TaskEventInput, TaskRecord, TaskState } from '../../records.js';
+import type {
+  ResultFile,
+  CurrentRun,
+  StoredFile,
+  TaskEventBody,
+  TaskEventInput,
+  TaskRecord,
+  TaskState,
+} from '../../records.js';
 import { summarizeEvent } from '../last-event.js';
 import type { Semaphore } from '../semaphore.js';
 import type { Runtime, Execution } from '../runtime.js';
@@ -146,6 +155,11 @@ export function taskPlan(ctx: TaskContext, id: string) {
         ok: false as const,
         error: diagnostic('PLAN_UNAVAILABLE', 'The execution plan is missing or unreadable. Start a new task.'),
       };
+}
+
+/** Records keep paths relative to the workspace. Agents and plugins need absolute ones. */
+export function attachedPaths(ctx: TaskContext, id: string, files: readonly StoredFile[] = []) {
+  return files.map((file) => join(ctx.tasks.workspaceDir(id), file.path));
 }
 
 export function requireTask(ctx: TaskContext, id: string): TaskRecord {

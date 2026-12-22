@@ -16,6 +16,7 @@ import { createLists } from './lists.js';
 import { createPlugins } from './plugins.js';
 import { recover } from './tasks/recovery.js';
 import type { Engine, EngineDeps } from './ports.js';
+import { readable } from './files.js';
 import { createWorkflows } from './workflows.js';
 
 export function createEngine(deps: EngineDeps): Engine {
@@ -134,6 +135,7 @@ export function createEngine(deps: EngineDeps): Engine {
       return config;
     },
     listAgents,
+    getAgentUsage: runtime.getAgentUsage,
     ...plugins.api,
     ...workflows.api,
     listTasks(filter = {}) {
@@ -147,21 +149,9 @@ export function createEngine(deps: EngineDeps): Engine {
         .reverse();
     },
     getTask: (id) => ({ ...detail(id), definition: tasks.plan(id) }),
-    getTaskFile(id, run, fileID) {
-      const file = tasks.resultFile(id, run, fileID);
-      const unavailable = () =>
-        new CoreError('NOT_FOUND', diagnostic('FILE_UNAVAILABLE', 'This output file is unavailable.'));
-      if (!file) throw unavailable();
-      return {
-        file,
-        async open(range) {
-          try {
-            return await tasks.openFile(id, file, range);
-          } catch {
-            throw unavailable();
-          }
-        },
-      };
+    async getTaskFile(id, path) {
+      requireTask(ctx, id);
+      return readable(tasks.openFile(id, path));
     },
 
     // Calling CLI inside a node is only valid for agent nodes. Plugin nodes use `ctx.task` to handle the task.
@@ -183,11 +173,11 @@ export function createEngine(deps: EngineDeps): Engine {
       const events = await tasks.events(id, after);
       return limit === undefined ? events : events.slice(0, limit);
     },
-    createTask: (workflow, request) => callTrigger(triggers, workflow, { ...request, caller: 'ui' }),
+    createTask: (workflow, request, uploads) => callTrigger(triggers, workflow, { ...request, caller: 'ui', uploads }),
     triggerByCli: (workflow, input) => callTrigger(triggers, workflow, { caller: 'cli', input }),
 
-    sendMessage: (task, run, text, display) =>
-      act(task, (record) => human.sendMessage(ctx, record, run, text, display)),
+    sendMessage: (task, run, text, display, uploads) =>
+      act(task, (record) => human.sendMessage(ctx, record, run, text, display, uploads)),
     answerApproval: (task, approval, reply) => act(task, (record) => answerApproval(ctx, record, approval, reply)),
     proceed: (task, run) => act(task, (record) => human.proceed(ctx, record, run)),
     rerun: (task) => act(task, (record) => human.rerun(ctx, record)),

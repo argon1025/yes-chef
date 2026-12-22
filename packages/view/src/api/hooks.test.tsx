@@ -18,6 +18,7 @@ import { withClient } from '../test/query';
 import { ApiRequestError } from './client';
 import {
   useA2uiCatalog,
+  useAgentUsage,
   useAgents,
   useAnswerApproval,
   useChats,
@@ -77,6 +78,32 @@ const DETAIL: WorkflowDetail = {
 };
 
 describe('returns task hook', () => {
+  it('rediscovers account limits on a manual agent refresh without a duplicate initial read', async () => {
+    const usage = 'GET /api/agents/codex/usage';
+    const report = {
+      windows: [{ minutes: 300, usedPercent: 18, resetsAt: null }],
+    };
+    let connected = false;
+    const requests = stubFetch({
+      'GET /api/agents': [],
+      [usage]: () => (connected ? report : null),
+    });
+    const { result } = render(() => ({
+      limits: useAgentUsage('codex'),
+      agents: useAgents(),
+    }));
+    await waitFor(() => expect(result.current.limits.data).toBeNull());
+    await waitFor(() => expect(result.current.agents.isSuccess).toBe(true));
+    connected = true;
+    await act(async () => {
+      await result.current.agents.refetch();
+    });
+    await waitFor(() => expect(result.current.limits.data).toEqual(report));
+    expect(requests.filter(({ url }) => url.endsWith('/usage'))).toHaveLength(
+      2,
+    );
+  });
+
   it.each<[string, () => { data: unknown }, string, readonly unknown[]]>([
     ['useConfig', () => useConfig(), 'GET /api/config', queryKeys.config],
     ['useAgents', () => useAgents(), 'GET /api/agents', queryKeys.agents],

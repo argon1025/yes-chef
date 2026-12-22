@@ -13,11 +13,12 @@ import { startNode } from './run.js';
 import { initialTitle, inputText } from '../task-title.js';
 import type { CreateTaskRequest } from '../contracts.js';
 import type { EngineDeps } from '../ports.js';
+import type { Upload } from '../../records.js';
 
 type TriggerContext = TaskContext & WorkflowExecution & { lists: Pick<EngineDeps['lists'], 'get'> };
 
 type TriggerRequest =
-  | ({ caller: 'ui' } & CreateTaskRequest)
+  | ({ caller: 'ui'; uploads?: readonly Upload[] } & CreateTaskRequest)
   | { caller: 'cli'; input: JsonValue }
   | { caller: 'schedule'; trigger: string; selection?: ScheduledSelection };
 
@@ -136,6 +137,12 @@ async function prepareTask(ctx: TriggerContext, workflow: string, request: Trigg
   const trigger = pickTrigger(workflow, definition, request);
   const mode = definition.taskMode ?? 'each';
   const batch = mode === 'batch';
+  const uploads = request.caller === 'ui' ? request.uploads : undefined;
+  if (trigger.from && uploads?.length)
+    throw new CoreError(
+      'INVALID',
+      diagnostic('ATTACHMENTS_NOT_SUPPORTED', 'Cannot attach files to a task created from a list.'),
+    );
   const items = await selectedItems(ctx, workflow, trigger, request, batch);
   // Mapping and validation are performed per item, and only after that, tasks are grouped together.
   const supplied = request.caller === 'schedule' ? undefined : request.input;
@@ -157,8 +164,8 @@ async function prepareTask(ctx: TriggerContext, workflow: string, request: Trigg
     createdAt: now,
     updatedAt: now,
   };
-  await ctx.tasks.create(task, definition);
-  return task;
+  await ctx.tasks.create(task, definition, uploads);
+  return ctx.tasks.get(id) ?? task;
 }
 
 export async function callTrigger(ctx: TriggerContext, workflow: string, request: TriggerRequest): Promise<TaskRecord> {

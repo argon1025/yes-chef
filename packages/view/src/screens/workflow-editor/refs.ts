@@ -139,7 +139,7 @@ export function refOptions(
       option(
         ref,
         t(`builtin.${ref}.hint`),
-        ref === '$history'
+        ref === '$history' || ref === '$task.attachments'
           ? { type: 'array' }
           : ref === '$round.number'
             ? { type: 'integer' }

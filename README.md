@@ -66,6 +66,13 @@ Combine text and files from different steps or rounds in a format you define. No
 </details>
 
 <details>
+<summary><strong>Files</strong> · Choose, drop or paste</summary>
+
+Choose or drop files, or paste images, in assistant chats, messages to a running agent, and manual task forms. Each request accepts up to 50 MB. Deleting the chat or task also deletes its attachments.
+
+</details>
+
+<details>
 <summary><strong>Agents</strong> · Assign roles and reuse sessions</summary>
 
 ![One pull request waits for a reply while another moves from code review to test coverage](docs/assets/readme/workflow-live.gif)
@@ -92,7 +99,7 @@ Combine text and files from different steps or rounds in a format you define. No
 
 Install and sign in to your agent CLI (`claude` or `codex`).
 
-- **macOS** Download the DMG for your Mac from [v0.0.3 beta](https://github.com/argon1025/yes-chef/releases/tag/v0.0.3) and drag Yes Chef to Applications.
+- **macOS** Download the DMG for your Mac from [v0.0.4 beta](https://github.com/argon1025/yes-chef/releases/tag/v0.0.4) and drag Yes Chef to Applications.
 - **From source** Install Node.js 24+ and pnpm 10.16+, then run the commands below.
 
 ```sh

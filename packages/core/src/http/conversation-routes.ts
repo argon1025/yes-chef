@@ -4,7 +4,7 @@ import { z } from 'zod';
 import type { HumanAction, TaskStatus } from '../api-types.js';
 import type { ConversationApi } from '../engine/types.js';
 import { defined } from '../json.js';
-import { body, flag, text } from './body.js';
+import { body, bodyWithFiles, flag, text, uploadLimit } from './body.js';
 import { registerFileRoutes } from './file-routes.js';
 import { BadRequest } from './errors.js';
 
@@ -50,9 +50,9 @@ export function registerConversationRoutes(app: Hono, engine: ConversationApi) {
     if (limit !== undefined && !/^[1-9]\d*$/.test(limit)) throw new BadRequest('limit must be a positive integer.');
     return c.json(await engine.getTaskEvents(c.req.param('id'), cursor, ...(limit ? [Number(limit)] : [])));
   });
-  app.post('/api/tasks/:id/message', async (c) => {
-    const { run, text, display } = await body(c, message);
-    return c.json(await engine.sendMessage(c.req.param('id'), run, text, display));
+  app.post('/api/tasks/:id/message', uploadLimit, async (c) => {
+    const { data, uploads } = await bodyWithFiles(c, message);
+    return c.json(await engine.sendMessage(c.req.param('id'), data.run, data.text, data.display, ...uploads));
   });
   app.post('/api/tasks/:id/proceed', async (c) =>
     c.json(await engine.proceed(c.req.param('id'), (await body(c, z.strictObject({ run: text }))).run)),
@@ -79,12 +79,16 @@ export function registerConversationRoutes(app: Hono, engine: ConversationApi) {
   }
 
   app.get('/api/chats', (c) => c.json(engine.listChats()));
-  app.post('/api/chats', async (c) => c.json(await engine.createChat(await body(c, chat))));
+  app.post('/api/chats', uploadLimit, async (c) => {
+    const { data, uploads } = await bodyWithFiles(c, chat);
+    return c.json(await engine.createChat(data, ...uploads));
+  });
   app.get('/api/chats/:id', (c) => c.json(engine.getChat(c.req.param('id'))));
   app.get('/api/chats/:id/events', async (c) => c.json(await engine.getChatEvents(c.req.param('id'), after(c))));
-  app.post('/api/chats/:id/message', async (c) =>
-    c.json(await engine.sendChatMessage(c.req.param('id'), await body(c, chatMessage))),
-  );
+  app.post('/api/chats/:id/message', uploadLimit, async (c) => {
+    const { data, uploads } = await bodyWithFiles(c, chatMessage);
+    return c.json(await engine.sendChatMessage(c.req.param('id'), data, ...uploads));
+  });
   app.post('/api/chats/:id/interrupt', async (c) => c.json(await engine.interruptChat(c.req.param('id'))));
   app.delete('/api/chats/:id', async (c) => {
     await engine.deleteChat(c.req.param('id'));

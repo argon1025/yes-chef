@@ -44,7 +44,7 @@ function record(number: number): RunRecord {
         id,
         name: 'Card',
         filename: 'card.png',
-        digest: id,
+        path: 'output/' + id + '/card.png',
         size: 20,
         pointer: '/art/0',
         mediaType: 'image/png',
@@ -95,7 +95,7 @@ describe('Compose', () => {
     const page = within(screen.getByRole('region', { name: '미리보기' }));
     expect(page.getByRole('img', { name: 'Card · card.png' })).toHaveAttribute(
       'src',
-      '/api/tasks/t1/runs/r2/files/f2',
+      '/api/tasks/t1/workspace/file?path=output%2Ff2%2Fcard.png',
     );
     expect(screen.queryByRole('textbox', { name: '코멘트 작성' })).toBeNull();
     await userEvent.click(page.getByRole('button', { name: '이전 결과물' }));

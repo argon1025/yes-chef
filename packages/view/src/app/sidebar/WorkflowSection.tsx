@@ -282,7 +282,7 @@ export function WorkflowSection({
         {!workflows.isSuccess ? (
           <ListStatus query={workflows} title={t('nav.loadFailed')} />
         ) : !groups.length && !sorted.length ? (
-          <p className="px-2.5 py-[5px] text-[12px] text-w-fg-3">{t('nav.empty')}</p>
+          <p className={compact ? 'sr-only' : 'px-2.5 py-[5px] text-[12px] text-w-fg-3'}>{t('nav.empty')}</p>
         ) : (
           <ul aria-labelledby={labelId}>
             {groups.length

@@ -1,10 +1,10 @@
 import type { QueryClient } from '@tanstack/react-query';
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { JsonSchema, TriggerDefinition } from '@yes-chef/core/api';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createQueryClient } from '../../api';
-import { json, stubFetch, type FakeRequest } from '../../test/fetch';
+import { apiError, json, stubFetch, type FakeRequest } from '../../test/fetch';
 import { renderWithClient } from '../../test/query';
 import { agentRun, task } from '../../test/records';
 import { ManualDialog } from './ManualDialog';
@@ -62,6 +62,29 @@ describe('ManualDialog', () => {
       trigger: 'manual',
       input: 'PR 123\ndescription',
     });
+  });
+
+  it('sends pasted files with the input and keeps them when the request fails', async () => {
+    const { dialog, submit, onClose, requests } = setup(
+      undefined,
+      apiError('INVALID', 'Rejected', 422),
+    );
+    const input = within(dialog).getByRole('textbox', { name: '입력' });
+    await userEvent.type(input, 'Poster');
+    fireEvent.paste(input, {
+      clipboardData: {
+        files: [new File(['pixels'], 'image.png', { type: 'image/png' })],
+        getData: () => '',
+      },
+    });
+    await userEvent.click(submit);
+    await within(dialog).findByRole('alert');
+    expect(created(requests)[0]).toMatchObject({
+      body: { trigger: 'manual', input: 'Poster' },
+      files: ['image.png'],
+    });
+    expect(onClose).not.toHaveBeenCalled();
+    expect(within(dialog).getByRole('listitem')).toHaveTextContent('image.png');
   });
 
   it('keeps line breaks, indentation and Markdown in nested string fields', async () => {

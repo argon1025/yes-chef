@@ -19,7 +19,7 @@ import { feedbackFor } from './feedback.js';
 import { inputs, openPlan, type Plan } from './plan.js';
 import { startPluginNode } from './plugin.js';
 import { countProgress } from './progress.js';
-import { fail, recordFor, record, saveTask, setStatus, type TaskContext } from './state.js';
+import { attachedPaths, fail, recordFor, record, saveTask, setStatus, type TaskContext } from './state.js';
 
 interface Completion {
   files?: ResultFile[];
@@ -141,6 +141,8 @@ async function runAgent(
         resumedEntry || refs.includes('input') || (refs.includes('$round.input') && payload === undefined)
           ? ''
           : task.input,
+      attachments:
+        resumedEntry || refs.includes('$task.attachments') ? undefined : attachedPaths(ctx, task.id, task.attachments),
       roundInput: refs.includes('$round.input') ? undefined : payload,
     });
   }

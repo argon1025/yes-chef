@@ -2,8 +2,9 @@ import type {
   EventStamp,
   TaskRecord,
   TaskPlan,
-  ResultFile,
   StoredFile,
+  Upload,
+  WorkspaceFile,
   ChatRecord,
   RunRecord,
   TaskEventInput,
@@ -21,15 +22,26 @@ export interface JournalStore<R, Input> {
   appendEvent(id: string, event: Input): Promise<Input & EventStamp>;
   events(id: string, afterSeq?: number): Promise<(Input & EventStamp)[]>;
   workspaceDir(id: string): string;
+  saveAttachments(id: string, uploads: readonly Upload[]): Promise<StoredFile[]>;
+  removeAttachments(id: string, files: readonly StoredFile[]): Promise<void>;
+  /** `path` is relative to the workspace. */
+  openFile(id: string, path: string): Promise<WorkspaceFile>;
   flush(): Promise<void>;
 }
 
+export interface OutputStage {
+  /** Copy a file from any readable location. Relative paths resolve from the workspace. */
+  add(source: string): Promise<StoredFile>;
+  /** Publish the copies, replacing an earlier declaration of the same run. */
+  commit(): Promise<void>;
+  discard(): Promise<void>;
+}
+
 export interface TaskStore extends JournalStore<TaskRecord, TaskEventInput> {
-  create(record: TaskRecord, plan?: TaskPlan): Promise<void>;
+  create(record: TaskRecord, plan?: TaskPlan, uploads?: readonly Upload[]): Promise<void>;
   plan(id: string): TaskPlan | undefined;
-  resultFile(id: string, run: string, fileID: string): ResultFile | undefined;
-  saveFile(id: string, path: string): Promise<StoredFile>;
-  openFile(id: string, file: ResultFile, range?: { start: number; end: number }): Promise<ReadableStream<Uint8Array>>;
+  /** `folder` identifies the run and round that returned the files. */
+  stageOutput(id: string, folder: string): Promise<OutputStage>;
   prepareShared(workflow: string): Promise<string>;
   runs(id: string): RunRecord[];
   appendRun(id: string, run: RunRecord): Promise<void>;

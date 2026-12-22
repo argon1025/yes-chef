@@ -40,6 +40,7 @@ export function createApp(deps: AppDeps): Hono {
   app.get('/api/config', (c) => c.json(engine.getConfig()));
   app.put('/api/config', async (c) => c.json(await engine.updateConfig(await body(c, object))));
   app.get('/api/agents', async (c) => c.json(await engine.listAgents()));
+  app.get('/api/agents/:id/usage', async (c) => c.json(await engine.getAgentUsage(c.req.param('id'))));
   registerPluginRoutes(app, engine);
   registerWorkflowRoutes(app, engine);
   registerConversationRoutes(app, engine);

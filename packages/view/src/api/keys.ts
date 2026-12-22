@@ -5,6 +5,7 @@ export const queryKeys = {
   health: ['health'] as const,
   config: ['config'] as const,
   agents: ['agents'] as const,
+  agentUsage: { all: ['agent-usage'] as const, detail: (id: string) => ['agent-usage', id] as const },
   plugins: ['plugins'] as const,
   pluginList: (language?: Language) => ['plugins', language ?? null] as const,
   markets: ['plugin-markets'] as const,

@@ -42,6 +42,8 @@ export async function prepareWorkflowShared(workflowsDir: string, workflow: stri
 
 const codeOf = (error: unknown) => (error as NodeJS.ErrnoException | null)?.code;
 
+export const isErrorCode = (error: unknown, code: string) => codeOf(error) === code;
+
 export function isAbsent(error: unknown) {
   return codeOf(error) === 'ENOENT' || codeOf(error) === 'ENOTDIR';
 }

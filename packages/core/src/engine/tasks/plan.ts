@@ -7,7 +7,7 @@ import { localTimestamp } from '../local-time.js';
 import { problems } from '../problems.js';
 import { activeRuns, valueLookup, historyEntries } from './journal.js';
 import { feedbackFor } from './feedback.js';
-import { fail, taskPlan, type TaskContext } from './state.js';
+import { attachedPaths, fail, taskPlan, type TaskContext } from './state.js';
 
 export type Plan = { graph: WorkflowGraph; path: RunRecord[]; runs: RunRecord[] };
 
@@ -66,6 +66,7 @@ export async function inputs(
     '$task.title': task.title,
     '$task.id': task.id,
     '$task.createdAt': localTimestamp(task.createdAt),
+    '$task.attachments': attachedPaths(ctx, task.id, task.attachments),
     '$workflow.name': graph.definition.name,
     '$node.name': node.name,
     '$trigger.on': task.trigger.on,

@@ -16,6 +16,8 @@ interface NodeStartInfo {
    */
   previous?: { node: string; result: JsonValue; hasFiles?: boolean };
   roundInput?: JsonValue;
+  /** Absolute paths of the files sent with the task input. */
+  attachments?: string[];
   prompt: string;
 }
 
@@ -36,12 +38,21 @@ function sections(...parts: (string | null | undefined)[]): string {
   return parts.filter(Boolean).join('\n\n');
 }
 
+function attachmentText(paths: readonly string[] | undefined) {
+  if (!paths?.length) return;
+  return sections(
+    '## Attached files',
+    paths.map((path) => '- ' + path).join('\n'),
+    'Open these read-only files with local file tools before you respond. Copy a file before editing it.',
+  );
+}
+
 function contractText({ workflow, node, output, inLoop }: NodeContract) {
   return sections(
     `Node metadata\n${JSON.stringify({ workflow, node })}`,
     output ? `## Output schema\n\n${jsonBlock(producerSchema(output))}` : 'Output: plain text',
     output && hasFiles(output)
-      ? 'For files return a workspace-relative path and optional name. Omit id. Never modify captured .results files.'
+      ? 'For files return a path and optional name. Omit id. Save files wherever the task asks, or in the working directory by default. Relative paths resolve from the working directory. Never write to its output or attachments folders.'
       : undefined,
     inLoop
       ? 'Repeat the complete node task on every round. Feedback identifies what to change. Submit a complete result matching the same output schema, never a patch. Array sizes are governed only by the schema. Use `yes-chef context` for the current round, `yes-chef task --round <n>` for the steps of an earlier round or `yes-chef task --history` for completed results.'
@@ -76,14 +87,18 @@ ${a2uiSnippet}`,
     return sections(
       info.prompt,
       info.input !== '' ? `## Input\n${formatValue(info.input)}` : undefined,
+      attachmentText(info.attachments),
       info.previous &&
         `## Previous result from ${JSON.stringify(info.previous.node)}\n${formatValue(info.previous.result)}`,
       info.previous?.hasFiles
-        ? 'File paths in the previous result are read-only snapshots relative to the current working directory. Read them directly with local file tools. The task command returns JSON metadata, not file contents.'
+        ? 'File paths in the previous result are read-only copies. Read them directly with local file tools. The task command returns JSON metadata, not file contents.'
         : undefined,
       info.roundInput === undefined ? undefined : `## Current request\n${formatValue(info.roundInput)}`,
     );
   },
+
+  /** Add the files a user sent to the message they belong to. */
+  message: (text: string, attachments?: readonly string[]) => sections(text, attachmentText(attachments)),
 
   stopReminder:
     'Declare before stopping. Send the result to `yes-chef done` on stdin, or write your question in your reply and run `yes-chef ask`.',

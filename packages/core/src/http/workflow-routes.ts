@@ -1,7 +1,7 @@
 import type { Hono } from 'hono';
 import { z } from 'zod';
 import type { WorkflowApi, TriggerApi } from '../engine/types.js';
-import { body, originOf, text, value, object } from './body.js';
+import { body, bodyWithFiles, originOf, text, uploadLimit, value, object } from './body.js';
 
 const workflow = z.object({ definition: value });
 const create = workflow.extend({ id: text.optional() });
@@ -32,9 +32,10 @@ export function registerWorkflowRoutes(app: Hono, engine: WorkflowApi & TriggerA
     await engine.deleteTaskHistory(c.req.param('id'), taskIds);
     return c.body(null, 204);
   });
-  app.post('/api/workflows/:id/tasks', async (c) =>
-    c.json(await engine.createTask(c.req.param('id'), await body(c, task))),
-  );
+  app.post('/api/workflows/:id/tasks', uploadLimit, async (c) => {
+    const { data, uploads } = await bodyWithFiles(c, task);
+    return c.json(await engine.createTask(c.req.param('id'), data, ...uploads));
+  });
   app.post('/api/workflows/:id/trigger', async (c) => {
     const { input } = await body(c, object);
     return c.json(await engine.triggerByCli(c.req.param('id'), input ?? null));

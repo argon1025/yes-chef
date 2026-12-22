@@ -20,7 +20,7 @@ export async function declareTask(ctx: TaskContext, run: string, command: Declar
     if (!proc.turn.active || task?.current?.run !== run) throw runNotFound(run);
     let declaration: NonNullable<AgentProc['declaration']> = { state: 'ask' };
     if (command.state === 'done') {
-      // Snapshots are captured before acknowledgment and stay attached to a recovery declaration.
+      // Returned files are copied before acknowledgment and stay attached to a recovery declaration.
       const read = readAgentNode(ctx, task.id, proc.node);
       if (!proc.turn.active) throw runNotFound(run);
       if (!read.ok) reject(ctx, proc, read.error);
@@ -42,7 +42,7 @@ export async function declareTask(ctx: TaskContext, run: string, command: Declar
             }),
           );
         }
-        const capture = await captureOutput(ctx, task.id, node.output, parsed.value);
+        const capture = await captureOutput(ctx, task.id, task.current, node.output, parsed.value);
         if (!proc.turn.active) throw runNotFound(run);
         if (!capture.ok) reject(ctx, proc, capture.error);
         declaration = defined({ state: 'done' as const, result: capture.result, files: capture.files });

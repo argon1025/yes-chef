@@ -27,6 +27,7 @@ export const BUILTIN_REFS = [
   '$task.title',
   '$task.id',
   '$task.createdAt',
+  '$task.attachments',
   '$workflow.name',
   '$node.name',
   '$trigger.on',

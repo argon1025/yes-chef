@@ -9,6 +9,7 @@ import { PageLink, ChatsLink } from './Links';
 import { ConnectionIndicator, UpdateIndicator } from '../indicators';
 import { WorkflowSection } from './WorkflowSection';
 import { WorkflowSearch } from './WorkflowSearch';
+import { AgentUsageBar } from './AgentUsageBar';
 import { summarizeTasks } from './tasks';
 import './sidebar.css';
 
@@ -103,6 +104,7 @@ export function Sidebar() {
       <div className="mx-2.5 grid shrink-0 gap-0.5 border-t border-w-line pt-2 short:gap-0 short:pt-1">
         <PageLink name="settings" current={page === 'settings'} />
         <PageLink name="plugins" current={page === 'plugins' || page === 'plugin'} />
+        <AgentUsageBar compact={compact} />
         <div className="w-side-statusbar mx-[5px] mt-1.5 flex items-center gap-1 border-t border-w-line pt-2 pl-1.5 short:mt-1 short:pt-1">
           <ConnectionIndicator />
           <UpdateIndicator />

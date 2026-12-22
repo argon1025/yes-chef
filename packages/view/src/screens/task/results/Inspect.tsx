@@ -1,5 +1,6 @@
 import { Activity, createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { matches, resultItems, type Source } from './source';
+import { FileWorkspace } from '../../../files';
 import { useT } from '../../../i18n';
 import { IconButton, Icons } from '../../../ui';
 import { Viewer } from './Viewer';
@@ -27,7 +28,9 @@ export function ResultPreviews({ task, children }: { task: string; children: Rea
   return (
     <>
       <Activity mode={opened ? 'hidden' : 'visible'}>
-        <Inspection value={inspect}>{children}</Inspection>
+        <FileWorkspace owner="tasks" id={task}>
+          <Inspection value={inspect}>{children}</Inspection>
+        </FileWorkspace>
       </Activity>
       {opened && <Inspect task={task} initial={opened} back={close} />}
     </>

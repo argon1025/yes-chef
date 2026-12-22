@@ -47,10 +47,11 @@ export function TaskView({ detail, definition, page }: TaskViewProps) {
   const review = pending?.review;
   const composition = pending?.composition;
   // When a node changes in the conversation, do not resend the previous draft to a new agent.
-  const [draft, setDraft] = useState({ run, text: '' });
+  const [draft, setDraft] = useState<{ run: string | null; text: string; files: File[] }>({ run, text: '', files: [] });
+  const own = draft.run === run ? draft : { text: '', files: [] };
   const [work, setWork] = useState<CompositionDraft>();
   const [feedback, setFeedback] = useState<FeedbackDraft>();
-  const previousDraft = draft.run !== run && draft.text.trim() !== '';
+  const previousDraft = draft.run !== run && (draft.text.trim() !== '' || draft.files.length > 0);
   const [selected, setSelected] = useState<string | null>(null);
   const timeline = useMemo(
     () => buildTimeline(events.data ?? [], { run, approval: approval?.id ?? null, canMessage }),
@@ -199,19 +200,28 @@ export function TaskView({ detail, definition, page }: TaskViewProps) {
                       <Composer
                         compact
                         renderPreview={renderMarkdownPreview}
-                        draft={draft.run === run ? draft.text : ''}
-                        onDraft={(text) => setDraft({ run, text })}
+                        draft={own.text}
+                        onDraft={(text) => setDraft((old) => ({ run, text, files: old.run === run ? old.files : [] }))}
+                        files={own.files}
+                        onFiles={(change) =>
+                          setDraft((old) => {
+                            const { text, files } = old.run === run ? old : { text: '', files: [] };
+                            return { run, text, files: typeof change === 'function' ? change(files) : change };
+                          })
+                        }
                         top={
                           previousDraft ? (
                             <div className="col-span-full mb-1 flex items-center justify-between gap-2 border-b border-b-w-line px-1.5 pt-[3px] pb-1.5 text-[12px] text-w-fg-2">
                               <span>{t('task.previousDraft')}</span>
-                              <Button variant="quiet" onClick={() => setDraft({ run, text: draft.text })}>
+                              <Button variant="quiet" onClick={() => setDraft({ ...draft, run })}>
                                 {t('task.restoreDraft')}
                               </Button>
                             </div>
                           ) : null
                         }
-                        onSend={(text, onSent) => sendMessage({ id: task.id, run: run!, text }, { onSuccess: onSent })}
+                        onSend={(text, files, onSent) =>
+                          sendMessage({ id: task.id, run: run!, text, files }, { onSuccess: onSent })
+                        }
                         sending={send.isPending}
                         error={send.error}
                       />

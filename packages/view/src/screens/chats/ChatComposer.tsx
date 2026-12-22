@@ -20,10 +20,10 @@ interface ChatComposerProps {
   fixedModel?: boolean;
   onChange(patch: Partial<Selection>): void;
   optionHint?: string;
-  onSend(message: ChatMessageRequest, onSent: () => void): void;
+  onSend(message: ChatMessageRequest & { files: readonly File[] }, onSent: () => void): void;
   sending: boolean;
   error: unknown;
-  disabled?: boolean;
+  unavailableMessage?: string;
   end?: ReactNode;
 }
 
@@ -37,11 +37,13 @@ export function ChatComposer({
   fixedModel,
   onChange,
   optionHint,
+  unavailableMessage,
   onSend,
   ...status
 }: ChatComposerProps) {
   const t = useT();
   const [draft, setDraft] = useState('');
+  const [files, setFiles] = useState<File[]>([]);
   const input = useRef<HTMLTextAreaElement>(null);
   useImperativeHandle(
     suggest,
@@ -67,9 +69,9 @@ export function ChatComposer({
     );
   }
 
-  function submit(text: string, clear: () => void) {
+  function submit(text: string, files: readonly File[], clear: () => void) {
     const ids = targets.map(({ id }) => id);
-    onSend(ids.length ? { text, workflows: ids } : { text }, () => {
+    onSend(ids.length ? { text, files, workflows: ids } : { text, files }, () => {
       clear();
       setTargets([]);
     });
@@ -94,6 +96,7 @@ export function ChatComposer({
       onSelect: () => {},
     });
   const option = (key: AgentOption) => {
+    if (!agent && !fixedModel) return null;
     const { label, ...options } = agentOption(t, agent, key);
     const value = selection[key];
     return (
@@ -110,7 +113,7 @@ export function ChatComposer({
   };
   const tools = (
     <>
-      {items.length > 0 && (
+      {!unavailableMessage && items.length > 0 && (
         <Menu
           label={t('screen.chat.addWorkflow')}
           labelIcon={<Icons.Plus size={14} />}
@@ -124,7 +127,7 @@ export function ChatComposer({
       {option('permission')}
     </>
   );
-  const top = targets.length > 0 && (
+  const top = !unavailableMessage && targets.length > 0 && (
     <TargetChips
       items={workflows.items}
       targets={targets}
@@ -135,12 +138,16 @@ export function ChatComposer({
     <Composer
       {...status}
       inputRef={input}
-      draft={draft}
+      draft={unavailableMessage ? '' : draft}
       onDraft={setDraft}
+      files={files}
+      onFiles={setFiles}
       onSend={submit}
       top={top}
       tools={tools}
-      placeholder={t('screen.chat.placeholder')}
+      disabled={!!unavailableMessage}
+      sendDisabled={!selection.model}
+      placeholder={unavailableMessage ?? t('screen.chat.placeholder')}
     />
   );
 }

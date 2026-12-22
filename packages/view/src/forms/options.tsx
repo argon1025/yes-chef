@@ -1,10 +1,21 @@
 import type { AgentInfo, Option } from '@yes-chef/core/api';
 import { useT, type Translate } from '../i18n';
+import { Button, Icons } from '../ui';
 
 export type AgentOption = 'model' | 'permission';
 
 export function isUsable(agent: AgentInfo) {
   return agent.status === 'available' && agent.models.length > 0;
+}
+
+export function AgentRefresh({ query }: { query: { isFetching: boolean; refetch(): unknown } }) {
+  const t = useT();
+  return (
+    <Button variant="quiet" className="self-start" disabled={query.isFetching} onClick={() => void query.refetch()}>
+      <Icons.RefreshCw size={13} className={query.isFetching ? 'motion-safe:animate-spin' : undefined} />
+      {t('agent.refresh')}
+    </Button>
+  );
 }
 
 export function agentStatus(t: Translate, agent: AgentInfo) {

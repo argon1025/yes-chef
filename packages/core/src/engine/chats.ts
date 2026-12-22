@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import { problems } from './problems.js';
 import { prompts } from '../prompts/index.js';
 import { AgentTurn, type TurnEnd } from './turn.js';
@@ -6,10 +7,11 @@ import type { ChatMessageRequest } from './contracts.js';
 import type { ChatNotice } from '../nodes/types.js';
 import { CoreError, diagnostic, type Diagnostic } from '../errors.js';
 import { byRecentChat } from '../order.js';
-import type { ChatEventBody, ChatRecord, ChatWorkflowRef } from '../records.js';
+import type { ChatEventBody, ChatRecord, ChatWorkflowRef, StoredFile } from '../records.js';
 import type { Execution, Runtime } from './runtime.js';
 import { chargeSession } from './cost.js';
 import { cleanTitle } from './task-title.js';
+import { readable } from './files.js';
 import { type ChatApi } from './types.js';
 import type { EngineDeps } from './ports.js';
 
@@ -132,11 +134,13 @@ export function createChats(ctx: ChatServices, store: EngineDeps['chats']): Chat
     else notify(chat, 'error', { error });
   }
 
-  function deliver(chat: ChatRecord, text: string, targets: ChatWorkflowRef[]) {
+  function deliver(chat: ChatRecord, text: string, targets: ChatWorkflowRef[], attachments?: StoredFile[]) {
     const { id, agent } = chat;
     const live = procs.get(id);
-    record(id, targets.length ? { kind: 'user', text, workflows: targets } : { kind: 'user', text }, live?.session);
-    const message = targets.length ? `${text}\n\n${prompts.chatTargets(targets)}` : text;
+    const workflows = targets.length ? targets : undefined;
+    record(id, defined({ kind: 'user' as const, text, workflows, attachments }), live?.session);
+    const paths = attachments?.map((file) => join(store.workspaceDir(id), file.path));
+    const message = prompts.message(workflows ? `${text}\n\n${prompts.chatTargets(workflows)}` : text, paths);
     if (live) return live.send(message);
     if (ctx.signal.aborted) return;
 
@@ -212,7 +216,12 @@ export function createChats(ctx: ChatServices, store: EngineDeps['chats']): Chat
         return store.events(id, after);
       },
 
-      async createChat(request) {
+      async getChatFile(id, path) {
+        requireChat(id);
+        return readable(store.openFile(id, path));
+      },
+
+      async createChat(request, uploads) {
         if (
           !request.agent?.trim() ||
           !request.model?.trim() ||
@@ -236,20 +245,28 @@ export function createChats(ctx: ChatServices, store: EngineDeps['chats']): Chat
         applyPermission(chat, request);
         return ctx.lock(chatLock(id), async () => {
           await store.create(chat);
+          let attachments: StoredFile[] | undefined;
+          try {
+            if (uploads?.length) attachments = await store.saveAttachments(id, uploads);
+          } catch (error) {
+            await store.remove(id);
+            throw error;
+          }
           ctx.emit({ type: 'chat', chat: structuredClone(chat) });
-          deliver(chat, request.text, targets);
+          deliver(chat, request.text, targets, attachments);
           return requireChat(id);
         });
       },
 
-      sendChatMessage(id, request) {
+      sendChatMessage(id, request, uploads) {
         // When reading the target workflow, it checks the queue of the same conversation to ensure the later
         // message is not delivered prematurely.
         return act(id, async (chat) => {
           const targets = await prepareMessage(request);
+          const attachments = uploads?.length ? await store.saveAttachments(id, uploads) : undefined;
           // The modified permission mode is applied starting from the next launched process.
           if (applyPermission(chat, request) && procs.has(id)) save(chat);
-          deliver(chat, request.text, targets);
+          deliver(chat, request.text, targets, attachments);
         });
       },
 

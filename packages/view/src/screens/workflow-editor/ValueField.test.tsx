@@ -216,7 +216,7 @@ describe('returns text input field for ValueField', () => {
       expect.stringContaining('Code review'),
     ]);
     expect(groups[0]).toHaveTextContent('직전 노드');
-    expect(within(groups[2]!).getAllByRole('option')).toHaveLength(13);
+    expect(within(groups[2]!).getAllByRole('option')).toHaveLength(14);
     // Condition nodes do not produce results, so there is none
     expect(list).not.toHaveTextContent('Is it mine');
     expect(
@@ -808,7 +808,7 @@ describe('PromptField: agent node prompt', () => {
     const groups = within(list).getAllByRole('group');
     expect(groups[0]).toHaveTextContent('정리');
     expect(groups[0]).toHaveTextContent('직전 노드');
-    expect(within(groups[2]!).getAllByRole('option')).toHaveLength(13);
+    expect(within(groups[2]!).getAllByRole('option')).toHaveLength(14);
     expect(list).not.toHaveTextContent('Is it mine');
   });
 });

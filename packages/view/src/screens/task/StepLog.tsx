@@ -6,7 +6,7 @@ import type { TaskRecord, TaskEvent, WorkflowDefinition } from '@yes-chef/core/a
 import { useMemo, type ReactNode } from 'react';
 import { useT } from '../../i18n';
 import { Icons } from '../../ui';
-import { stepRows, type Step } from './steps';
+import { stepRows, type Step, type StepInputEvent } from './steps';
 import { StepInput, StepValue, Result } from './StepValue';
 import { TimelineRows, type SurfaceAction } from '../../conversation/Timeline';
 import { ConversationLog } from '../../conversation';
@@ -72,6 +72,7 @@ export function StepLog({ step, next, onSelect, definition, task, live, onAction
           icon={Icons.Flag}
           value={task.input}
           note={taskTriggerText(task.trigger, t)}
+          files={task.attachments}
         />
       )}
       {input?.kind === 'switch' ? (
@@ -83,7 +84,7 @@ export function StepLog({ step, next, onSelect, definition, task, live, onAction
           onSelect={onSelect}
         />
       ) : input ? (
-        <StepInput event={input} />
+        <StepInput event={input} files={promptFiles(input, task)} />
       ) : !trigger && !notice && record && step.type !== 'end' ? (
         <p className="text-w-fg-3">{t('task.noInput')}</p>
       ) : null}
@@ -128,6 +129,11 @@ export function StepLog({ step, next, onSelect, definition, task, live, onAction
       <StepHistory rows={history} />
     </ConversationLog>
   );
+}
+
+/** A prompt lists the paths of the task's files only when the node received them. */
+function promptFiles(input: StepInputEvent, { attachments }: TaskRecord) {
+  return input.kind === 'prompt' ? attachments?.filter((file) => input.text.includes(file.path)) : undefined;
 }
 
 export function StepHistory({ rows }: { rows: ReturnType<typeof stepRows>['history'] }) {

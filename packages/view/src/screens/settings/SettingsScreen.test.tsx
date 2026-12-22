@@ -248,7 +248,7 @@ describe('SettingsScreen: language', () => {
 });
 
 describe('displays agent settings in SettingsScreen', () => {
-  it('provides agent-specific state and reconfirmation instead of default model settings', async () => {
+  it('keeps a list refresh action when one provider still needs login', async () => {
     const requests = setup({
       agents: [
         agentInfo(),
@@ -265,9 +265,45 @@ describe('displays agent settings in SettingsScreen', () => {
     expect(agents.getByText('로그인 필요')).toBeInTheDocument();
     expect(agents.queryByRole('combobox')).not.toBeInTheDocument();
     await userEvent.click(
-      agents.getByRole('button', { name: '에이전트 다시 확인' }),
+      agents.getByRole('button', { name: '에이전트 상태 새로고침' }),
     );
     expect(saved(requests)).toEqual([]);
+  });
+
+  it('shows why each unavailable agent failed', async () => {
+    const error = (message: string) => ({ code: 'AGENT_DISCOVERY', message });
+    setup({
+      agents: [
+        agentInfo({
+          status: 'login-required',
+          models: [],
+          error: error('Sign in to Claude Code. (tokenSource: none)'),
+        }),
+        agentInfo({
+          id: 'other',
+          name: 'Other',
+          status: 'error',
+          models: [],
+          error: error('Process exited with code 1'),
+        }),
+      ],
+    });
+    const agents = within(await section('에이전트'));
+    expect(await agents.findByText('로그인 필요')).toBeInTheDocument();
+    expect(
+      agents.getByText('Sign in to Claude Code. (tokenSource: none)'),
+    ).toBeInTheDocument();
+    expect(agents.getByText('모델 조회 실패')).toBeInTheDocument();
+    expect(agents.getByText('Process exited with code 1')).toBeInTheDocument();
+  });
+
+  it('hides refresh when every agent is usable', async () => {
+    setup();
+    const agents = within(await section('에이전트'));
+    await agents.findByText('모델 2개');
+    expect(
+      agents.queryByRole('button', { name: '에이전트 상태 새로고침' }),
+    ).toBeNull();
   });
 
   it('shows error message in the area when agent list fails to load', async () => {
@@ -289,6 +325,7 @@ describe('displays agent settings in SettingsScreen', () => {
     expect(await within(agents).findByRole('alert')).toHaveTextContent(
       'Adapter error',
     );
+    expect(within(agents).getAllByRole('button')).toHaveLength(1);
   });
 });
 

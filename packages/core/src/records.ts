@@ -17,13 +17,24 @@ import type { JsonValue } from './json.js';
 export type TaskPlan = WorkflowDefinition;
 
 export interface StoredFile {
+  /** Relative to the workspace of the task or conversation that owns the file. */
+  path: string;
   filename: string;
   size: number;
   mediaType: string;
-  digest: string;
 }
 
-/** An occurrence has its own ID even when another result shares the bytes or display name. */
+export interface Upload {
+  name: string;
+  data: Uint8Array;
+}
+
+export interface WorkspaceFile {
+  file: Omit<StoredFile, 'path'>;
+  open(range?: { start: number; end: number }): Promise<ReadableStream<Uint8Array>>;
+}
+
+/** An occurrence has its own ID even when another result shares the file or display name. */
 export interface ResultFile extends StoredFile {
   id: string;
   pointer: string;
@@ -124,6 +135,8 @@ export interface TaskRecord extends Snapshot {
     selection?: { mode: TaskMode; ids: string[] };
   };
   input: JsonValue;
+  /** Files sent with the task input. Every node that receives the input receives these too. */
+  attachments?: StoredFile[];
   status: TaskStatus;
   reason?: TaskReason;
   statusMemo?: string;
@@ -172,7 +185,7 @@ export type TaskEventBody =
       sessionMode?: 'new' | 'continue';
     }
   | { kind: 'prompt'; text: string }
-  | { kind: 'user'; text: string; display?: string }
+  | { kind: 'user'; text: string; display?: string; attachments?: StoredFile[] }
   | { kind: 'declared'; state: 'done' | 'ask'; result?: JsonValue }
   | { kind: 'declare-rejected'; error: Diagnostic }
   | { kind: 'stop-blocked'; count: number }
@@ -197,7 +210,7 @@ export type TaskEventBody =
 
 export type ChatEventBody =
   | AgentEventBody
-  | { kind: 'user'; text: string; workflows?: ChatWorkflowRef[] }
+  | { kind: 'user'; text: string; workflows?: ChatWorkflowRef[]; attachments?: StoredFile[] }
   | { kind: 'human'; action: 'interrupt' }
   | { kind: 'error'; error: Diagnostic }
   | { kind: 'workflow-saved'; workflow: string; name: string; created: boolean }

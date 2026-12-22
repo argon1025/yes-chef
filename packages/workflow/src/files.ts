@@ -3,7 +3,10 @@ import { isRecord, joinPointer, schemaFields } from './values.ts';
 
 export const FILE_KIND = 'x-yes-chef-type';
 
-/** File identity belongs to the store. Producers only supply a workspace path and an optional label. */
+/** Total size of the files sent with one message or task. */
+export const MAX_ATTACHMENT_BYTES = 50 * 1024 * 1024;
+
+/** File identity belongs to the store. Producers only supply a path and an optional label. */
 export function fileSchema(): JsonSchema {
   return {
     type: 'object',

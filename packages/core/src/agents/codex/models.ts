@@ -1,5 +1,5 @@
 import { isObject } from '../../json.js';
-import { AgentUnavailableError, type Option } from '../adapter.js';
+import type { Option } from '../adapter.js';
 import type { Env } from '../env.js';
 import { CodexServer } from './server.js';
 
@@ -15,12 +15,7 @@ async function listModels(env: Env): Promise<Option[]> {
   const server = new CodexServer(env);
   try {
     await server.initialize();
-    // A list is sent even before login. External providers can use without an OpenAI account.
-    const auth = await server.call('account/read', { refreshToken: false });
-    if (typeof auth.requiresOpenaiAuth !== 'boolean' || !('account' in auth))
-      throw new Error('Could not check the Codex account status.');
-    if (auth.requiresOpenaiAuth && !auth.account)
-      throw new AgentUnavailableError('Sign in to Codex.', 'login-required');
+    await server.accountType();
 
     const models = new Map<string, Option>();
     const seen = new Set<string>();

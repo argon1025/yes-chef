@@ -33,9 +33,10 @@ function setup(follow = true) {
   const result = render(log(1, follow));
   const view = screen.getByRole('log');
   let height = 499;
+  let visible = 499;
   let top = 0;
   Object.defineProperties(view, {
-    clientHeight: { value: height },
+    clientHeight: { get: () => visible },
     scrollHeight: { get: () => height },
     scrollTop: {
       get: () => top,
@@ -49,6 +50,14 @@ function setup(follow = true) {
       height = next;
       view.scrollTop = top;
       if (lateScroll) fireEvent.scroll(view);
+      act(() => resize?.());
+    },
+    /** The message box shrinks after sending, just as the new message appears. */
+    send(viewport: number, content: number) {
+      visible = viewport;
+      view.scrollTop = top;
+      height = content;
+      fireEvent.scroll(view);
       act(() => resize?.());
     },
     append() {
@@ -66,6 +75,15 @@ it('keeps loading indicator gone but follows last message on scroll event', () =
   expect(view.scrollTop).toBe(0);
   resize(595, true);
   expect(view.scrollTop).toBe(96);
+});
+
+it('keeps following when the message box shrinks after sending', () => {
+  const { view, resize, send } = setup();
+  resize(600);
+  fireEvent.scroll(view);
+  expect(view.scrollTop).toBe(101);
+  send(560, 700);
+  expect(view.scrollTop).toBe(140);
 });
 
 it('keeps position when scrolling up while reading and returns to new record', () => {

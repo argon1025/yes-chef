@@ -10,8 +10,8 @@ import { join } from 'node:path';
 import { realpath, rm } from 'node:fs/promises';
 import { Journal } from './journal.js';
 import { appendJsonl, readJsonl, type JsonlTail } from './jsonl.js';
-import { saveOutputFile, openOutputFile } from './output-files.js';
-import type { TaskPlan, ResultFile, RunRecord, TaskEventInput, TaskLast, TaskRecord } from '../records.js';
+import { stageOutput } from './workspace-files.js';
+import type { TaskPlan, RunRecord, TaskEventInput, TaskLast, TaskRecord, Upload } from '../records.js';
 import type { TaskStore } from './types.js';
 
 interface TaskStoreOptions {
@@ -62,10 +62,12 @@ class Tasks extends Journal<TaskRecord, TaskEventInput, Runs> implements TaskSto
     return runs;
   }
 
-  override create(task: TaskRecord, plan?: TaskPlan) {
+  override create(task: TaskRecord, plan?: TaskPlan, uploads?: readonly Upload[]) {
     const snapshot = structuredClone(plan);
     return this.createEntry(task, async (dir) => {
       if (snapshot) await writeFileAtomic(join(dir, 'plan.json'), jsonFile(snapshot));
+      // Save the files before the record, so a stored task always has the input it lists.
+      if (uploads?.length) this.require(task.id).record.attachments = await this.saveAttachments(task.id, uploads);
       return { records: [], torn: false, plan: snapshot };
     });
   }
@@ -74,21 +76,8 @@ class Tasks extends Journal<TaskRecord, TaskEventInput, Runs> implements TaskSto
     return structuredClone(this.require(id).data?.plan);
   }
 
-  resultFile(id: string, run: string, fileID: string) {
-    const records = this.entries.get(id)?.data?.records;
-    return structuredClone(
-      records
-        ?.findLast((item) => item.run === run && item.status === 'done')
-        ?.files?.find((file) => file.id === fileID),
-    );
-  }
-
-  saveFile(id: string, path: string) {
-    return saveOutputFile(this.require(id).dir, path);
-  }
-
-  openFile(id: string, file: ResultFile, range?: { start: number; end: number }) {
-    return openOutputFile(this.require(id).dir, file, range);
+  async stageOutput(id: string, folder: string) {
+    return stageOutput(this.workspaceDir(id), folder);
   }
 
   override async save(task: TaskRecord) {

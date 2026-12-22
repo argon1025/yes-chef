@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { errorMessage } from '../../errors.js';
 import { isObject, type Fields } from '../../json.js';
+import { AgentUnavailableError } from '../adapter.js';
 import { requireExecutable, type Env } from '../env.js';
 
 type RequestId = number | string;
@@ -23,7 +24,7 @@ interface Listener {
 // Only limits request-response. Does not impose time limits on actual model execution or user approval waiting.
 export const RPC_TIMEOUT_MS = 30_000;
 
-/** Communicates independently with the app-server and JSONL for each run or list query. */
+/** Communicates independently with the app-server over JSONL for each run or metadata query. */
 export class CodexServer {
   private readonly child;
   private sequence = 0;
@@ -67,6 +68,16 @@ export class CodexServer {
       capabilities: { experimentalApi: !!this.listener, requestAttestation: false },
     });
     this.write({ method: 'initialized' });
+  }
+
+  async accountType() {
+    // The CLI can list models before login and external providers may not require an OpenAI account.
+    const auth = await this.call('account/read', { refreshToken: false });
+    if (typeof auth.requiresOpenaiAuth !== 'boolean' || !('account' in auth))
+      throw new Error('Could not check the Codex account status.');
+    if (auth.requiresOpenaiAuth && !auth.account)
+      throw new AgentUnavailableError('Sign in to Codex.', 'login-required');
+    return isObject(auth.account) ? auth.account.type : null;
   }
 
   call(method: string, params: Fields): Promise<Fields> {

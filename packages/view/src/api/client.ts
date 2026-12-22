@@ -15,14 +15,24 @@ const GATEWAY_STATUSES = [502, 503, 504];
 
 type Method = 'GET' | 'POST' | 'PUT' | 'DELETE';
 
-async function request<T>(method: Method, path: string, body?: unknown): Promise<T> {
+// Files travel with the message, so an unsent draft leaves nothing on the server.
+function form(body: unknown, files: readonly File[]) {
+  const data = new FormData();
+  data.set('body', JSON.stringify(body));
+  for (const file of files) data.append('files', file, file.name);
+  return data;
+}
+
+async function request<T>(method: Method, path: string, body?: unknown, files?: readonly File[]): Promise<T> {
   let response: Response;
   try {
     response = await fetch(
       path,
       body === undefined
         ? { method }
-        : { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) },
+        : files?.length
+          ? { method, body: form(body, files) }
+          : { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) },
     );
   } catch {
     throw offline(0);
@@ -75,6 +85,7 @@ export const getHealth = () => request<Api.Health>('GET', '/api/health');
 export const getConfig = () => request<Api.AppConfig>('GET', '/api/config');
 export const updateConfig = (patch: Partial<Api.AppConfig>) => request<Api.AppConfig>('PUT', '/api/config', patch);
 export const listAgents = () => request<Api.AgentInfo[]>('GET', '/api/agents');
+export const getAgentUsage = (id: string) => request<Api.AgentUsage | null>('GET', `/api/agents/${segment(id)}/usage`);
 
 export const listMarkets = () => request<Api.PluginMarket[]>('GET', '/api/plugin-markets');
 export const marketSettings = () => request<Api.MarketSettings>('GET', '/api/plugin-market-settings');
@@ -108,8 +119,8 @@ export const deleteTaskHistory = ({ workflow, taskIds }: { workflow: string; tas
   request<void>('POST', `${workflowPath(workflow)}/history/delete`, { taskIds });
 export const deleteWorkflow = (id: string) => request<void>('DELETE', workflowPath(id));
 
-export const createTask = (workflow: string, body: Api.CreateTaskRequest) =>
-  request<Api.TaskRecord>('POST', `${workflowPath(workflow)}/tasks`, body);
+export const createTask = (workflow: string, body: Api.CreateTaskRequest, files?: readonly File[]) =>
+  request<Api.TaskRecord>('POST', `${workflowPath(workflow)}/tasks`, body, files);
 export const getList = (workflow: string, trigger: string) =>
   request<Api.ListState>('GET', listPath(workflow, trigger));
 export const refreshList = (workflow: string, trigger: string) =>
@@ -126,8 +137,8 @@ export const listTasks = (filter: TaskFilter = {}) =>
 export const getTask = (id: string) => request<Api.TaskDetail>('GET', taskPath(id));
 export const getTaskEvents = (id: string, after?: number) =>
   request<Api.TaskEvent[]>('GET', eventsPath(taskPath(id), after));
-export const sendMessage = (id: string, body: Api.MessageRequest & { run: string }) =>
-  request<Api.TaskRecord>('POST', `${taskPath(id)}/message`, body);
+export const sendMessage = (id: string, body: Api.MessageRequest & { run: string }, files?: readonly File[]) =>
+  request<Api.TaskRecord>('POST', `${taskPath(id)}/message`, body, files);
 export const answerApproval = (id: string, body: Api.ApprovalRequest) =>
   request<Api.TaskRecord>('POST', `${taskPath(id)}/approval`, body);
 export type TaskAction = Api.HumanAction;
@@ -143,12 +154,13 @@ export const submitReview = (id: string, run: string, decision: Api.ReviewDecisi
   request<Api.TaskRecord>('POST', taskPath(id) + '/review', { run, ...decision });
 
 export const listChats = () => request<Api.ChatRecord[]>('GET', '/api/chats');
-export const createChat = (body: Api.CreateChatRequest) => request<Api.ChatRecord>('POST', '/api/chats', body);
+export const createChat = (body: Api.CreateChatRequest, files?: readonly File[]) =>
+  request<Api.ChatRecord>('POST', '/api/chats', body, files);
 export const getChat = (id: string) => request<Api.ChatRecord>('GET', chatPath(id));
 export const getChatEvents = (id: string, after?: number) =>
   request<Api.ChatEvent[]>('GET', eventsPath(chatPath(id), after));
-export const sendChatMessage = (id: string, body: Api.ChatMessageRequest) =>
-  request<Api.ChatRecord>('POST', `${chatPath(id)}/message`, body);
+export const sendChatMessage = (id: string, body: Api.ChatMessageRequest, files?: readonly File[]) =>
+  request<Api.ChatRecord>('POST', `${chatPath(id)}/message`, body, files);
 export const answerChatApproval = (id: string, body: Api.ApprovalRequest) =>
   request<Api.ChatRecord>('POST', `${chatPath(id)}/approval`, body);
 export const interruptChat = (id: string) => request<Api.ChatRecord>('POST', `${chatPath(id)}/interrupt`);

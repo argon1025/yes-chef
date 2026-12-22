@@ -4,7 +4,8 @@ import { dirname, join } from 'node:path';
 import { SerialQueue } from '../serial.js';
 import { appendJsonl, readJsonl } from './jsonl.js';
 import { byCreation } from '../order.js';
-import type { EventStamp } from '../records.js';
+import type { EventStamp, StoredFile, Upload } from '../records.js';
+import { openWorkspaceFile, removeAttachments, saveAttachments } from './workspace-files.js';
 import type { JournalStore } from './types.js';
 
 interface Entry<R, Data> {
@@ -85,6 +86,15 @@ export abstract class Journal<
   workspaceDir(id: string) {
     return join(this.require(id).dir, 'workspace');
   }
+  saveAttachments(id: string, uploads: readonly Upload[]) {
+    return saveAttachments(this.workspaceDir(id), uploads);
+  }
+  removeAttachments(id: string, files: readonly StoredFile[]) {
+    return removeAttachments(this.workspaceDir(id), files);
+  }
+  async openFile(id: string, path: string) {
+    return openWorkspaceFile(this.workspaceDir(id), path);
+  }
 
   private async write(entry: Entry<R, Data>) {
     if (!entry.dirty) return;
@@ -114,9 +124,15 @@ export abstract class Journal<
       await this.writes.run(id, async () => {
         await mkdir(dirname(dir), { recursive: true });
         await mkdir(dir); // Prevents mixing between existing folders and new records by failing on such overlap.
-        await mkdir(join(dir, 'workspace'));
-        entry.data = await initialize?.(dir);
-        await this.write(entry);
+        try {
+          await mkdir(join(dir, 'workspace'));
+          entry.data = await initialize?.(dir);
+          await this.write(entry);
+        } catch (error) {
+          // This call created the folder, so an incomplete one must not remain.
+          await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+          throw error;
+        }
       });
     } catch (error) {
       if (this.entries.get(id) === entry) this.entries.delete(id);

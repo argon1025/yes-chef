@@ -4,7 +4,7 @@ import { problems } from '../problems.js';
 import { prompts } from '../../prompts/index.js';
 import type { AgentAdapter, UserReply } from '../../agents/adapter.js';
 import { defined } from '../../json.js';
-import { isState, type TaskEventBody, type TaskRecord } from '../../records.js';
+import { isState, type StoredFile, type TaskEventBody, type TaskRecord } from '../../records.js';
 import {
   fail,
   type AgentProc,
@@ -217,6 +217,6 @@ export function answerApproval(ctx: TaskContext, task: TaskRecord, id: string, r
     );
 }
 
-export function userMessage(text: string, display?: string): TaskEventBody {
-  return defined({ kind: 'user', text, display });
+export function userMessage(text: string, display?: string, attachments?: StoredFile[]): TaskEventBody {
+  return defined({ kind: 'user', text, display, attachments });
 }

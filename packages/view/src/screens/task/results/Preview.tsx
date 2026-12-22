@@ -1,7 +1,7 @@
 import type { Marks } from './locations';
 import { useEffect, useRef, useState } from 'react';
 import { useFileText } from '../../../api';
-import { taskFileUrl } from '../../../api/paths';
+import { workspaceFileUrl } from '../../../api/paths';
 import { useT } from '../../../i18n';
 import { displayValue } from '../../../json';
 import { Button, Icons, Input, Spinner } from '../../../ui';
@@ -12,7 +12,7 @@ import { nameOf, type Source } from './source';
 export function Thumbnail({ source, task }: { source: Source; task: string }) {
   const file = source.file;
   if (file?.mediaType.startsWith('image/'))
-    return <img alt="" loading="lazy" src={taskFileUrl(task, source.record.run, file.id)} />;
+    return <img alt="" loading="lazy" src={workspaceFileUrl('tasks', task, file.path)} />;
   const Icon = file?.mediaType.startsWith('video/')
     ? Icons.Film
     : file?.mediaType.startsWith('audio/')
@@ -26,11 +26,11 @@ export function Thumbnail({ source, task }: { source: Source; task: string }) {
 export function Download({ task, source }: { task: string; source: Source }) {
   const t = useT();
   if (!source.file) return null;
-  const { id, filename } = source.file;
+  const { path, filename } = source.file;
   return (
     <a
       className="w-btn w-btn-icon"
-      href={taskFileUrl(task, source.record.run, id, true)}
+      href={workspaceFileUrl('tasks', task, path, true)}
       download={filename}
       title={t('task.saveFile')}
       aria-label={t('task.saveFile')}
@@ -46,7 +46,7 @@ export function Preview({ task, source, ...marks }: Marks & { task: string; sour
     <div className="cp-preview w-scroll" key={JSON.stringify(source.ref)}>
       {file ? (
         <FileView
-          url={taskFileUrl(task, source.record.run, file.id)}
+          url={workspaceFileUrl('tasks', task, file.path)}
           media={file.mediaType}
           size={file.size}
           name={nameOf(source)}

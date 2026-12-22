@@ -263,7 +263,10 @@ describe('WorkflowGraph: view', () => {
       name: '에이전트 노드 Review',
     });
     expect(review).not.toHaveTextContent('시작');
-    expect(review.querySelector('.yc-node-icon svg')).toBeInTheDocument();
+    expect(review.querySelector('.yc-node-icon svg')).toHaveAttribute(
+      'data-agent-icon',
+      'claude',
+    );
     expect(review.querySelector('.yc-node-sub')).toHaveTextContent(
       '에이전트 · claude · opus',
     );

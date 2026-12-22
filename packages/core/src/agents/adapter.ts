@@ -11,6 +11,42 @@ export interface Option {
   default?: boolean;
 }
 
+/** Account limits are independent of a task's context window and estimated cost. */
+export interface UsageWindow {
+  minutes: number | null;
+  usedPercent: number;
+  resetsAt: string | null;
+  model?: string;
+}
+
+export interface AgentUsage {
+  plan?: string;
+  windows: UsageWindow[];
+}
+
+/** Discard missing readings without turning them into zero usage. */
+export function usageWindow(
+  minutes: unknown,
+  usedPercent: unknown,
+  resetMs: number,
+  model?: string,
+): UsageWindow | null {
+  if (typeof usedPercent !== 'number' || !Number.isFinite(usedPercent) || usedPercent < 0 || usedPercent > 100)
+    return null;
+  return {
+    minutes: typeof minutes === 'number' && Number.isSafeInteger(minutes) && minutes > 0 ? minutes : null,
+    usedPercent,
+    resetsAt: resetMs > 0 ? new Date(resetMs).toJSON() : null,
+    ...(model && { model }),
+  };
+}
+
+export function usageReport(plan: unknown, readings: (UsageWindow | null)[]): AgentUsage | null {
+  const windows = readings.filter((window) => window !== null);
+  if (!windows.length) return null;
+  return { windows, ...(typeof plan === 'string' && plan.trim() && plan !== 'unknown' && { plan }) };
+}
+
 export interface AgentAdapter {
   readonly id: string;
   readonly name: string;
@@ -27,6 +63,8 @@ export interface AgentAdapter {
    * login requirements is distinguished as AgentUnavailableError.
    */
   models(): Promise<Option[]>;
+  /** Read account usage without starting a turn. Null means no plan limits were reported. */
+  usage?(signal: AbortSignal): Promise<AgentUsage | null>;
   permissionModes(): Option[];
   /** Applies only when permissions are omitted in a task node. */
   readonly nodeDefaultPermission?: string;

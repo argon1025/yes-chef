@@ -818,6 +818,46 @@ describe('retrieves a task', () => {
 });
 
 describe('settings, agent', () => {
+  it('coalesces concurrent usage reads without launching a run or discovering models', async () => {
+    const windows = [{ minutes: 300, usedPercent: 12, resetsAt: null }];
+    const result = { windows };
+    const usage = vi.fn(async () => result);
+    const adapter = Object.assign(new FakeAdapter(), { usage });
+    const models = vi.spyOn(adapter, 'models');
+    t = await createTestEngine({ adapters: [adapter] });
+    const read = () => t.engine.getAgentUsage('claude');
+    await expect(Promise.all([read(), read()])).resolves.toEqual([
+      result,
+      result,
+    ]);
+    expect(usage).toHaveBeenCalledOnce();
+    await read();
+    expect(usage).toHaveBeenCalledTimes(2);
+    expect(models).not.toHaveBeenCalled();
+    expect(adapter.runs).toEqual([]);
+  });
+
+  it('keeps usage failures local to each agent and discards provider error details', async () => {
+    const claude = Object.assign(new FakeAdapter(), {
+      usage: vi
+        .fn()
+        .mockRejectedValueOnce(new Error('Private provider response'))
+        .mockRejectedValueOnce(
+          new AgentUnavailableError('Missing', 'not-installed'),
+        )
+        .mockResolvedValueOnce(null),
+    });
+    t = await createTestEngine({
+      adapters: [claude, new FakeAdapter({ id: 'other' })],
+    });
+    const read = () => t.engine.getAgentUsage('claude');
+    expect(await read()).toBeNull();
+    expect(await read()).toBeNull();
+    expect(await read()).toBeNull();
+    expect(await t.engine.getAgentUsage('other')).toBeNull();
+    expect(await t.engine.getAgentUsage('absent')).toBeNull();
+  });
+
   it('notifies on setting change, marks invalid values as INVALID', async () => {
     t = await createTestEngine();
     const config = await t.engine.updateConfig({ language: 'en' });
