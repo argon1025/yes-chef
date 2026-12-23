@@ -103,6 +103,10 @@ A Telegram bot can ask a question and pass the reply to the next workflow step.
 
 ## Quick start
 
+> [!WARNING]
+> Beta releases do not guarantee backward compatibility. An update may drop support for workflows created in earlier versions.
+> Before updating, finish open tasks, quit Yes Chef, and back up your data folder (default `~/.yes-chef`).
+
 Install and sign in to your agent CLI (`claude` or `codex`).
 
 - **macOS** Download the DMG for your Mac from [v0.0.6 beta](https://github.com/argon1025/yes-chef/releases/tag/v0.0.6) and drag Yes Chef to Applications.
@@ -129,7 +133,6 @@ Run `yes-chef help workflow` for examples of approval and revision loops, separa
 <details>
 <summary>Installation, usage, and permissions</summary>
 
-- **Updates** Beta versions may be incompatible with earlier data. Finish open tasks, quit the app, and back up your data folder (by default, `~/.yes-chef`) before upgrading.
 - **macOS** The app lacks an Apple Developer ID signature and notarization. See [Apple’s guidance](https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unknown-developer-mh40616/mac) if macOS blocks it.
 - **Notifications** Each window keeps the latest 100 notifications in memory. Reloading or closing the window clears the list. The desktop app also requests system notifications when supported.
 - **Attachments** Manual requests, assistant chats, and task messages accept up to 50 MB per request. Deleting a task or chat also deletes its attachments.
