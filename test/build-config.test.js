@@ -7,8 +7,10 @@ import { buildConfig as core } from '../packages/core/src/build-config.generated
 import {
   buildConfig as cli,
   nodeCli,
+  workflowExamples,
 } from '../packages/cli/src/build-config.generated.ts';
 import { nodeCli as adapterCommands } from '../packages/core/src/agents/node-cli.ts';
+import { workflowExamples as assistantExamples } from '../packages/core/src/prompts/workflow-examples.ts';
 import { ID_PATTERN } from '../packages/workflow/src/identifiers.ts';
 import { buildConfig as view } from '../packages/view/src/build-config.generated.ts';
 import { buildConfig as desktop } from '../packages/desktop/src/build-config.generated.ts';
@@ -25,6 +27,7 @@ test('matches the repository .env settings in all four packages', () => {
 });
 
 test('ships the adapter command catalog with the standalone CLI', () => {
+  assert.deepEqual(workflowExamples, assistantExamples);
   assert.deepEqual(nodeCli, {
     ...adapterCommands,
     idPattern: ID_PATTERN.source,

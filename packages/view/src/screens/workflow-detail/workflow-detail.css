@@ -156,7 +156,7 @@
   @apply h-7 min-w-20 flex-1 rounded-w border border-w-line-2 bg-w-panel px-2 text-[12px] text-w-fg outline-none placeholder:text-w-fg-3 focus:border-w-blue;
 }
 .wt-select-all {
-  @apply flex min-w-0 cursor-pointer items-center gap-2.5 pl-2.5 text-[12px] font-medium text-w-fg-2;
+  @apply flex min-w-0 cursor-pointer items-center gap-2 pl-2 text-[12px] font-medium text-w-fg-2;
 }
 .wt-select-all input {
   @apply shrink-0;
@@ -170,7 +170,7 @@
   width: min(100%, 100cqw - 2 * var(--panel-inset));
 }
 .wt-row {
-  @apply flex cursor-pointer items-center gap-2.5 rounded-[10px] p-2.5 text-w-sm text-w-fg-3 hover:bg-w-hover focus-visible:outline-offset-[-2px] has-checked:bg-(--w-selected);
+  @apply flex cursor-pointer items-center gap-2 rounded-[10px] p-2 text-w-sm text-w-fg-3 hover:bg-w-hover focus-visible:outline-offset-[-2px] has-checked:bg-(--w-selected);
 }
 .wt-row-line {
   @apply flex min-w-0 items-center justify-between gap-2;
@@ -182,8 +182,10 @@
   @apply bg-(--w-selected);
 }
 .wt-state {
-  @apply inline-flex shrink-0 items-center gap-[5px] rounded-w-sm px-[7px] py-0.5 text-w-sm font-[550] whitespace-nowrap text-(--tone);
-  background: --alpha(var(--tone) / 9%);
+  @apply shrink-0 text-w-sm font-medium whitespace-nowrap text-(--tone);
+}
+.wt-meta {
+  @apply flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11.5px] leading-4 whitespace-nowrap tabular-nums;
 }
 .wt-cards {
   @apply grid gap-2;

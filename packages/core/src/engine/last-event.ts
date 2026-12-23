@@ -17,8 +17,7 @@ export function summarizeEvent(body: TaskEventBody, { at, workspace }: SummaryCo
   const summary = (kind: TaskLast['kind'], text: string): TaskLast => ({ kind, text: oneLine(text), at });
   switch (body.kind) {
     case 'text':
-      // A2UI snippets have meaning only on the screen, so only text snippets are retained.
-      return summary('text', body.parts.flatMap((part) => (part.type === 'text' ? [part.text] : [])).join(' '));
+      return summary('text', body.text);
     case 'tool':
       if (isDeclaration(body.input)) return null;
       return summary('tool', toolLine(body.name, body.input, workspace));
@@ -29,7 +28,7 @@ export function summarizeEvent(body: TaskEventBody, { at, workspace }: SummaryCo
     case 'plugin-start':
       return summary('plugin', body.use);
     case 'user':
-      return summary('user', body.display ?? body.text);
+      return summary('user', body.text);
     default:
       return null;
   }

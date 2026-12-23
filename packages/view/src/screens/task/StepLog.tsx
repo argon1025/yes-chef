@@ -6,10 +6,10 @@ import type { TaskRecord, TaskEvent, WorkflowDefinition } from '@yes-chef/core/a
 import { useMemo, type ReactNode } from 'react';
 import { useT } from '../../i18n';
 import { Icons } from '../../ui';
-import { stepRows, type Step, type StepInputEvent } from './steps';
+import { statusHistory, stepRows, type Step, type StepInputEvent } from './steps';
 import { StepInput, StepValue, Result } from './StepValue';
-import { TimelineRows, type SurfaceAction } from '../../conversation/Timeline';
-import { ConversationLog } from '../../conversation';
+import { Timeline, TimelineRows, type Reply } from '../../conversation/Timeline';
+import { ConversationLog, foldTools } from '../../conversation';
 import { TaskRow } from './TaskRow';
 
 const renderEvent = (event: TaskEvent) => <TaskRow event={event} />;
@@ -21,8 +21,7 @@ interface StepLogProps {
   definition?: WorkflowDefinition;
   task: TaskRecord;
   live: boolean;
-  onAction: SurfaceAction;
-  locked: boolean;
+  onReply?: Reply;
   notice?: ReactNode;
 }
 
@@ -30,14 +29,17 @@ interface StepLogProps {
  * Input of the selected run → conversation and tools → output. State transitions and declaration history can be
  * expanded separately.
  */
-export function StepLog({ step, next, onSelect, definition, task, live, onAction, locked, notice }: StepLogProps) {
+export function StepLog({ step, next, onSelect, definition, task, live, onReply, notice }: StepLogProps) {
   const t = useT();
-  const { input, conversation, history } = useMemo(() => stepRows(step), [step]);
+  const { input, history, conversation } = useMemo(() => {
+    const { input, history, batches } = stepRows(step);
+    return { input, history, conversation: batches.flatMap(foldTools) };
+  }, [step]);
   const { record } = step;
   const node = definition?.nodes.find((n) => n.id === step.node);
   const outcome =
     step.type === 'end' && record?.status === 'done' ? (task.reason === 'failed' ? 'failed' : 'done') : undefined;
-  const rows = <TimelineRows rows={conversation} render={renderEvent} onAction={onAction} locked={locked} plain />;
+  const rows = <TimelineRows rows={conversation} render={renderEvent} onReply={onReply} plain />;
   const trigger = step.key === 'task';
   return (
     <ConversationLog
@@ -136,17 +138,22 @@ function promptFiles(input: StepInputEvent, { attachments }: TaskRecord) {
   return input.kind === 'prompt' ? attachments?.filter((file) => input.text.includes(file.path)) : undefined;
 }
 
-export function StepHistory({ rows }: { rows: ReturnType<typeof stepRows>['history'] }) {
+export function StepHistory({ rows }: { rows: TaskEvent[] }) {
   const t = useT();
   if (!rows.length) return null;
+  const title = t('task.history', { count: rows.length });
   return (
     <details className="td-log-fold">
-      <summary className="text-[12px] text-w-fg-3" title={t('task.history', { count: rows.length })}>
+      <summary className="text-[12px] text-w-fg-3" title={title}>
         <Icons.History size={14} />
-        <span>{t('task.history', { count: rows.length })}</span>
+        <span>{title}</span>
         <Icons.ChevronRight size={13} className="w-fold-chevron" />
       </summary>
-      <TimelineRows rows={rows} render={renderEvent} />
+      <Timeline>
+        {statusHistory(rows).map(({ event, changes }) => (
+          <TaskRow key={changes?.events[0]?.seq ?? event.seq} event={event} changes={changes} />
+        ))}
+      </Timeline>
     </details>
   );
 }

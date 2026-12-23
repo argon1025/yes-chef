@@ -36,5 +36,4 @@ export const queryKeys = {
   list: (workflow: string, trigger: string) => ['workflows', 'triggers', workflow, trigger] as const,
   update: ['update'] as const,
   cliLink: ['cli-link'] as const,
-  a2uiCatalog: ['a2ui-catalog'] as const,
 };

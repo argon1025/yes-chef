@@ -118,6 +118,8 @@ export type AgentEvent =
   | { type: 'subagent'; agent: SubagentSnapshot }
   | { type: 'compact'; preTokens: number; postTokens: number | null }
   | { type: 'context'; usedTokens: number; windowTokens: number | null; model: string | null }
+  /** Cumulative input and output across the session, independent of current context size. */
+  | { type: 'session-tokens'; total: number }
   /** A previous turn finished, but a follow-up still needs a response in this process. */
   | { type: 'turn-continued' }
   /**

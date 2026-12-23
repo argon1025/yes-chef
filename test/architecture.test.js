@@ -33,7 +33,11 @@ const classNames = (css) =>
 const shared = new Set(classNames(readFileSync(view + 'index.css', 'utf8')));
 
 function resolve(from, name) {
-  const file = path.join(path.dirname(from), name);
+  // Vite can deliver a stylesheet as a string (e.g. Mermaid's per-SVG theme).
+  const file = path.join(
+    path.dirname(from),
+    name.replace(/\.css\?inline$/, '.css'),
+  );
   if (file.endsWith('.json') && existsSync(file)) return file;
   return [
     file,
@@ -79,12 +83,7 @@ function inspect(file) {
     // index.css owns global design tokens and component classes.
     if (file.startsWith(view) && !file.endsWith('/index.css')) {
       for (const name of classNames(text)) {
-        if (
-          shared.has(name) ||
-          name.startsWith('react-flow') ||
-          name.startsWith('a2ui-')
-        )
-          continue;
+        if (shared.has(name) || name.startsWith('react-flow')) continue;
         const owners = classes.get(name) ?? new Set();
         owners.add(file);
         classes.set(name, owners);
@@ -242,7 +241,6 @@ test('enforces package boundaries and adapter dependencies', () => {
       assert.ok(file.includes('/core/src/http/'), at);
     if (file.startsWith(view))
       assert.ok(!isBuiltin(name) && !name.startsWith('node:'), at);
-    if (name.startsWith('@a2ui/')) assert.ok(file.includes('/src/a2ui/'), at);
     if (name === '@radix-ui/react-dialog')
       assert.equal(source(file), 'ui/Dialog', at);
     if (/^jsonjoy-builder(\/|$)/.test(name))
@@ -252,7 +250,7 @@ test('enforces package boundaries and adapter dependencies', () => {
         at,
       );
     if (name.startsWith('@xyflow/'))
-      assert.match(source(file), /^(graph|a2ui)\/|^ui\/FlowControls$/, at);
+      assert.match(source(file), /^(graph|mermaid)\/|^ui\/FlowControls$/, at);
     if (/\/core\/src\/(engine|http)\//.test(file))
       assert.doesNotMatch(name, /^(node:)?(fs|child_process)(\/|$)/, at);
   }
@@ -402,7 +400,7 @@ test('assembles screens in the router and uses public APIs for shared modules', 
           'api/stream',
           'workflow/WorkflowIcon',
           'api/paths',
-          'a2ui/A2uiView',
+          'mermaid/DiagramView',
         ].includes(path),
         at,
       );
@@ -422,10 +420,10 @@ test('assembles screens in the router and uses public APIs for shared modules', 
         ].includes(to),
         at,
       );
-    if (from === 'a2ui')
+    if (from === 'mermaid')
       assert.ok(['theme', 'ui', 'diagram', 'i18n'].includes(to), at);
     if (from === 'conversation')
-      assert.ok(['ui', 'i18n', 'a2ui', 'json'].includes(to), at);
+      assert.ok(['ui', 'i18n', 'mermaid', 'json'].includes(to), at);
     if (from === 'theme' || from === 'ui') assert.equal(to, 'i18n', at);
     if (from === 'forms') assert.ok(['ui', 'i18n', 'json'].includes(to), at);
     if (from === 'workflow')
@@ -587,8 +585,8 @@ test('keeps screen calculation rules from importing React, API, or CSS even when
     /^workflow\/(?!WorkflowIcon$)/,
     /^(diagram|json|errors|ui\/filter|forms\/schema|plugins\/model|tasks\/model)$/,
     /^graph\/(card|choices|layout|place|session-groups|route)$/,
-    /^conversation\/(format|message|highlight|rows)$/,
-    /^a2ui\/(action|flow|flow-route|ids)$/,
+    /^conversation\/(choices|format|message|highlight|rows)$/,
+    /^mermaid\/workflow-chart$/,
     /^screens\/[^/]+\/(ops|refs|value|profiles|input-form|summary|tasks|steps|schema-rows|list|triggers|options|chip-dom)$/,
     /^app\/sidebar\/(tasks|groups)$/,
   ];

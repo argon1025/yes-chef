@@ -14,6 +14,18 @@ export function formatDateTime(iso: string, language: Language, timeZone?: strin
   return new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeStyle: 'short', timeZone }).format(new Date(iso));
 }
 
+/** Fixed-width local date and 24-hour time for the narrow workflow history panel. */
+export function formatHistoryTime(iso: string): string {
+  const date = new Date(iso);
+  const two = (value: number) => String(value).padStart(2, '0');
+  const day = [date.getFullYear() % 100, date.getMonth() + 1, date.getDate()].map(two).join('.');
+  return `${day} ${two(date.getHours())}:${two(date.getMinutes())}`;
+}
+
+export function formatTokens(count: number): string {
+  return count < 1_000 ? String(count) : `${Math.round(count / 100) / 10}k`;
+}
+
 /**
  * Duration formatting: only show major units, omit smaller units that are zero: `45 seconds`, `12 minutes`, `1
  * hour 5 minutes`, `2 days 3 hours`. Negative values (clocks out of sync) are treated as zero seconds
@@ -33,22 +45,6 @@ export function formatDuration(ms: number, t: Translate): string {
   return h > 0 ? t('tasks.duration.dh', { d: days, h }) : t('tasks.duration.d', { d: days });
 }
 
-const USD = new Intl.NumberFormat('en-US', {
-  style: 'currency',
-  currency: 'USD',
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 2,
-});
-
-/**
- * Cost (in US dollars): `$0.42` formatted to two decimal places. If greater than 0 but less than 0.01, it is
- * `<$0.01`. The amount is an estimate based on API pricing. `tasks.cost.title` explains this to the user.
- */
-export function formatCost(usd: number): string {
-  if (usd > 0 && usd < 0.01) return '<$0.01';
-  return USD.format(usd);
-}
-
 export function progressOf(task: Pick<TaskRecord, 'progress' | 'current'>) {
   const { progress } = task;
   if (!progress || progress.total <= 0) return null;
@@ -61,5 +57,5 @@ export function progressOf(task: Pick<TaskRecord, 'progress' | 'current'>) {
 export function lastText(last: TaskLast, t: Translate): string {
   const text = last.text.replace(/\s+/g, ' ').trim();
   if (text !== '') return text;
-  return last.kind === 'text' ? t('tasks.last.screen') : t(`tasks.last.kind.${last.kind}`);
+  return t(`tasks.last.kind.${last.kind}`);
 }

@@ -115,7 +115,7 @@ function Guide({ onPick, disabled }: { onPick(text: string): void; disabled: boo
   return (
     <section className="ch-guide" aria-labelledby={titleId}>
       <span className="ch-guide-icon" aria-hidden="true">
-        <Icons.Bot size={25} />
+        <Icons.Sparkles size={25} />
       </span>
       <h2
         id={titleId}

@@ -1,0 +1,67 @@
+/* Mermaid scopes these rules to the generated SVG. Use the same palette as the workflow graph. */
+.node.default .label-container,
+.statediagram-state rect,
+rect.actor {
+  fill: var(--color-w-raised);
+  stroke: var(--color-w-line-2);
+  stroke-width: 1px;
+}
+
+.node rect.label-container:not([rx]),
+.statediagram-state rect,
+rect.actor,
+rect.note {
+  rx: var(--radius-w);
+  ry: var(--radius-w);
+}
+
+.node.default polygon.label-container {
+  fill: color-mix(in srgb, var(--color-w-teal) 9%, var(--color-w-raised));
+  stroke: color-mix(in srgb, var(--color-w-teal) 55%, var(--color-w-raised));
+}
+
+.cluster rect {
+  fill: var(--color-w-panel);
+  stroke: var(--color-w-line-2);
+  rx: var(--radius-w-lg);
+}
+
+.node .label text,
+.cluster .cluster-label text,
+text.actor,
+text.messageText {
+  font-weight: 500;
+  fill: var(--color-w-fg);
+}
+
+.node.default:has(polygon.label-container) .label text {
+  fill: var(--color-w-teal);
+}
+
+.flowchart-link,
+.transition,
+.actor-line,
+.messageLine0,
+.messageLine1 {
+  stroke: var(--color-w-edge);
+  stroke-width: 1.4px;
+}
+
+.marker,
+.arrowMarkerPath {
+  fill: var(--color-w-edge);
+  stroke: var(--color-w-edge);
+}
+
+.edgeLabel rect.background {
+  fill: var(--color-w-panel);
+  stroke: var(--color-w-line-2);
+  opacity: 1;
+  rx: 5px;
+}
+
+.edgeLabel .label text {
+  fill: var(--color-w-fg-2);
+  font-size: 12px;
+  font-weight: 500;
+}

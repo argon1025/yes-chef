@@ -1,4 +1,4 @@
-/** A short text and order displayed in the task conversation */
+import type { Translate } from '../i18n';
 
 /** The key displayed when selecting a value to show in tool input. First checks the previous one */
 const SUMMARY_KEYS = ['command', 'file_path', 'path', 'pattern', 'url', 'query', 'description', 'prompt'];
@@ -26,4 +26,36 @@ export function toolSummary(input: unknown): string {
 export function shortToolName(name: string): string {
   if (!name.startsWith('mcp__')) return name;
   return name.split('__').slice(2).join('__') || name;
+}
+
+/** Prefer the operation over an opaque CLI name. Never put stdin or file contents in a group heading. */
+export function toolPurpose(t: Translate, name: string, input: unknown) {
+  if (!input || typeof input !== 'object') return;
+  const { args, description } = input as Record<string, unknown>;
+  if (name === 'yes_chef' && Array.isArray(args)) {
+    const [command, action]: unknown[] = args;
+    switch (command) {
+      case 'help':
+      case 'ask':
+      case 'done':
+      case 'context':
+      case 'agents':
+      case 'plugins':
+      case 'profiles':
+        return t(`task.tool.${command}`);
+      case 'workflow':
+        if (action === 'validate' || action === 'save' || action === 'schema') return t(`task.tool.${action}`);
+        return t('task.tool.workflow');
+      case 'workflows':
+        return t('task.tool.workflow');
+      case 'profile':
+        if (action === 'save') return t('task.tool.saveProfile');
+        return;
+      case 'tasks':
+      case 'task':
+        return t('task.tool.tasks');
+    }
+  }
+  if (typeof description === 'string' && description.trim() && description.length <= 90 && !description.includes('/'))
+    return oneLine(description);
 }

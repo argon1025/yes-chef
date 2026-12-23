@@ -2,7 +2,7 @@ import type { AppConfig } from '@yes-chef/core/api';
 import { useConfig, useHealth } from '../../api';
 import { createT, LANGUAGES, useT } from '../../i18n';
 import type { SettingsSection } from '../../router';
-import { Screen, EnumSelect, Switch, QueryStatus, Icons } from '../../ui';
+import { Screen, EnumSelect, QueryStatus, Icons } from '../../ui';
 import { AgentSection } from './AgentSection';
 import { CliSection } from './CliSection';
 import { IntegerSection, Section, useSetting } from './parts';
@@ -13,7 +13,7 @@ import { ThemeSection } from './ThemeSection';
 import { VersionSection } from './VersionSection';
 
 /**
- * Settings: theme, language, agent status, concurrent execution limit, A2UI, API port, CLI connection, plugin stores and folder,
+ * Settings: theme, language, agent status, concurrent execution limit, API port, CLI connection, plugin stores and folder,
  * version. No save button. Updates are saved immediately when an item is changed.
  */
 export function SettingsScreen({ section }: { section?: SettingsSection }) {
@@ -49,7 +49,6 @@ export function SettingsScreen({ section }: { section?: SettingsSection }) {
 function Settings({ config, section }: { config: AppConfig; section?: SettingsSection }) {
   const t = useT();
   const language = useSetting(config, 'language');
-  const a2ui = useSetting(config, 'a2ui');
   const inUse = useHealth().data?.port;
 
   return (
@@ -70,14 +69,6 @@ function Settings({ config, section }: { config: AppConfig; section?: SettingsSe
       </Section>
       <AgentSection />
       <IntegerSection config={config} name="concurrency" />
-      <Section icon={<Icons.PanelsTopLeft />} title={t('screen.settings.a2ui')} error={a2ui.error}>
-        <Switch
-          label={t('screen.settings.a2uiSwitch')}
-          hint={t('screen.settings.a2uiHint')}
-          checked={a2ui.value}
-          onChange={a2ui.save}
-        />
-      </Section>
       <IntegerSection config={config} name="port" inUse={inUse} />
       <CliSection />
       <MarketSection />

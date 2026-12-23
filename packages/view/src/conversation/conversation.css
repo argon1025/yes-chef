@@ -32,23 +32,30 @@
 /* Timeline */
 .td-tl {
   @apply relative flex flex-col;
-  --td-rail: 32px;
+  --td-rail: 30px;
   --td-mark: 10px;
 }
 
-.td-tl::before {
-  @apply absolute top-2.5 bottom-2.5 w-px bg-w-line-2;
-  left: calc(var(--td-mark) - 0.5px);
-  content: '';
-}
-
 .td-row {
-  @apply relative grid pb-4.5;
+  @apply relative grid pb-4;
   grid-template-columns: var(--td-rail) minmax(0, 1fr);
 }
 
+.td-tl > .td-row:not(:last-child)::after {
+  @apply absolute w-px bg-w-line-2;
+  top: 21px;
+  bottom: 1px;
+  left: var(--td-mark);
+  content: '';
+}
+
+.td-tl > .td-row-card:not(:last-child)::after {
+  left: calc(var(--td-mark) + 12px);
+  top: calc(100% - 14px);
+}
+
 .td-row-tight {
-  padding-bottom: 8px;
+  padding-bottom: 7px;
 }
 
 .td-row:last-child {
@@ -56,8 +63,49 @@
 }
 
 .td-mark {
-  @apply relative z-1 grid size-5 place-items-center rounded-full bg-w-raised text-w-fg-3;
+  @apply relative grid size-5 place-items-center text-w-fg-3;
   margin-left: calc(var(--td-mark) - 10px);
+}
+
+.td-time {
+  @apply text-[11.5px] font-normal text-w-fg-3;
+}
+
+.td-time::before {
+  @apply mr-1.5 text-w-fg-4;
+  content: '·';
+}
+
+.td-byline {
+  @apply text-[12px];
+}
+
+.td-row .td-copy {
+  @apply size-6 opacity-60;
+}
+
+.td-row:is(:hover, :focus-within) .td-copy {
+  @apply opacity-100;
+}
+
+.td-md,
+.td-raw,
+.td-card p,
+.td-approval fieldset {
+  @apply cursor-text select-text;
+}
+
+.td-md :is(figcaption, button) {
+  user-select: none;
+}
+
+.td-tool-list {
+  @apply mt-1.5 mb-2 rounded-w border border-w-line bg-w-sunken px-2.5 py-2;
+  --td-rail: 24px;
+}
+
+.td-tool-list .td-row:not(:last-child) {
+  padding-bottom: 6px;
 }
 
 .td-mark[data-tone] {
@@ -85,7 +133,7 @@
 
 /* The fold and unfold line */
 .td-fold {
-  @apply flex min-h-5 w-full min-w-0 cursor-pointer list-none items-center gap-2 rounded-[5px] text-left;
+  @apply flex min-h-5 w-full min-w-0 cursor-pointer list-none items-center gap-1.5 rounded-[5px] text-left text-w-fg-3;
 }
 
 summary.td-fold::-webkit-details-marker {
@@ -112,18 +160,6 @@ summary.td-fold::-webkit-details-marker {
 .td-raw {
   @apply m-0 max-h-[280px] overflow-auto rounded-w border border-w-line bg-w-sunken px-3 py-2 text-w-fg-2;
   @apply font-w-mono text-w-sm wrap-anywhere whitespace-pre-wrap;
-}
-
-.td-a2ui-error[open] {
-  @apply w-auto pb-2.5;
-}
-
-.td-a2ui-error > summary {
-  @apply text-[12.5px] text-w-fg-3;
-}
-
-.td-a2ui-error > .td-raw {
-  margin-top: 6px;
 }
 
 /* Agent's post */
@@ -264,11 +300,9 @@ summary.td-fold::-webkit-details-marker {
   [data-row='user'] .td-card-icon {
     @apply relative ml-0 bg-w-panel text-w-blue;
   }
-  [data-row='text'] .td-mark {
-    @apply bg-w-panel text-w-violet;
-  }
-  :is([data-row='user'], [data-row='text']) time {
-    @apply ml-0 pl-0;
+  > .td-row-card[data-row='user']:not(:last-child)::after {
+    left: var(--td-mark);
+    top: 21px;
   }
 }
 

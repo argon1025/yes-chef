@@ -13,7 +13,7 @@ vi.mock('mermaid', () => ({ default: mermaid }));
 // The imported mermaid is remembered by the module, so it's reloaded each time during testing.
 async function load() {
   vi.resetModules();
-  return import('./mermaid');
+  return import('./render');
 }
 
 beforeEach(() => {
@@ -34,6 +34,9 @@ describe('renderMermaid', () => {
       startOnLoad: false,
       securityLevel: 'strict',
       htmlLabels: false,
+      fontSize: 13,
+      themeVariables: { fontSize: '13px' },
+      look: 'classic',
       suppressErrorRendering: true,
     });
     // Prevents changing security settings through instructions inside the diagram.

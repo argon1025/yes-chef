@@ -54,7 +54,7 @@ async function main(): Promise<void> {
   ]);
   if (shellPath) process.env['PATH'] = mergePath(shellPath, process.env['PATH']);
 
-  const { cliEntry, viewDir, a2uiCatalog, builtinPluginsDir } = appFiles({
+  const { cliEntry, viewDir, builtinPluginsDir } = appFiles({
     packaged: app.isPackaged,
     resourcesPath: process.resourcesPath,
     bundleDir,
@@ -64,7 +64,6 @@ async function main(): Promise<void> {
     version,
     cliEntry,
     builtinPluginsDir,
-    a2uiBasicCatalog: a2uiCatalog,
     nodePath: process.execPath,
     runAsNode: true,
     ...(dev ? { dev } : { viewDir }),

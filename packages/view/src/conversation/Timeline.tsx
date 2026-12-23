@@ -1,54 +1,67 @@
 import { displayValue } from '../json';
-import type { MessageRequest, SubagentSnapshot, TextPart } from '@yes-chef/core/api';
-import { Fragment, lazy, memo, type ReactNode, useState } from 'react';
+import type { SubagentSnapshot } from '@yes-chef/core/api';
+import { Fragment, memo, type ReactNode, useState } from 'react';
 import { useLanguage, useT } from '../i18n';
-import { cx, Icons, RenderGuard, type Tone } from '../ui';
+import { CopyButton, cx, Icons, type Tone } from '../ui';
 import { SentFiles } from './attachments';
-import { shortToolName, toolSummary } from './format';
+import { shortToolName, toolPurpose, toolSummary } from './format';
 import { Markdown } from './Markdown';
+import { QuestionCard } from './QuestionCard';
+import { choiceList, choiceReply } from './choices';
 import { sameRow, type ApprovalState, type EventOf, type Row, type TimelineEvent } from './rows';
 
-const A2uiView = lazy(() => import('../a2ui/A2uiView'));
+export type Reply = (text: string) => void;
 
-export type SurfaceAction = (message: MessageRequest) => void;
+// A successful POST may reach the screen before the stream records the answer.
+export function useChoiceReply(
+  question: number | undefined,
+  send: (text: string, onError: () => void) => void,
+): Reply | undefined {
+  const [answered, setAnswered] = useState<number>();
+  if (question === undefined || answered === question) return;
+  return (text) => {
+    setAnswered(question);
+    send(text, () => setAnswered(undefined));
+  };
+}
 
 interface TimelineRowsProps<E extends TimelineEvent> {
   rows: readonly Row<E>[];
   render(event: E): ReactNode;
-  onAction?: SurfaceAction;
-  locked?: boolean;
+  onReply?: Reply;
   plain?: boolean;
 }
-const ignore: SurfaceAction = () => {};
 
-// Each screen draws its own events. Reuses common rows and only updates rows added by the stream.
-export function TimelineRows<E extends TimelineEvent>({
-  rows,
-  render,
-  onAction = ignore,
-  locked = true,
-  plain,
-}: TimelineRowsProps<E>) {
-  if (!rows.length) return null;
+export function Timeline({ children, plain }: { children: ReactNode; plain?: boolean }) {
   return (
     <ol className="td-tl" data-plain={plain || undefined}>
+      {children}
+    </ol>
+  );
+}
+
+// Each screen draws its own events. Reuses common rows and only updates rows added by the stream.
+export function TimelineRows<E extends TimelineEvent>({ rows, render, onReply, plain }: TimelineRowsProps<E>) {
+  if (!rows.length) return null;
+  return (
+    <Timeline plain={plain}>
       {rows.map((row) =>
         row.type === 'event' ? (
           <Fragment key={row.key}>{render(row.event)}</Fragment>
         ) : (
-          <RowView key={row.key} row={row} onAction={onAction} locked={locked} />
+          <RowView key={row.key} row={row} onReply={row.type === 'text' && row.question ? onReply : undefined} />
         ),
       )}
-    </ol>
+    </Timeline>
   );
 }
 
 type SharedRow = Exclude<Row<TimelineEvent>, { type: 'event' }>;
 const RowView = memo(
-  function RowView({ row, onAction, locked }: { row: SharedRow; onAction: SurfaceAction; locked: boolean }) {
+  function RowView({ row, onReply }: { row: SharedRow; onReply?: Reply }) {
     switch (row.type) {
       case 'text':
-        return <TextRow event={row.event} active={row.live && !locked} onAction={onAction} />;
+        return <TextRow event={row.event} question={row.question} onReply={onReply} />;
       case 'approval':
         return <ApprovalRow {...row} />;
       case 'subagent':
@@ -57,7 +70,7 @@ const RowView = memo(
         return <ToolGroup events={row.events} />;
     }
   },
-  (a, b) => sameRow(a.row, b.row) && a.onAction === b.onAction && a.locked === b.locked,
+  (a, b) => sameRow(a.row, b.row) && a.onReply === b.onReply,
 );
 
 function Mark({ children, tone }: { children?: ReactNode; tone?: Tone }) {
@@ -68,12 +81,12 @@ function Mark({ children, tone }: { children?: ReactNode; tone?: Tone }) {
   );
 }
 
-export function Time({ at }: { at: string }) {
+function Time({ at }: { at: string }) {
   const language = useLanguage();
   const date = new Date(at);
   return (
     <time
-      className="ml-auto shrink-0 pl-2 text-[12px] whitespace-nowrap text-w-fg-3 tabular-nums"
+      className="td-time shrink-0 whitespace-nowrap tabular-nums"
       dateTime={at}
       title={date.toLocaleString(language)}
     >
@@ -84,7 +97,7 @@ export function Time({ at }: { at: string }) {
 
 function Head({ children, at }: { children: ReactNode; at: string }) {
   return (
-    <div className="flex h-5 min-w-0 items-center gap-1.5 text-[12.5px] whitespace-nowrap text-w-fg-3">
+    <div className="td-byline flex h-5 min-w-0 items-center gap-1.5 text-[12.5px] whitespace-nowrap text-w-fg-3">
       {children}
       <Time at={at} />
     </div>
@@ -195,63 +208,68 @@ export function UserRow({ event, children }: { event: EventOf<'user'>; children?
   const t = useT();
   return (
     <EventCard event={event} icon={<Icons.MessageSquare size={12} />} title={t('task.you')}>
-      <p className="mt-1 text-w-md wrap-anywhere whitespace-pre-wrap text-w-fg">{event.display ?? event.text}</p>
+      <p className="mt-1 text-w-md wrap-anywhere whitespace-pre-wrap text-w-fg">{event.text}</p>
       <SentFiles files={event.attachments} />
       {children}
     </EventCard>
   );
 }
 
-function TextRow({ event, active, onAction }: { event: EventOf<'text'>; active: boolean; onAction: SurfaceAction }) {
+function TextRow({ event, onReply, question }: { event: EventOf<'text'>; onReply?: Reply; question?: boolean }) {
   const t = useT();
+  const choices = event.text.includes('\n') ? choiceList(event.text) : undefined;
+  const count = choices?.questions.reduce((sum, q) => sum + q.options.length, 0) ?? 0;
   return (
     <li className="td-row" data-row="text">
-      <Mark />
+      <Mark>
+        <Icons.Bot size={16} className="text-w-fg-2" />
+      </Mark>
       <div className="min-w-0">
-        <Head at={event.at}>
-          <span className="font-medium text-w-fg-2">{t('nodeType.agent')}</span>
-        </Head>
+        <div className="flex h-5 items-center gap-2">
+          <Head at={event.at}>
+            <span className="font-medium text-w-fg-2">{t('nodeType.agent')}</span>
+          </Head>
+          <CopyButton className="td-copy" text={event.text} label={t('task.copyReply')} />
+        </div>
         <div className="mt-1 flex flex-col gap-3">
-          {event.parts.map((part, index) => (
-            <TextPartView key={index} part={part} active={active} onAction={onAction} />
-          ))}
+          {choices && (question || count > 6) ? (
+            <>
+              {choices.before && <Markdown text={choices.before} />}
+              {question ? (
+                <QuestionCard
+                  questions={choices.questions}
+                  pending={!onReply}
+                  error={null}
+                  submit={(answers) => onReply?.(choiceReply(choices.questions, answers))}
+                />
+              ) : (
+                <details>
+                  <summary className="td-fold">
+                    <Icons.ChevronRight size={12} className="w-fold-chevron" />
+                    <span className="truncate text-w-fg-2">{choices.questions[0]!.question}</span>
+                    <span className="shrink-0">{t('task.question.options', { count })}</span>
+                  </summary>
+                  <Markdown text={choices.source} />
+                </details>
+              )}
+              {choices.after && <Markdown text={choices.after} />}
+            </>
+          ) : (
+            <Markdown text={event.text} />
+          )}
         </div>
       </div>
     </li>
   );
 }
 
-function TextPartView({ part, active, onAction }: { part: TextPart; active: boolean; onAction: SurfaceAction }) {
-  const t = useT();
-  switch (part.type) {
-    case 'text':
-      return <Markdown text={part.text} />;
-    case 'a2ui':
-      return (
-        <RenderGuard message={t('a2ui.failed')}>
-          <A2uiView messages={part.messages} active={active && part.hasAction} onAction={onAction} />
-        </RenderGuard>
-      );
-    case 'a2ui-error':
-      return (
-        <details className="td-a2ui-error w-fit max-w-full rounded-w border border-w-line px-2.5 py-1">
-          <summary className="td-fold">
-            <Icons.TriangleAlert size={12} className="shrink-0 text-w-orange" />
-            <span>{t('a2ui.failed')}</span>
-          </summary>
-          <p className="mt-0.5 text-w-base wrap-anywhere text-w-red">{part.error}</p>
-          <Raw>{part.raw}</Raw>
-        </details>
-      );
-  }
-}
-
-export function InputLine({ event }: { event: EventOf<'prompt' | 'tool'> }) {
+export function InputLine({ event, nested }: { event: EventOf<'prompt' | 'tool'>; nested?: boolean }) {
   const t = useT();
   const prompt = event.kind === 'prompt';
   const Icon = prompt ? Icons.ArrowRight : event.startsSubagent ? Icons.GitFork : Icons.SquareTerminal;
-  const summary = toolSummary(prompt ? event.text : event.input);
-  const title = prompt ? undefined : `${event.name} ${summary}`.trim();
+  const purpose = prompt ? undefined : toolPurpose(t, event.name, event.input);
+  const summary = purpose ?? toolSummary(prompt ? event.text : event.input);
+  const preview = purpose || prompt || nested || (summary.length <= 64 && !summary.includes('/')) ? summary : '';
   const label = prompt ? t('task.prompt') : event.startsSubagent ? t('task.subagentStart') : shortToolName(event.name);
   return (
     <li className="td-row td-row-tight" data-row={event.kind}>
@@ -259,44 +277,71 @@ export function InputLine({ event }: { event: EventOf<'prompt' | 'tool'> }) {
         <Icon size={12} />
       </Mark>
       <details className="td-disclosure min-w-0">
-        <summary className="td-fold" title={title}>
-          {prompt && <Icons.ChevronRight size={12} className="w-fold-chevron" />}
+        <summary className="td-fold">
+          <Icons.ChevronRight size={12} className="w-fold-chevron" />
           <span className={prompt ? 'td-note-text' : 'td-tool-name'}>{label}</span>
-          <span className="td-mono-dim truncate">{summary}</span>
           <Time at={event.at} />
+          {preview && <span className={cx('truncate', purpose ? 'text-[12px]' : 'td-mono-dim')}>{preview}</span>}
         </summary>
         <Raw>{prompt ? event.text : displayValue(event.input)}</Raw>
       </details>
     </li>
   );
 }
-const TAIL = 2;
+interface ActivityProps {
+  kind: 'tools' | 'status';
+  at: string;
+  label: string;
+  detail?: ReactNode;
+  summary?: string;
+  children(): ReactNode;
+}
 
-function ToolGroup({ events }: { events: EventOf<'tool'>[] }) {
-  const t = useT();
+export function ActivityGroup({ kind, at, label, detail, summary, children }: ActivityProps) {
   const [open, setOpen] = useState(false);
-  const shown = open ? events : events.slice(-TAIL);
+  const Icon = kind === 'tools' ? Icons.SquareTerminal : Icons.Activity;
   return (
-    <>
-      <li className="td-row td-row-tight" data-row="tools">
-        <Mark>
-          <Icons.SquareTerminal size={12} />
-        </Mark>
-        <div className="min-w-0">
-          <button type="button" className="td-fold" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
-            <Icons.ChevronRight size={12} className={cx('w-fold-chevron', open && 'rotate-90')} />
-            <span className="td-note-text">{t('task.toolGroup', { count: events.length })}</span>
-            <span className="td-mono-dim truncate">
-              {open ? t('task.collapse') : t('task.toolGroupMore', { count: events.length - TAIL })}
-            </span>
-            <Time at={events.at(-1)!.at} />
-          </button>
-        </div>
-      </li>
-      {shown.map((event) => (
-        <InputLine key={event.seq} event={event} />
-      ))}
-    </>
+    <li className="td-row td-row-tight" data-row={kind}>
+      <Mark>
+        <Icon size={12} />
+      </Mark>
+      <details className="td-disclosure min-w-0" onToggle={(event) => setOpen(event.currentTarget.open)}>
+        <summary className="td-fold">
+          <Icons.ChevronRight size={12} className="w-fold-chevron" />
+          <span className="td-note-text shrink-0">{label}</span>
+          {detail}
+          <Time at={at} />
+          {summary && <span className="truncate text-[12px] text-w-fg-3">{summary}</span>}
+        </summary>
+        {open && <ol className="td-tool-list">{children()}</ol>}
+      </details>
+    </li>
+  );
+}
+
+function ToolGroup({ events }: { events: EventOf<'tool' | 'text'>[] }) {
+  const t = useT();
+  const tools = events.filter((event) => event.kind === 'tool');
+  const names = Array.from(new Set(tools.map(({ name, input }) => toolPurpose(t, name, input) ?? shortToolName(name))));
+  const progress = events.findLast((event) => event.kind === 'text')?.text;
+  const summary = progress ?? names.slice(0, 3).join(' · ');
+  return (
+    <ActivityGroup
+      kind="tools"
+      at={events.at(-1)!.at}
+      label={t('task.toolGroup', { count: tools.length })}
+      summary={summary}
+    >
+      {() =>
+        events.map((event) =>
+          event.kind === 'tool' ? (
+            <InputLine key={event.seq} event={event} nested />
+          ) : (
+            <TextRow key={event.seq} event={event} />
+          ),
+        )
+      }
+    </ActivityGroup>
   );
 }
 

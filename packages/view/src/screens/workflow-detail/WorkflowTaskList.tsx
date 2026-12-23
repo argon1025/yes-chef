@@ -1,11 +1,18 @@
-import type { NodeDefinition } from '@yes-chef/core/api';
+import type { NodeDefinition, TaskRecord } from '@yes-chef/core/api';
 import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import { useDeleteTaskHistory } from '../../api';
 import { errorText, useLanguage, useT } from '../../i18n';
 import { Link, navigate, taskRoute, type Route } from '../../router';
 import { stateCaption, stateDetail, stateTone } from '../../status';
-import { TaskStateIcon, TaskProgressCard } from '../../tasks';
-import { formatDateTime, formatDuration, lastText, progressOf } from '../../tasks/model';
+import { TaskProgressCard } from '../../tasks';
+import {
+  formatDateTime,
+  formatDuration,
+  formatHistoryTime,
+  formatTokens,
+  lastText,
+  progressOf,
+} from '../../tasks/model';
 import { Alert, Button, FilterSelect, IconButton, Icons, useEscape } from '../../ui';
 import { nodeName, START_BLOCK_ID } from '../../workflow';
 import type { WorkflowActivity } from './tasks';
@@ -46,7 +53,7 @@ function useTaskList({ to, activity, nodes, current }: Props) {
   const groups = Map.groupBy(visible, (row): string => (history ? (row.reason ?? '') : row.status));
   const rows = filter ? (groups.get(filter) ?? []) : visible;
   const options: Record<string, string> = history
-    ? { done: t('outcome.done'), failed: t('reason.failed'), closed: t('reason.closed') }
+    ? { done: t('tasks.historyDone'), failed: t('reason.failed'), closed: t('tasks.historyClosed') }
     : {
         running: t('status.running'),
         'action-required': t('tasks.attention'),
@@ -174,7 +181,7 @@ function useTaskList({ to, activity, nodes, current }: Props) {
       )}
     </div>
   );
-  return { rows, controls, empty, scroller, dismiss, stageName, limit, setLimit };
+  return { rows, controls, empty, scroller, dismiss, stageName, limit, setLimit, options };
 }
 
 function ActiveList(props: Props) {
@@ -216,11 +223,39 @@ function ActiveList(props: Props) {
   );
 }
 
-function HistoryList(props: Props) {
-  const { to, current } = props;
-  const { rows, controls, empty, scroller, dismiss, limit, setLimit } = useTaskList(props);
+function HistorySummary({ task, caption }: { task: TaskRecord; caption?: string }) {
   const t = useT();
   const language = useLanguage();
+  const { title, reason, updatedAt, createdAt, totalTokens } = task;
+  const detail = [reason && t(`reason.${reason}`), stateDetail(t, task)].filter(Boolean).join(' · ');
+  return (
+    <span className="grid min-w-0 flex-1 gap-1">
+      <span className="wt-row-line">
+        <span className="truncate text-w-base text-w-fg" title={title}>
+          {title}
+        </span>
+        <span className="wt-state" data-tone={stateTone(task)} title={detail || caption}>
+          {caption ?? stateCaption(t, task)}
+        </span>
+      </span>
+      <span className="wt-meta">
+        <time dateTime={updatedAt} title={formatDateTime(updatedAt, language)}>
+          {formatHistoryTime(updatedAt)}
+        </time>
+        <span>
+          <span aria-hidden="true">· </span>
+          {formatDuration(Date.parse(updatedAt) - Date.parse(createdAt), t)}
+        </span>
+        {totalTokens !== undefined && totalTokens > 0 && <span className="ml-auto">{formatTokens(totalTokens)}</span>}
+      </span>
+    </span>
+  );
+}
+
+function HistoryList(props: Props) {
+  const { to, current } = props;
+  const { rows, controls, empty, scroller, dismiss, limit, setLimit, options } = useTaskList(props);
+  const t = useT();
   const [selected, setSelected] = useState<Set<string> | null>(null);
   const { mutate: remove, reset, isPending, error } = useDeleteTaskHistory();
   const ids = selected ? rows.filter((row) => selected.has(row.id)).map((row) => row.id) : [];
@@ -300,13 +335,8 @@ function HistoryList(props: Props) {
       {error && <Alert>{errorText(t, error)}</Alert>}
       {empty || (
         <div className="w-scroll wt-rows" ref={scroller}>
-          <ul aria-label={t('tasks.historyList')}>
+          <ul aria-label={t('tasks.historyList')} aria-description={t('tasks.historyUnits')}>
             {rows.slice(0, shown).map((row) => {
-              const caption = row.reason
-                ? t(row.reason === 'done' ? 'outcome.done' : `reason.${row.reason}`)
-                : stateCaption(t, row);
-
-              const timestamp = formatDateTime(row.updatedAt, language);
               const contents = (
                 <>
                   {selected && (
@@ -318,25 +348,7 @@ function HistoryList(props: Props) {
                       onChange={() => setSelected(selected.symmetricDifference(new Set([row.id])))}
                     />
                   )}
-                  <span className="grid min-w-0 flex-1 gap-1">
-                    <span className="wt-row-line">
-                      <span className="truncate text-w-base font-[550] text-w-fg" title={row.title}>
-                        {row.title}
-                      </span>
-                      <span className="wt-state" data-tone={stateTone(row)} title={stateDetail(t, row) || caption}>
-                        <TaskStateIcon task={row} />
-                        {caption}
-                      </span>
-                    </span>
-                    <span className="wt-row-line tabular-nums">
-                      <time dateTime={row.updatedAt} title={timestamp} className="truncate">
-                        {timestamp}
-                      </time>
-                      <span className="shrink-0">
-                        {formatDuration(Date.parse(row.updatedAt) - Date.parse(row.createdAt), t)}
-                      </span>
-                    </span>
-                  </span>
+                  <HistorySummary task={row} caption={row.reason && options[row.reason]} />
                 </>
               );
               return (

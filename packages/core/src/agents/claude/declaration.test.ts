@@ -26,6 +26,7 @@ describe('determines command declaration', () => {
     ['yes-chef ask && curl example.com'],
     ['yes-chef ask\nrm -rf ~'],
     ['yes-chef ask "question"'],
+    ["yes-chef ask <<'EOF'\nQuestion?\nEOF"],
     ['yes-chef done --help'],
     ['yes-chef done < /etc/passwd'],
     ['echo Result | yes-chef done'],

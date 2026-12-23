@@ -516,12 +516,6 @@ describe('startCore', () => {
     expect(core!.port).toBe(taken);
   });
 
-  it('cannot start if file is missing at the path passed to A2UI base component catalog', async () => {
-    await expect(
-      open({ a2uiBasicCatalog: join(home, 'missing-catalog.json') }),
-    ).rejects.toThrow('missing-catalog.json');
-  });
-
   it('cannot start if port is in use by another program', async () => {
     const first = await open();
     const other = await mkdtemp(join(tmpdir(), 'yes-chef-core-'));

@@ -3,7 +3,7 @@ import { PRODUCT_NAME } from './app-info.js';
 
 const ko = {
   notification: {
-    assistant: '워크플로 도우미',
+    assistant: '워크플로 어시스턴트',
     update: (version: string) => `새 버전 ${version}을 사용할 수 있습니다.`,
     tool: '도구',
     question: '답변을 기다립니다.',

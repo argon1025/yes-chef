@@ -1,5 +1,5 @@
-import type { MessageRequest, TaskDetail, WorkflowDefinition } from '@yes-chef/core/api';
-import { useCallback, useMemo, useState, type ReactNode } from 'react';
+import type { TaskDetail, WorkflowDefinition } from '@yes-chef/core/api';
+import { useMemo, useState, type ReactNode } from 'react';
 import { useAnswerApproval, useSendMessage, useTaskEvents } from '../../api';
 import { useT } from '../../i18n';
 import { messageBlock, blockText } from '../../tasks/model';
@@ -14,6 +14,7 @@ import {
   Composer,
   buildTimeline,
 } from '../../conversation';
+import { useChoiceReply } from '../../conversation/Timeline';
 import { ResultPreviews } from './results/Inspect';
 import { Compose, type CompositionDraft } from './compose/Compose';
 import { ArchivedReview, Review, type FeedbackDraft } from './review/Review';
@@ -53,9 +54,10 @@ export function TaskView({ detail, definition, close }: TaskViewProps) {
   const [feedback, setFeedback] = useState<FeedbackDraft>();
   const previousDraft = draft.run !== run && (draft.text.trim() !== '' || draft.files.length > 0);
   const [selected, setSelected] = useState<string | null>(null);
+  const awaitingChoice = canMessage && current?.type === 'agent' && (!!pending || current.declared?.state === 'ask');
   const timeline = useMemo(
-    () => buildTimeline(events.data ?? [], { run, approval: approval?.id ?? null, canMessage }),
-    [events.data, run, approval?.id, canMessage],
+    () => buildTimeline(events.data ?? [], { run, approval: approval?.id ?? null, awaitingChoice }),
+    [events.data, run, approval?.id, awaitingChoice],
   );
   const steps = useMemo(() => taskSteps(detail, timeline.groups), [detail, timeline.groups]);
   // Default values follow the current run. If the user selects a previous run, new records are placed at that
@@ -68,17 +70,8 @@ export function TaskView({ detail, definition, close }: TaskViewProps) {
   const message = events.data?.findLast(isUserMessage);
   const previous = live && message?.run && message.run !== step.key && steps.find((s) => s.key === message.run);
 
-  // After answering on the screen, freeze the A2UI for the same turn until the turn changes and the record
-  // arrives.
-  const [answered, setAnswered] = useState<number | null>(null);
-  const turn = timeline.turn;
-  const onAction = useCallback(
-    (message: MessageRequest) => {
-      if (!live || turn === null) return;
-      setAnswered(turn);
-      sendMessage({ id: task.id, run: run!, ...message }, { onError: () => setAnswered(null) });
-    },
-    [sendMessage, task.id, run, turn, live],
+  const onReply = useChoiceReply(timeline.question, (text, onError) =>
+    sendMessage({ id: task.id, run: run!, text }, { onError }),
   );
 
   const { record } = step;
@@ -162,8 +155,7 @@ export function TaskView({ detail, definition, close }: TaskViewProps) {
               onSelect={selectStep}
               task={task}
               live={live && !finished}
-              onAction={onAction}
-              locked={!live || finished || (turn !== null && answered === turn)}
+              onReply={live && !send.isPending ? onReply : undefined}
               notice={events.isSuccess ? null : <QueryStatus query={events} layout="panel" />}
             />
           )}

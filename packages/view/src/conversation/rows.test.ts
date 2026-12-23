@@ -6,8 +6,9 @@ import type {
 import { describe, expect, it } from 'vitest';
 import { chatEvent, taskEvent } from '../test/records';
 import {
-  FOLD_AT,
+  foldTools,
   buildChatTimeline,
+  chatReply,
   buildTimeline,
   sameRow,
   type Row,
@@ -18,7 +19,7 @@ import {
 const CONTEXT: TimelineContext = {
   run: 'r1',
   approval: null,
-  canMessage: true,
+  awaitingChoice: true,
 };
 
 const r1 = { run: 'r1', node: 'n1' };
@@ -29,11 +30,7 @@ function nodeStart(seq: number, envelope = r1, name = 'Review'): TaskEvent {
 }
 
 function text(seq: number, envelope: object = r1): TaskEvent {
-  return taskEvent(
-    seq,
-    { kind: 'text', parts: [{ type: 'text', text: `${seq}` }] },
-    envelope,
-  );
+  return taskEvent(seq, { kind: 'text', text: `${seq}` }, envelope);
 }
 
 function tool(seq: number): TaskEvent {
@@ -239,20 +236,20 @@ describe('buildTimeline: line', () => {
     ).toEqual(['allowed', 'denied', 'closed', 'pending']);
   });
 
-  it(`groups at least ${FOLD_AT} consecutive tool calls`, () => {
-    const many = Array.from({ length: FOLD_AT }, (_, index) => tool(index + 2));
+  it('groups tool calls with short progress but keeps the final reply visible', () => {
+    const many = [tool(2), tool(3), text(4), tool(5), tool(6)];
     const { groups } = buildTimeline(
-      [nodeStart(1), ...many, text(10), tool(11), tool(12)],
+      [nodeStart(1), ...many, text(10)],
       CONTEXT,
     );
 
-    const rows = groups[0]!.rows;
-    expect(shape(rows)).toEqual(['tools:2', 'text:10', 'tool:11', 'tool:12']);
+    const rows = foldTools(groups[0]!.rows);
+    expect(shape(rows)).toEqual(['tools:2', 'text:10']);
     expect(rows[0]).toMatchObject({ type: 'tools', events: many });
   });
 });
 
-describe('buildTimeline: clickable screen', () => {
+describe('buildTimeline: active question', () => {
   const events = [
     nodeStart(1),
     taskEvent(2, { kind: 'prompt', text: '시작' }, r1),
@@ -262,20 +259,23 @@ describe('buildTimeline: clickable screen', () => {
     text(6),
   ];
   const live = (rows: Row[]) =>
-    rows.flatMap((row) => (row.type === 'text' ? [row.live] : []));
+    rows.flatMap((row) => (row.type === 'text' ? [row.question] : []));
 
-  it('can only trigger response immediately after the last text sent by user or workflow engine in current execution', () => {
+  it('allows a reply only to the latest message in the current turn', () => {
     const timeline = buildTimeline(events, CONTEXT);
 
-    expect(live(timeline.groups[0]!.rows)).toEqual([false, true, true]);
-    expect(timeline.turn).toBe(4);
+    expect(live(timeline.groups[0]!.rows)).toEqual([false, false, true]);
+    expect(timeline.question).toBe(6);
   });
 
   it('cannot trigger any action when unable to send messages', () => {
-    const timeline = buildTimeline(events, { ...CONTEXT, canMessage: false });
+    const timeline = buildTimeline(events, {
+      ...CONTEXT,
+      awaitingChoice: false,
+    });
 
     expect(live(timeline.groups[0]!.rows)).toEqual([false, false, false]);
-    expect(timeline.turn).toBeNull();
+    expect(timeline.question).toBeUndefined();
   });
 
   it('returns the answer for the previous node execution as undefined', () => {
@@ -301,13 +301,14 @@ describe('sameRow', () => {
   });
 
   it('keeps records grouped as equal only if all contained records are identical', () => {
-    const many = Array.from({ length: FOLD_AT }, (_, index) => tool(index + 2));
-    const one = buildTimeline([nodeStart(1), ...many], CONTEXT).groups[0]!
-      .rows[0]!;
-    const same = buildTimeline([nodeStart(1), ...many], CONTEXT).groups[0]!
-      .rows[0]!;
-    const more = buildTimeline([nodeStart(1), ...many, tool(20)], CONTEXT)
-      .groups[0]!.rows[0]!;
+    const many = [tool(2), tool(3)];
+    const first = (events: TaskEvent[]) =>
+      foldTools(
+        buildTimeline([nodeStart(1), ...events], CONTEXT).groups[0]!.rows,
+      )[0]!;
+    const one = first(many);
+    const same = first(many);
+    const more = first([...many, tool(20)]);
 
     expect(sameRow(one, same)).toBe(true);
     expect(sameRow(one, more)).toBe(false);
@@ -331,7 +332,7 @@ describe('buildChatTimeline: assistant conversation', () => {
       },
     });
   const said = (seq: number): ChatEvent =>
-    chatEvent(seq, { kind: 'text', parts: [{ type: 'text', text: `${seq}` }] });
+    chatEvent(seq, { kind: 'text', text: `${seq}` });
   const used = (seq: number): ChatEvent =>
     chatEvent(seq, {
       kind: 'tool',
@@ -392,8 +393,8 @@ describe('buildChatTimeline: assistant conversation', () => {
     ]);
     const sub = rows[2]!;
     expect(sub.type === 'subagent' && sub.event.agent.status).toBe('done');
-    // The assistant's conversation text does not include the A2UI screen.
-    expect(rows[1]).toMatchObject({ type: 'text', live: false });
+    // Older replies stay read-only.
+    expect(rows[1]).toMatchObject({ type: 'text', question: false });
   });
 
   it('appends the response and current pending request to the approval request', () => {
@@ -419,14 +420,80 @@ describe('buildChatTimeline: assistant conversation', () => {
     ).toEqual(['denied', 'closed', 'pending']);
   });
 
-  it(`groups at least ${FOLD_AT} consecutive tool calls`, () => {
-    const many = Array.from({ length: FOLD_AT }, (_, index) => used(index + 1));
-
-    expect(shape(buildChatTimeline(many, { approval: null }))).toEqual([
-      'tools:1',
-    ]);
+  it('groups even two calls and does not collapse questions, diagrams or user input', () => {
+    const ask = chatEvent(3, {
+      kind: 'text',
+      text: 'Continue?',
+    });
+    const diagram = chatEvent(5, {
+      kind: 'text',
+      text: '```mermaid\nflowchart LR\n A --> B\n```',
+    });
+    const user = chatEvent(7, { kind: 'user', text: 'Yes' });
     expect(
-      shape(buildChatTimeline(many.slice(1), { approval: null })),
-    ).toHaveLength(FOLD_AT - 1);
+      shape(
+        buildChatTimeline(
+          [
+            used(1),
+            used(2),
+            ask,
+            used(4),
+            diagram,
+            used(6),
+            user,
+            used(8),
+            used(9),
+          ],
+          { approval: null },
+        ),
+      ),
+    ).toEqual([
+      'tools:1',
+      'text:3',
+      'tool:4',
+      'text:5',
+      'tool:6',
+      'user:7',
+      'tools:8',
+    ]);
+  });
+
+  it('only enables the requested answer outside a pending approval', () => {
+    const input = [said(1), said(2)];
+    expect(
+      buildChatTimeline(input, { approval: null, question: 2 }),
+    ).toMatchObject([{ question: false }, { question: true }]);
+    expect(
+      buildChatTimeline(input, { approval: 'x', question: 2 }),
+    ).toMatchObject([{ question: false }, { question: false }]);
+  });
+
+  it('preserves the active question during progress but never revives one from a different turn', () => {
+    const prompt = chatEvent(1, {
+      kind: 'text',
+      text: 'Which scope?\n- All\n- Mine',
+    });
+    const update = chatEvent(3, {
+      kind: 'text',
+      text: 'Checking the current settings.',
+    });
+    const end = chatEvent(4, { kind: 'turn-end', ok: true });
+    expect(chatReply([prompt, used(2), update, used(4)], true)).toEqual({
+      question: 1,
+      replyTo: 3,
+    });
+    expect(chatReply([prompt, used(2), update, end], false)).toEqual({
+      question: 3,
+      replyTo: 3,
+    });
+    expect(
+      chatReply(
+        [prompt, end, chatEvent(5, { kind: 'user', text: 'All' }), said(6)],
+        true,
+      ),
+    ).toBeUndefined();
+    expect(
+      chatReply([prompt, chatEvent(2, { kind: 'turn-end', ok: false })], false),
+    ).toBeUndefined();
   });
 });

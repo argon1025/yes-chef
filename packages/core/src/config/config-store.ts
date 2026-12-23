@@ -15,7 +15,6 @@ export const DEFAULT_CONFIG: AppConfig = {
   theme: 'dark',
   workflowGroups: [],
   workflowOrder: [],
-  a2ui: true,
   maxConcurrentAgents: 3,
 };
 
@@ -67,10 +66,6 @@ const rules: Record<keyof AppConfig, Rule> = {
       'Each group needs a name and a workflow list. Group names and workflow IDs must be unique.',
       { key: 'workflowGroups' },
     ),
-  ],
-  a2ui: [
-    (v) => typeof v === 'boolean',
-    diagnostic('CONFIG_A2UI', 'The A2UI setting must be true or false.', { key: 'a2ui' }),
   ],
   maxConcurrentAgents: [
     (v) => integer(v) && v >= 1,

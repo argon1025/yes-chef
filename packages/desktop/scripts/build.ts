@@ -1,13 +1,11 @@
 // Include the SDK in the bundle, but use the Claude installed by the user. Exclude executable files that are
 // optional dependencies.
-import { copyFile, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import { createRequire } from 'node:module';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { PRODUCT_NAME } from '../src/app-info.ts';
-import { A2UI_CATALOG } from '../src/paths.ts';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const dist = join(root, 'dist');
@@ -57,12 +55,6 @@ for (const dir of dirs) {
   notices.push(`${name}@${version}\n\n${texts.join('\n').trim()}`);
 }
 await writeFile(join(dist, 'LICENSES.main.txt'), notices.sort().join('\n\n') + '\n');
-
-// Copy the same catalog that Core loads from `@a2ui/web_core` in processor.ts.
-const webCore = createRequire(join(core, 'package.json')).resolve('@a2ui/web_core');
-const catalog = join(dist, A2UI_CATALOG);
-await mkdir(dirname(catalog), { recursive: true });
-await copyFile(join(dirname(dirname(webCore)), 'src', 'v1_0', 'schemas', 'catalogs', 'basic', 'catalog.json'), catalog);
 
 const { version, description, license, author } = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
 const manifest = {

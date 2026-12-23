@@ -94,7 +94,7 @@ describe('notificationText', () => {
       notificationText('ko', { kind: 'done', chatId: 'c1', chat: 'Demo' }),
     ).toEqual({
       title: 'Demo',
-      body: '워크플로 도우미 · 답변을 마쳤습니다.',
+      body: '워크플로 어시스턴트 · 답변을 마쳤습니다.',
     });
   });
   it('preserves text supplied by a notification node', () => {

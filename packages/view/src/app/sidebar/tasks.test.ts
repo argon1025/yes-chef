@@ -13,10 +13,11 @@ const at = (minute: number) =>
   `2026-12-11T00:${String(minute).padStart(2, '0')}:00.000Z`;
 
 describe('summarizeTasks', () => {
-  it('counts running and queued tasks as active per workflow', () => {
+  it('lists running tasks before queued tasks, most recent first within each status', () => {
     const summary = summarizeTasks([
-      task({ id: 'a', workflow: 'dev', status: 'running' }),
-      task({ id: 'b', workflow: 'dev', status: 'queued' }),
+      task({ id: 'a', workflow: 'dev', status: 'running', updatedAt: at(1) }),
+      task({ id: 'b', workflow: 'dev', status: 'queued', updatedAt: at(7) }),
+      task({ id: 'r', workflow: 'dev', status: 'running', updatedAt: at(4) }),
       task({ id: 'c', workflow: 'review', status: 'running' }),
       task({
         id: 'w',
@@ -28,11 +29,16 @@ describe('summarizeTasks', () => {
       task({ id: 'e', workflow: 'dev', status: 'finished', reason: 'closed' }),
     ]);
 
-    expect(summary.get('dev')?.active).toBe(2);
-    expect(summary.get('review')).toEqual({
-      active: 2,
-      attention: [],
-    });
+    expect(summary.get('dev')?.active.map(({ id }) => id)).toEqual([
+      'r',
+      'a',
+      'b',
+    ]);
+    expect(summary.get('review')?.active.map(({ id }) => id)).toEqual([
+      'c',
+      'w',
+    ]);
+    expect(summary.get('review')?.attention).toEqual([]);
   });
 
   it.each<Pick<TaskRecord, 'status' | 'reason'>>([
@@ -46,7 +52,7 @@ describe('summarizeTasks', () => {
     const summary = summarizeTasks([task({ workflow: 'dev', ...state })]);
 
     expect(summary.get('dev')).toEqual({
-      active: 0,
+      active: [],
       attention: [task({ workflow: 'dev', ...state })],
     });
   });

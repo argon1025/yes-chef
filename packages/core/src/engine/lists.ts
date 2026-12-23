@@ -223,15 +223,12 @@ export function createLists(ctx: ListServices, schedule: Schedule) {
     const proc: ListProc = { turn, load };
     procs.set(run, proc);
     load.cancel = () => turn.close(true);
-    const error = turn.start(adapter, () => ({
-      run,
-      runKind: 'list',
+    const error = turn.start(adapter, {
+      scope: { run, runKind: 'list' },
       cwd,
-      systemPrompt: prompts.listSystem,
-      denyMessage: prompts.listToolDenied,
       model: source.model,
       permissionMode: source.permission,
-    }));
+    });
     if (error !== undefined) return finish(load, { error });
     const { input, inputs } = trigger;
     turn.send(

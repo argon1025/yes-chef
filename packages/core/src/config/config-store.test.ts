@@ -67,7 +67,7 @@ describe('reads configuration', () => {
       JSON.stringify({
         port: 80,
         language: 'en',
-        a2ui: 'yes',
+        retiredSetting: true,
         maxConcurrentAgents: 5,
       }),
     );
@@ -130,8 +130,8 @@ describe('updates the settings', () => {
 
   it('updates only passed items and returns the changed settings', async () => {
     const store = await createConfigStore(file);
-    const updated = await store.update({ port: 5001, a2ui: false });
-    const expected = { ...DEFAULT_CONFIG, port: 5001, a2ui: false };
+    const updated = await store.update({ port: 5001, theme: 'light' });
+    const expected = { ...DEFAULT_CONFIG, port: 5001, theme: 'light' };
     expect(updated).toEqual(expected);
     expect(store.get()).toEqual(expected);
   });
@@ -150,7 +150,6 @@ describe('updates the settings', () => {
       const updated = await store.update({
         port: 6000,
         language,
-        a2ui: false,
         maxConcurrentAgents: 1,
       });
       expect(updated.language).toBe(language);
@@ -174,8 +173,8 @@ describe('updates the settings', () => {
 
   it('treats items with undefined values as not passed', async () => {
     const store = await createConfigStore(file);
-    const updated = await store.update({ port: undefined, a2ui: false });
-    expect(updated).toEqual({ ...DEFAULT_CONFIG, a2ui: false });
+    const updated = await store.update({ port: undefined, theme: 'light' });
+    expect(updated).toEqual({ ...DEFAULT_CONFIG, theme: 'light' });
   });
 
   it('even if settings and passed values are updated the repository settings remain unchanged', async () => {
@@ -237,7 +236,6 @@ describe('updates the settings', () => {
         ],
       },
     ],
-    ['non-boolean A2UI setting', { a2ui: 1 }],
     ['concurrency limit below one', { maxConcurrentAgents: 0 }],
     ['noninteger concurrency limit', { maxConcurrentAgents: 1.5 }],
   ])(
@@ -245,7 +243,7 @@ describe('updates the settings', () => {
     async (_, patch) => {
       const store = await createConfigStore(file);
       const error = await store
-        .update({ a2ui: false, ...patch } as Partial<AppConfig>)
+        .update({ theme: 'light', ...patch } as Partial<AppConfig>)
         .catch((reason: unknown) => reason);
       expect(error).toBeInstanceOf(CoreError);
       expect(error).toBeInstanceOf(Error);

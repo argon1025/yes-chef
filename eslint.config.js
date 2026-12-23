@@ -54,7 +54,7 @@ export default tseslint.config(
   },
   {
     files: [
-      'packages/core/src/{nodes,triggers,agents,a2ui,plugins,profiles,workflow,prompts,config,system}/**/*.ts',
+      'packages/core/src/{nodes,triggers,agents,plugins,profiles,workflow,prompts,config,system}/**/*.ts',
     ],
     rules: restrict(
       noElectron,
@@ -75,7 +75,6 @@ export default tseslint.config(
           'nodes',
           'triggers',
           'agents',
-          'a2ui',
           'plugins',
           'profiles',
         ],
@@ -92,7 +91,6 @@ export default tseslint.config(
           'nodes',
           'triggers',
           'agents',
-          'a2ui',
           'plugins',
           'profiles',
           'store',

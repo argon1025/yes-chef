@@ -1,9 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { prompts } from './index.js';
+import { validateWorkflow } from '../workflow/validate.js';
+import { workflowExamples } from './workflow-examples.js';
+import { checkTrigger } from '../triggers/index.js';
+import { checkCron } from '../triggers/scheduler.js';
+
+const node = { workflow: 'PR review', node: 'Review' };
 
 describe('agent instructions', () => {
   it.each([
-    ['task', prompts.system({ a2uiSnippet: 'test' })],
+    ['task', prompts.nodeSystem(node)],
     [
       'task start',
       prompts.nodeStart({
@@ -20,8 +26,10 @@ describe('agent instructions', () => {
         links: { input: 'item' },
       }),
     ],
-    ['selected workflows', prompts.chatTargets([{ id: 'w', name: 'name' }])],
-    ['A2UI correction', prompts.a2uiFix('invalid')],
+    [
+      'selected workflows',
+      prompts.message({ text: 'Test', workflows: [{ id: 'w', name: 'name' }] }),
+    ],
     ...Object.entries(prompts).filter(
       (entry): entry is [string, string] => typeof entry[1] === 'string',
     ),
@@ -29,40 +37,146 @@ describe('agent instructions', () => {
     expect(text).not.toMatch(/\p{Script=Hangul}/u);
   });
 
-  it.each([
-    ['task', prompts.system({})],
-    ['assistant', prompts.chatSystem],
-  ])(
-    '%s uses a single CLI entry point without embedding the command catalog',
-    (_role, text) => {
-      expect(text).toContain('yes-chef help');
-      expect(text).toContain('yes_chef');
-      expect(text).toContain('Bash');
-      expect(text).not.toMatch(
-        /yes-chef (done|ask|task|context|workflow schema|plugins|agents)|--map|--output|--result|claude|codex/,
+  it('gives the node a direct submission and question path without authoring commands', () => {
+    const text = prompts.nodeSystem(node);
+    for (const phrase of [
+      'yes-chef help',
+      'yes-chef context',
+      'Never guess',
+      'yes_chef',
+      'Bash',
+      'yes-chef done',
+      'stdin',
+      'yes-chef ask',
+    ])
+      expect(text).toContain(phrase);
+    expect(text).not.toMatch(
+      /yes-chef (task|workflow|plugins|agents)|--map|--output|--result|claude|codex/,
+    );
+  });
+
+  it('keeps assistant safeguards up front and leaves examples and catalogs to the CLI', () => {
+    const text = prompts.chatSystem;
+    for (const phrase of [
+      'only the CLI',
+      'Never search code, repos or wikis for app facts',
+      'If the CLI lacks evidence, say so',
+      'yes-chef help workflow',
+      'yes-chef agents',
+      'plugins --summary',
+      'nodeDefaultPermission',
+      'yes-chef workflow schema',
+      'Ask only for missing user decisions',
+      'agent or model is unspecified',
+      'before saving unless delegated',
+      'never in chat',
+      'yes-chef workflow <id>',
+      'yes-chef workflow validate',
+      'Fix errors and retry',
+      'actual CLI results',
+      'authorized',
+      'Never trigger work to test',
+      'yes_chef',
+      'Bash',
+    ])
+      expect(text).toContain(phrase);
+    expect(text).not.toMatch(
+      /yes-chef (done|ask|context)|App catalog|claude|codex/,
+    );
+    for (const { guide, definition } of Object.values(workflowExamples)) {
+      expect(text).not.toContain(guide);
+      expect(text).not.toContain(JSON.stringify(definition));
+    }
+  });
+
+  it('shares Mermaid and choice guidance across conversations only', () => {
+    for (const text of [prompts.nodeSystem(node), prompts.chatSystem]) {
+      expect(text).toContain('one `yes-chef` command per call');
+      expect(text).toContain('numbered list');
+      expect(text).toContain('fenced `mermaid`');
+      expect(text).toContain('flowchart TD');
+      for (const kind of [
+        'trigger',
+        'start',
+        'agent',
+        'compose',
+        'review',
+        'switch',
+        'plugin',
+        'finish',
+      ])
+        expect(text).toContain(':::' + kind);
+    }
+    expect(prompts.listSystem).not.toMatch(/mermaid|numbered list/i);
+  });
+
+  it.each(Object.entries(workflowExamples))(
+    'validates the %s example after replacing IDs',
+    (_key, { definition }) => {
+      const input = JSON.parse(
+        JSON.stringify(definition)
+          .replaceAll('<agent>', 'example')
+          .replaceAll('<model>', 'fast'),
       );
+      const result = validateWorkflow(input, {
+        agents: ['example'],
+        pluginNodes: [
+          {
+            use: 'chef-core/notify',
+            input: {
+              type: 'object',
+              properties: {
+                title: { type: 'string' },
+                body: { type: 'string' },
+              },
+              required: ['title'],
+            },
+          },
+        ],
+        pluginSources: [],
+        profiles: [],
+        checkCron,
+        checkTrigger,
+      });
+      expect(result.errors).toEqual([]);
+      expect(result.warnings).toEqual([]);
+      const leaves = definition.nodes.filter(
+        (node) => !definition.edges.some((edge) => edge.from === node.id),
+      );
+      expect(leaves.length).toBeGreaterThan(0);
+      expect(leaves.every((node) => node.type === 'end')).toBe(true);
     },
   );
 
-  it('keeps the A2UI instructions optional and out of the workflow assistant', () => {
-    const base = prompts.system({});
-    expect(base).not.toContain('A2UI');
-    expect(prompts.chatSystem).not.toContain('A2UI');
-    const full = prompts.system({ a2uiSnippet: '<catalog>' });
-    expect(full.startsWith(base)).toBe(true);
-    expect(full).toContain('A2UI');
-    expect(full).toContain('<catalog>');
-  });
-
   it('gives a correction only to agents missing a declaration', () => {
     expect(prompts.stopReminder).toContain('yes-chef done');
-    expect(prompts.stopReminder).toContain('yes-chef ask');
+    for (const text of [prompts.stopReminder, prompts.nodeSystem(node)]) {
+      expect(text).toContain('`yes-chef ask` alone with no arguments or stdin');
+      expect(text).toContain('question in your final reply');
+    }
     expect(prompts.listReminder).not.toContain('yes-chef ask');
     expect(prompts.listAsk).toContain('yes-chef done');
   });
 });
 
 describe('nodeStart', () => {
+  it('sends only the last feedback to a resumed entry with a fixed prompt', () => {
+    const feedback = {
+      instruction: 'Try again',
+      data: { limit: 0, include: false },
+    };
+    expect(prompts.nodeStart({ feedback })).toBe(JSON.stringify(feedback));
+  });
+
+  it('omits absent inputs without dropping false, zero or null', () => {
+    expect(prompts.nodeStart({ prompt: 'Check' })).toBe('Check');
+    for (const input of [false, 0, null]) {
+      expect(prompts.nodeStart({ prompt: 'Check', input })).toContain(
+        '\n' + JSON.stringify(input) + '\n',
+      );
+    }
+  });
+
   it('compacts JSON while keeping whitespace within user values', () => {
     const input = { body: '  first\n second   line  ' };
     const result = { labels: ['a b', 'c'] };
@@ -73,9 +187,7 @@ describe('nodeStart', () => {
       prompt: 'p',
     });
     expect(
-      prompts.system({
-        contract: { workflow: 'w', node: 'n', output: outputSchema },
-      }),
+      prompts.nodeSystem({ workflow: 'w', node: 'n', output: outputSchema }),
     ).toContain(JSON.stringify(outputSchema));
     for (const value of [input, result]) {
       expect(message).toContain(`\n${JSON.stringify(value)}\n`);
@@ -88,8 +200,9 @@ describe('nodeStart', () => {
       prompt: 'Review this PR',
     });
 
-    const system = prompts.system({
-      contract: { workflow: 'PR review', node: 'Review' },
+    const system = prompts.nodeSystem({
+      workflow: 'PR review',
+      node: 'Review',
     });
     expect(system).toContain('"workflow":"PR review","node":"Review"');
     expect(text).not.toContain('PR review');
@@ -117,9 +230,9 @@ describe('nodeStart', () => {
 
     expect(text).toContain('PROJ-123');
     expect(text).not.toContain('"PROJ-123"');
-    expect(
-      prompts.system({ contract: { workflow: 'w', node: 'n' } }),
-    ).toContain('Output: plain text');
+    expect(prompts.nodeSystem({ workflow: 'w', node: 'n' })).toContain(
+      'Output: plain text',
+    );
   });
 
   it('includes previous node name along with result if available', () => {
@@ -150,20 +263,21 @@ describe('nodeStart', () => {
   });
 
   it('shows how to retrieve a round without including a history in the prompt', () => {
-    const system = prompts.system({
-      contract: {
-        workflow: 'w',
-        node: 'n',
-        output: { type: 'object', properties: { mine: { type: 'boolean' } } },
-        inLoop: true,
-      },
+    const system = prompts.nodeSystem({
+      workflow: 'w',
+      node: 'n',
+      output: { type: 'object', properties: { mine: { type: 'boolean' } } },
+      inLoop: true,
     });
     expect(system).toContain('"mine"');
-    expect(system).toContain('yes-chef context');
-    expect(system).toContain('yes-chef task --round <n>');
-    expect(
-      prompts.system({ contract: { workflow: 'w', node: 'n' } }),
-    ).not.toContain('--round');
+    expect(system).toContain('complete result each round');
+    expect(system).toContain('yes-chef help task');
+    expect(system).toContain('read its files locally');
+    expect(system).toContain('Preserve unrelated content');
+    expect(system).not.toContain('--history');
+    expect(prompts.nodeSystem({ workflow: 'w', node: 'n' })).not.toContain(
+      'yes-chef help task',
+    );
     expect(
       prompts.nodeStart({
         input: 'x',
@@ -214,12 +328,37 @@ describe('list', () => {
   });
 });
 
-describe('workflow assistant', () => {
+describe('user messages', () => {
+  it('keeps user text intact and limits context to this message', () => {
+    const text = '  use these\npreserve indentation  ';
+    expect(prompts.message({ text, workflows: [], attachments: [] })).toBe(
+      text,
+    );
+    const message = prompts.message({
+      text,
+      workflows: [{ id: 'demo', name: 'Demo' }],
+      attachments: ['/work/notes 1.txt', '/work/notes 2.txt'],
+    });
+    expect(message).toBe(
+      [
+        text,
+        'Selected workflows:\n- Demo (ID: demo)',
+        '## Attached files',
+        '- /work/notes 1.txt\n- /work/notes 2.txt',
+        'Read these files locally before replying. Edit copies only.',
+      ].join('\n\n'),
+    );
+    expect(prompts.message({ text })).toBe(text);
+  });
+
   it('keeps selection IDs and names in the user message', () => {
-    const text = prompts.chatTargets([
-      { id: 'pr-review', name: 'PR review' },
-      { id: 'deploy', name: 'Deploy' },
-    ]);
+    const text = prompts.message({
+      text: 'Use these',
+      workflows: [
+        { id: 'pr-review', name: 'PR review' },
+        { id: 'deploy', name: 'Deploy' },
+      ],
+    });
     expect(text).toContain('PR review (ID: pr-review)');
     expect(text).toContain('Deploy (ID: deploy)');
   });

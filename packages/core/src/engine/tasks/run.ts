@@ -1,11 +1,4 @@
-import {
-  defaultDraft,
-  templateRefs,
-  textAnswer,
-  type AgentNode,
-  type NodeDefinition,
-  type Round,
-} from '@yes-chef/workflow';
+import { defaultDraft, textAnswer, type AgentNode, type NodeDefinition, type Round } from '@yes-chef/workflow';
 import { diagnostic } from '../../errors.js';
 import { defined, type JsonValue } from '../../json.js';
 import { resolvePrompt, resolveRef, resolveTemplate } from '../../nodes/bindings.js';
@@ -15,11 +8,10 @@ import { isState, type CurrentRun, type ResultFile, type RunRecord, type TaskRec
 import { problems } from '../problems.js';
 import { launchAgent } from './agent.js';
 import { activeRuns, agentSession, pass, resultFiles, previousResult } from './journal.js';
-import { feedbackFor } from './feedback.js';
 import { inputs, openPlan, type Plan } from './plan.js';
 import { startPluginNode } from './plugin.js';
 import { countProgress } from './progress.js';
-import { attachedPaths, fail, recordFor, record, saveTask, setStatus, type TaskContext } from './state.js';
+import { fail, recordFor, record, saveTask, setStatus, type TaskContext } from './state.js';
 
 interface Completion {
   files?: ResultFile[];
@@ -49,6 +41,7 @@ function append(
     model: c.model,
     permission: c.permission,
     session: c.session,
+    sessionTokens: c.sessionTokens,
     costUsd: c.costUsd,
     sessionCostUsd: c.sessionCostUsd,
     status,
@@ -120,30 +113,28 @@ async function runAgent(
   session: ReturnType<typeof agentSession>,
 ) {
   if (session.problem) return fail(ctx, task, problems.sessionUnavailable(session.problem));
+  const values = await inputs(ctx, task, plan, node);
+  if (!values) return;
+  const { lookup, refs, feedback, attachments } = values;
   const loop = plan.graph.loops.at(node.id);
-  const payload = feedbackFor(plan.runs, task.current!.round);
   // A resumed entry knows its static task. Resolve templates again so round bindings stay current.
-  const resumedEntry = session.session && payload !== undefined && loop?.edge.to === node.id;
+  const resumedEntry = session.session && feedback !== undefined && loop?.edge.to === node.id;
   let message: string;
   if (resumedEntry && typeof node.prompt === 'string') {
-    message = JSON.stringify(payload);
+    message = prompts.nodeStart({ feedback });
   } else {
-    const lookup = await inputs(ctx, task, plan, node, task.current!.startedAt);
-    if (!lookup) return;
     const rendered = resolvePrompt(node.prompt, lookup);
     if (!rendered.ok) return fail(ctx, task, rendered.error);
-    const refs = typeof node.prompt === 'string' ? [] : templateRefs(node.prompt.template).map((part) => part.ref);
     const previous = resumedEntry ? undefined : previousResult(plan.path, node.id);
     message = prompts.nodeStart({
       prompt: rendered.value,
       previous: previous && !refs.includes(previous.id) ? previous : undefined,
       input:
-        resumedEntry || refs.includes('input') || (refs.includes('$round.input') && payload === undefined)
-          ? ''
+        resumedEntry || refs.includes('input') || (refs.includes('$round.input') && feedback === undefined)
+          ? undefined
           : task.input,
-      attachments:
-        resumedEntry || refs.includes('$task.attachments') ? undefined : attachedPaths(ctx, task.id, task.attachments),
-      roundInput: refs.includes('$round.input') ? undefined : payload,
+      attachments: resumedEntry || refs.includes('$task.attachments') ? undefined : attachments,
+      roundInput: refs.includes('$round.input') ? undefined : feedback,
     });
   }
   return launchAgent(ctx, task, {
@@ -169,7 +160,7 @@ async function enter(ctx: TaskContext, task: TaskRecord, plan: Plan, id: string)
   const round = pass(runs, loop);
   const { current, session } = begin(ctx, task, plan, node, round);
   if (node.type === 'agent') return runAgent(ctx, task, plan, node, session);
-  const lookup = await inputs(ctx, task, plan, node, current.startedAt);
+  const lookup = (await inputs(ctx, task, plan, node))?.lookup;
   if (!lookup) return;
   if (task.status !== 'running') setStatus(ctx, task, { status: 'running' });
   switch (node.type) {

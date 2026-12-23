@@ -311,6 +311,63 @@ describe('Workflow tasks', () => {
 });
 
 describe('Workflow history', () => {
+  it('shows compact status, local completion time, duration and reported tokens in navigation and selection', async () => {
+    const updatedAt = new Date(2026, 0, 7, 16, 5).toISOString();
+    const createdAt = new Date(2026, 0, 7, 15, 58).toISOString();
+    const { requests } = setup(
+      [
+        { ...finished(1), createdAt, updatedAt, totalTokens: 12_345 },
+        {
+          ...finished(2, 'failed'),
+          totalTokens: 875,
+          statusMemo: 'Missing input',
+        },
+        finished(3, 'closed'),
+      ],
+      { history: true },
+    );
+    const list = within(await historyRows());
+    const done = list.getByRole('link', { name: /Finished 1/ });
+    expect(within(done).getByText('완료')).toHaveAttribute(
+      'data-tone',
+      'green',
+    );
+    expect(done.querySelector('svg')).toBeNull();
+    expect(within(done).getByText('26.01.07 16:05')).toHaveAttribute(
+      'datetime',
+      updatedAt,
+    );
+    expect(done).toHaveTextContent('7분');
+    expect(within(done).getByText('12.3k')).toBeVisible();
+    expect(within(done).getByText('12.3k')).not.toHaveAttribute('title');
+    expect(done).not.toHaveTextContent(/12,345|토큰/);
+    expect(list.getByText('실패')).toHaveAttribute('data-tone', 'red');
+    expect(list.getByText('실패')).toHaveAttribute(
+      'title',
+      '실패 · Missing input',
+    );
+    expect(list.getByRole('link', { name: /Finished 2/ })).toHaveAccessibleName(
+      /875/,
+    );
+    const closed = list.getByRole('link', { name: /Finished 3/ });
+    expect(within(closed).getByText('종료')).toHaveAttribute(
+      'data-tone',
+      'grey',
+    );
+    expect(within(closed).getByText('종료')).toHaveAttribute(
+      'title',
+      '사용자 종료',
+    );
+    expect(closed).not.toHaveTextContent(/토큰|0k/);
+    await startSelection();
+    expect(
+      list.getByRole('checkbox', { name: /Finished 1/ }),
+    ).toHaveAccessibleName(/12\.3k/);
+    expect(requests.some(({ url }) => url.startsWith('/api/tasks/'))).toBe(
+      false,
+    );
+  });
+
   it('shows recent completions first and pages through a filtered history', async () => {
     setup(
       [

@@ -57,7 +57,7 @@ function ManualCommand({ command }: { command: string }) {
         <pre className="w-scroll min-w-0 flex-1 overflow-x-auto rounded-w border border-w-line bg-w-sunken px-3 py-2">
           <code className="w-mono">{command}</code>
         </pre>
-        <CopyButton reportFailure key={command} text={command} />
+        <CopyButton key={command} text={command} />
       </div>
     </div>
   );

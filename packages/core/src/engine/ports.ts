@@ -1,7 +1,6 @@
 import type { Diagnostic } from '../errors.js';
 import type { EngineApi, PluginApi, RequestOrigin } from './types.js';
 import type { SystemApi } from '../system/types.js';
-import type { A2uiProcessor } from '../a2ui/types.js';
 import type { AgentAdapter } from '../agents/adapter.js';
 import type { ConfigStore } from '../config/types.js';
 import type { Notification, OsNotify } from '../nodes/types.js';
@@ -60,7 +59,6 @@ export interface EngineDeps {
   lists: ListStore;
   pluginData: PluginDataStore;
   adapters: readonly AgentAdapter[];
-  a2ui: A2uiProcessor;
   osNotify?: OsNotify;
   /** The folder containing the `yes-chef` executable. Prepends it to the agent process's PATH. */
   cliBinDir: string;

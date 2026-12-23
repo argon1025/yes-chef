@@ -31,7 +31,9 @@ Create a workflow by describing it to the assistant or connecting nodes in the e
 <details>
 <summary><strong>Tasks</strong> · Run, retry, or stop</summary>
 
-Review several pull requests in parallel and track the progress and results of each review.
+Review several pull requests in parallel. Open a task from the sidebar to check a pending request or follow a running or queued review.
+
+In **History**, each row shows the outcome, finish time, and duration. When the agent reports token usage, the number on the right shows the task total (`12.3k` means about 12,300 tokens).
 
 ![Three pull requests at different stages of the same workflow](docs/assets/readme/workflow-tasks.png)
 
@@ -77,8 +79,6 @@ Get notified when an agent asks a question or requests permission to use a tool,
 
 ![A notification about test coverage and the agent continuing after a reply](docs/assets/readme/task-question.gif)
 
-![An interactive diagram in an agent reply showing how the API retrieves a report](docs/assets/readme/a2ui-flow.gif)
-
 </details>
 
 <details>
@@ -105,7 +105,7 @@ A Telegram bot can ask a question and pass the reply to the next workflow step.
 
 Install and sign in to your agent CLI (`claude` or `codex`).
 
-- **macOS** Download the DMG for your Mac from [v0.0.5 beta](https://github.com/argon1025/yes-chef/releases/tag/v0.0.5) and drag Yes Chef to Applications.
+- **macOS** Download the DMG for your Mac from [v0.0.6 beta](https://github.com/argon1025/yes-chef/releases/tag/v0.0.6) and drag Yes Chef to Applications.
 - **From source** Install Node.js 24+ and pnpm 10.16+, then run the commands below.
 
 ```sh
@@ -116,6 +116,12 @@ pnpm dev
 Open the app or the [development server](http://127.0.0.1:5173). Switch to English under **설정 → 언어 → English**. Select **Create with assistant** on the empty dashboard or **Workflow assistant** in the sidebar.
 
 > Create a workflow for product updates. Draft release notes from my change list, then revise them until I approve. Use the approved draft as the final result.
+
+When the assistant or a task agent asks a question with numbered options, select an answer and send it. Expand a group of tool calls or status changes to see individual events. **Copy reply** copies the original Markdown.
+
+Mermaid code blocks appear as diagrams in conversations. Workflow diagrams with step types use the editor’s node cards and colors. Use **View source** or **View diagram** next to **Copy code** to switch views. Both views copy the same Mermaid source.
+
+Run `yes-chef help workflow` for examples of approval and revision loops, separate preparation and delivery steps, conditional routing, and processing items individually or as a batch.
 
 > [!WARNING]
 > By default, agents can run commands and change files without approval. Codex also runs without a sandbox. Check **Run settings → Permissions and session** before running a workflow.

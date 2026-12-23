@@ -1021,6 +1021,8 @@ describe('fetches via agent', () => {
     expect((await stat(cwd)).isDirectory()).toBe(true);
     expect(run.options.env[RUN_ID_ENV]).toMatch(/^run_/);
     expect(run.options.env.YES_CHEF_RUN_KIND).toBe('list');
+    expect(run.options.allowCli).toBeFalsy();
+    expect(run.options.env).not.toHaveProperty('YES_CHEF_CHAT_ID');
     await expect(
       t.engine.getRunContext(run.runId, 'summary'),
     ).rejects.toMatchObject({ code: 'NOT_FOUND' });

@@ -150,6 +150,30 @@ describe('create, save', () => {
 });
 
 describe('events', () => {
+  it('shows old text and unknown parts as Markdown and raw JSON without rewriting the log', async () => {
+    const store = await reopen();
+    await store.create(chat('chat_1'));
+    const data = { type: 'card', contents: ['First', 'Second'] };
+    const at = '2026-12-11T00:00:05.000Z';
+    const row = {
+      seq: 1,
+      at,
+      kind: 'text',
+      parts: [{ type: 'text', text: '**Question**' }, data],
+    };
+    const original = JSON.stringify(row) + '\n';
+    await writeFile(eventsFile('chat_1'), original);
+    expect(await store.events('chat_1')).toEqual([
+      {
+        seq: 1,
+        at,
+        kind: 'text',
+        text: '**Question**\n\n```json\n' + JSON.stringify(data) + '\n```',
+      },
+    ]);
+    expect(await readFile(eventsFile('chat_1'), 'utf8')).toBe(original);
+  });
+
   it('appends number and timestamp and reads only what follows after', async () => {
     const store = open(() => new Date('2026-12-11T00:00:05.000Z'));
     await store.load();
@@ -161,7 +185,7 @@ describe('events', () => {
     });
     await store.appendEvent('chat_1', {
       kind: 'text',
-      parts: [{ type: 'text', text: '네' }],
+      text: '네',
       session: 's1',
     });
     expect(first).toEqual({

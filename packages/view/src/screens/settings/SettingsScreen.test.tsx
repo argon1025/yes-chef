@@ -141,7 +141,6 @@ describe('SettingsScreen', () => {
       '언어',
       '에이전트',
       '동시 실행 한도',
-      'A2UI',
       'API 포트',
       'CLI 연결',
       '플러그인 스토어',
@@ -381,24 +380,6 @@ describe('displays concurrent execution limit in SettingsScreen', () => {
     await userEvent.tab();
 
     expect(saved(requests)).toEqual([]);
-  });
-});
-
-describe('SettingsScreen: A2UI', () => {
-  it('saves immediately and explains changes when A2UI is disabled', async () => {
-    const requests = setup();
-    const toggle = await screen.findByRole('switch', {
-      name: 'A2UI 사용',
-    });
-    expect(toggle).toBeChecked();
-    expect(toggle).toHaveAccessibleDescription(
-      expect.stringContaining('Markdown'),
-    );
-
-    await userEvent.click(toggle);
-
-    await waitFor(() => expect(saved(requests)).toEqual([{ a2ui: false }]));
-    expect(toggle).not.toBeChecked();
   });
 });
 

@@ -24,6 +24,4 @@ export interface SystemApi {
   cliLink(): Promise<CliLinkStatus>;
   /** Connects. If permissions are insufficient, returns the command that the user can run manually */
   linkCli(): Promise<CliLinkStatus>;
-  /** Component catalog used when registering A2UI components in the UI */
-  a2uiCatalog(): unknown;
 }

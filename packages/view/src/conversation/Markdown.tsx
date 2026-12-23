@@ -1,5 +1,6 @@
 import { memo, type ComponentProps } from 'react';
 import type { ExtraProps } from 'react-markdown';
+import { DiagramView } from '../mermaid/DiagramView';
 import { MarkdownText } from '../ui/MarkdownText';
 import { CodeCard } from './CodeCard';
 
@@ -12,16 +13,17 @@ function textOf(node: HastChild | HastNode): string {
   return '';
 }
 
-/** The code block is rendered as a code card. */
 function CodeBlock({ node, children }: ComponentProps<'pre'> & ExtraProps) {
   const code = node?.children.find((child): child is HastNode => child.type === 'element' && child.tagName === 'code');
   if (!code) return <pre>{children}</pre>;
   const classes = code.properties.className;
   const language = (Array.isArray(classes) ? classes : []).map(String).find((name) => name.startsWith('language-'));
   const meta = (code.data as { meta?: unknown } | undefined)?.meta;
+  const source = textOf(code).replace(/\n$/, '');
+  if (language?.toLowerCase() === 'language-mermaid') return <DiagramView source={source} />;
   return (
     <CodeCard
-      code={textOf(code).replace(/\n$/, '')}
+      code={source}
       info={language?.slice('language-'.length) ?? ''}
       meta={typeof meta === 'string' ? meta : null}
     />

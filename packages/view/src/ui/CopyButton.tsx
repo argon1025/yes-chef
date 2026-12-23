@@ -5,13 +5,14 @@ import { Button } from './Button';
 import * as Icons from 'lucide-react';
 import { Alert } from './states';
 
-type CopyProps = { text: string; label?: string; className?: string; reportFailure?: boolean };
+type CopyProps = { text: string | (() => string); label?: string; className?: string };
 
-export function CopyButton({ text, label, className, reportFailure }: CopyProps) {
+export function CopyButton({ text, label, className }: CopyProps) {
   const t = useT();
   const [result, setResult] = useState<'copied' | 'failed'>();
   const copied = result === 'copied';
-  const Icon = copied ? Icons.Check : Icons.Copy;
+  const feedback = copied ? t('common.copied') : result === 'failed' ? t('common.copyFailed') : undefined;
+  const Icon = copied ? Icons.Check : result === 'failed' ? Icons.TriangleAlert : Icons.Copy;
   useEffect(() => {
     if (!label || !copied) return;
     const timer = setTimeout(() => setResult(undefined), 1400);
@@ -19,7 +20,9 @@ export function CopyButton({ text, label, className, reportFailure }: CopyProps)
   }, [label, copied]);
   async function copy() {
     try {
-      await navigator.clipboard.writeText(text);
+      const value = typeof text === 'function' ? text() : text;
+      if (value === '') return setResult('failed');
+      await navigator.clipboard.writeText(value);
       setResult('copied');
     } catch {
       setResult('failed');
@@ -34,10 +37,13 @@ export function CopyButton({ text, label, className, reportFailure }: CopyProps)
           className,
         )}
         aria-label={label}
-        title={label}
+        title={feedback ?? label}
         onClick={copy}
       >
         <Icon size={13} />
+        <span aria-live="polite" className="sr-only">
+          {feedback}
+        </span>
       </button>
     );
   return (
@@ -46,7 +52,7 @@ export function CopyButton({ text, label, className, reportFailure }: CopyProps)
         <Icon size={14} />
         {t(copied ? 'common.copied' : 'common.copy')}
       </Button>
-      {reportFailure && result === 'failed' && <Alert className="basis-full">{t('common.copyFailed')}</Alert>}
+      {result === 'failed' && <Alert className="basis-full">{feedback}</Alert>}
     </>
   );
 }

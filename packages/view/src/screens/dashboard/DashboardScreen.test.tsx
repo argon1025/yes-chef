@@ -49,10 +49,9 @@ const click = (name: string) =>
 
 it('offers workflow creation on the first visit', () => {
   setup([], []);
-  expect(screen.getByRole('link', { name: '도우미와 만들기' })).toHaveAttribute(
-    'href',
-    '#/chats',
-  );
+  expect(
+    screen.getByRole('link', { name: '어시스턴트와 만들기' }),
+  ).toHaveAttribute('href', '#/chats');
   expect(screen.getByRole('link', { name: '워크플로 추가' })).toHaveAttribute(
     'href',
     '#/new',

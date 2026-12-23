@@ -572,6 +572,34 @@ describe('runs Codex', () => {
     },
   );
 
+  it('distinguishes the main thread total from context usage and ignores child threads and stale turns', async () => {
+    const t = setup();
+    const run = await t.turn();
+    const usage = {
+      total: { totalTokens: 42_100 },
+      last: { totalTokens: 3_500 },
+    };
+    t.notify('thread/tokenUsage/updated', {
+      threadId: 'child',
+      tokenUsage: usage,
+    });
+    t.notify('thread/tokenUsage/updated', { tokenUsage: usage });
+    t.notify('thread/tokenUsage/updated', {
+      turnId: 'previous',
+      tokenUsage: { total: { totalTokens: 100 } },
+    });
+    t.notify('thread/tokenUsage/updated', {
+      tokenUsage: { total: { totalTokens: 43_000 } },
+    });
+    expect(t.events).toMatchObject([
+      { type: 'session' },
+      { type: 'session-tokens', total: 42_100 },
+      { type: 'context', usedTokens: 3_500 },
+      { type: 'session-tokens', total: 43_000 },
+    ]);
+    run.close();
+  });
+
   it('receives only body, tools, and tokens from the main session and treats declared re-requests as new turns', async () => {
     const t = setup();
     const run = await t.open();

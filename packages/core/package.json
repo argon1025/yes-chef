@@ -1,7 +1,7 @@
 {
   "name": "@yes-chef/core",
   "private": true,
-  "version": "0.0.5",
+  "version": "0.0.6",
   "license": "MIT",
   "type": "module",
   "exports": {
@@ -22,8 +22,6 @@
   },
   "dependencies": {
     "@yes-chef/workflow": "workspace:*",
-    "@a2ui/agent": "^0.3.0",
-    "@a2ui/web_core": "^0.17.0",
     "@anthropic-ai/claude-agent-sdk": "^0.3.335",
     "@hono/node-server": "^2.1.11",
     "ajv": "^8.20.0",

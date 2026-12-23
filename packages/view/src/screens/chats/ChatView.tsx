@@ -12,7 +12,6 @@ import {
 import { FileWorkspace } from '../../files';
 import { useT } from '../../i18n';
 import { Link } from '../../router';
-import { formatCost } from '../../tasks/model';
 import { Button, EmptyState, QueryStatus, Icons } from '../../ui';
 import { renderMarkdownPreview } from '../../ui/MarkdownText';
 import {
@@ -21,12 +20,14 @@ import {
   ApprovalCard,
   type PendingApproval,
   buildChatTimeline,
+  chatReply,
   ConversationLog,
 } from '../../conversation';
+import { useChoiceReply } from '../../conversation/Timeline';
 import { ChatComposer, FixedAgent } from './ChatComposer';
 import { useTargets, type Targets } from './Targets';
 import { ChatRows } from './ChatRows';
-import { StatusBadge, isBusy } from '../../status';
+import { isBusy } from '../../status';
 
 export function ChatView({ id }: { id: string }) {
   const t = useT();
@@ -58,14 +59,18 @@ function Conversation({ chat }: { chat: ChatRecord }) {
   const workflows = useTargets();
   const approval = chat.status === 'approval' ? chat.approval : undefined;
   const waiting = chat.status === 'running' && waitingSince(events.data);
+  const send = useSendChatMessage();
+  const target = chat.status !== 'approval' ? chatReply(events.data ?? [], chat.status === 'running') : undefined;
+  const { replyTo, question } = target ?? {};
+  const onReply = useChoiceReply(question, (text, onError) => send.mutate({ id: chat.id, text, replyTo }, { onError }));
   const rows = useMemo(
-    () => buildChatTimeline(events.data ?? [], { approval: approval?.id ?? null }),
-    [events.data, approval?.id],
+    () => buildChatTimeline(events.data ?? [], { approval: approval?.id ?? null, question }),
+    [events.data, approval?.id, question],
   );
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
-      <ChatHead chat={chat} />
+      <h2 className="sr-only">{chat.title}</h2>
       <ConversationLog
         label={t('screen.chat.timeline')}
         contentClassName="ch-column px-5 pt-4 pb-5"
@@ -77,7 +82,7 @@ function Conversation({ chat }: { chat: ChatRecord }) {
           <p className="py-2 text-w-fg-3">{t('task.empty')}</p>
         ) : (
           <FileWorkspace owner="chats" id={chat.id}>
-            <ChatRows rows={rows} workflows={workflows.items} />
+            <ChatRows rows={rows} workflows={workflows.items} onReply={send.isPending ? undefined : onReply} />
           </FileWorkspace>
         )}
         {chat.status === 'running' && !waiting ? (
@@ -92,26 +97,9 @@ function Conversation({ chat }: { chat: ChatRecord }) {
           // When a request changes, the reason for failing to respond to the previous request is discarded
           <ChatApproval key={approval.id} chatId={chat.id} approval={approval} />
         ) : null}
-        <ExistingComposer chat={chat} workflows={workflows} />
+        <ExistingComposer chat={chat} workflows={workflows} send={send} />
       </div>
     </div>
-  );
-}
-
-function ChatHead({ chat }: { chat: ChatRecord }) {
-  const t = useT();
-  return (
-    <header className="flex h-10 min-w-0 shrink-0 items-center gap-2 border-b border-b-w-line py-0 pr-4 pl-5">
-      <h2 className="min-w-0 truncate text-[13px] font-semibold text-w-fg" title={chat.title}>
-        {chat.title}
-      </h2>
-      {isBusy(chat.status) ? <StatusBadge chat={chat.status} question={!!chat.approval?.questions} /> : null}
-      {chat.costUsd === undefined ? null : (
-        <span className="ml-auto shrink-0 text-[12px] text-w-fg-3 tabular-nums" title={t('tasks.cost.title')}>
-          {t('screen.chat.cost', { cost: formatCost(chat.costUsd) })}
-        </span>
-      )}
-    </header>
   );
 }
 
@@ -119,14 +107,21 @@ function ChatApproval({ chatId, approval }: { chatId: string; approval: PendingA
   return <ApprovalCard id={chatId} approval={approval} answer={useAnswerChatApproval()} />;
 }
 
-function ExistingComposer({ chat, workflows }: { chat: ChatRecord; workflows: Targets }) {
+function ExistingComposer({
+  chat,
+  workflows,
+  send,
+}: {
+  chat: ChatRecord;
+  workflows: Targets;
+  send: ReturnType<typeof useSendChatMessage>;
+}) {
   const t = useT();
   const agents = useAgents();
   const agent = agents.data?.find((item) => item.id === chat.agent);
   // Only selected, but not yet sent, values. Once sent, the conversation value takes over and is cleared
   const [picked, setPicked] = useState<string>();
   const permission = picked ?? chat.permission ?? '';
-  const send = useSendChatMessage();
   const stop = useInterruptChat();
 
   return (

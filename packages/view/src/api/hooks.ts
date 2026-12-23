@@ -54,7 +54,6 @@ export const useList = (workflow: string, trigger: string) =>
 export const useUpdate = () =>
   useQuery({ queryKey: keys.update, queryFn: api.getUpdate, refetchInterval: 60 * 60 * 1000 });
 export const useCliLink = () => useQuery({ queryKey: keys.cliLink, queryFn: api.getCliLink });
-export const useA2uiCatalog = () => useQuery({ queryKey: keys.a2uiCatalog, queryFn: api.getA2uiCatalog });
 
 export const useTasks = (filter?: api.TaskFilter) => useQuery(read.tasksQuery(filter));
 export const useTask = (id: string) => useQuery(read.taskQuery(id));
@@ -163,8 +162,7 @@ export const useCreateTask = () =>
   );
 export const useSendMessage = () =>
   useWrite(
-    ({ id, files, ...message }: WithFiles<WithId<Api.MessageRequest & { run: string }>>) =>
-      api.sendMessage(id, message, files),
+    ({ id, files, ...message }: WithFiles<WithId<Api.MessageRequest>>) => api.sendMessage(id, message, files),
     sync.applyTask,
   );
 export const useAnswerApproval = () =>

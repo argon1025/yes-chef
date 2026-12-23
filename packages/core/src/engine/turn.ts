@@ -1,5 +1,5 @@
 import { problems } from './problems.js';
-import { prompts } from '../prompts/index.js';
+import { prompts, type NodeContract } from '../prompts/index.js';
 import { CoreError, diagnostic, errorMessage, type Diagnostic } from '../errors.js';
 import {
   AgentUnavailableError,
@@ -11,7 +11,7 @@ import {
   type UserQuestion,
   type StartOptions,
 } from '../agents/adapter.js';
-import type { AgentEventBody, TextPart } from '../records.js';
+import type { AgentEventBody } from '../records.js';
 import type { Execution } from './runtime.js';
 import { nodeEnv } from './node-env.js';
 
@@ -35,14 +35,23 @@ interface Observer {
   finish(event: TurnEnd): void | Promise<void>;
   continued?(): void;
   session?(id: string): void;
+  sessionTokens?(total: number): void;
   record?(event: AgentEventBody): void;
   approval?(request?: Request): void;
   stop?(): string | null;
-  parse?(text: string): TextPart[];
 }
 
-type Launch = Omit<StartOptions, 'env'> &
-  ({ run: string; runKind: 'task' | 'list'; chat?: never } | { chat: string; run?: never; runKind?: never });
+type Scope =
+  { chat: string } | { run: string; runKind: 'task'; contract: NodeContract } | { run: string; runKind: 'list' };
+
+type Launch = Pick<StartOptions, 'cwd' | 'model' | 'permissionMode' | 'resumeSessionId'> & { scope: Scope };
+
+// The same scope determines the CLI environment, instructions and command access.
+function instructions(scope: Scope) {
+  if ('chat' in scope) return { systemPrompt: prompts.chatSystem, allowCli: true };
+  if (scope.runKind === 'list') return { systemPrompt: prompts.listSystem, denyMessage: prompts.listToolDenied };
+  return { systemPrompt: prompts.nodeSystem(scope.contract) };
+}
 
 /**
  * Handles only one lifecycle and approval/question ordering. The next state of tasks, conversations, and lists is
@@ -71,16 +80,15 @@ export class AgentTurn {
     private observer: Observer,
   ) {}
 
-  start(adapter: AgentAdapter, launch: () => Launch): Diagnostic | undefined {
+  start(adapter: AgentAdapter, { scope, ...options }: Launch): Diagnostic | undefined {
     const { ctx, observer } = this;
     const gone = () => this.closed || ctx.signal.aborted;
     const stop = () => (gone() ? null : (observer.stop?.() ?? null));
     try {
-      const { chat, run, runKind, ...options } = launch();
       this.session = options.resumeSessionId;
-      const env = nodeEnv({ chat, run, runKind, apiUrl: ctx.apiUrl(), cliBinDir: ctx.cliBinDir });
+      const env = nodeEnv({ ...scope, apiUrl: ctx.apiUrl(), cliBinDir: ctx.cliBinDir });
       this.handle = adapter.start(
-        { denyMessage: prompts.toolDenied, ...options, env },
+        { ...options, env, denyMessage: prompts.toolDenied, ...instructions(scope) },
         {
           // The hook runs before the adapter knows whether the response includes the follow-up.
           // Check declarations on the final result so reminders cannot get ahead of user input.
@@ -118,10 +126,11 @@ export class AgentTurn {
               }
               this.session = event.sessionId;
               if (observer.session) ctx.background(this.key, () => observer.session?.(event.sessionId));
+            } else if (event.type === 'session-tokens') {
+              if (observer.sessionTokens && Number.isSafeInteger(event.total) && event.total > 0)
+                ctx.background(this.key, () => observer.sessionTokens?.(event.total));
             } else if (event.type === 'text') {
-              if (!observer.record || !event.text.trim()) return;
-              const parts = observer.parse?.(event.text) ?? [{ type: 'text', text: event.text }];
-              if (parts.length) observer.record({ kind: 'text', parts });
+              if (event.text.trim()) observer.record?.({ kind: 'text', text: event.text });
             } else if (event.type === 'tool') {
               const { name, input, startsSubagent } = event;
               observer.record?.({ kind: 'tool', name, input, startsSubagent });

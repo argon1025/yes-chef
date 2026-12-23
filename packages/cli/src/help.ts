@@ -1,4 +1,4 @@
-import { buildConfig, nodeCli } from './build-config.generated.js';
+import { buildConfig, nodeCli, workflowExamples } from './build-config.generated.js';
 import { API_URL_ENV, CHAT_HEADER, CHAT_ID_ENV, RUN_ID_ENV, RUN_KIND_ENV } from './constants.js';
 
 interface Entry {
@@ -13,7 +13,7 @@ const app: Entry[] = [
     usage: 'agents',
     summary: 'Available agents, model IDs, permissions and capabilities.',
     detail:
-      'Check status, models[].id and permissionModes[].id before choosing. Omitting permission on a task node uses nodeDefaultPermission, which can allow tools without approval.',
+      'Check status, models[].id and permissionModes[].id before choosing. Omitting permission on an agent node uses nodeDefaultPermission, which can allow tools without approval.',
   },
   { usage: 'workflows', summary: 'List workflows.' },
   { usage: 'workflow <id>', summary: 'Read a definition, errors and warnings.' },
@@ -21,7 +21,7 @@ const app: Entry[] = [
     usage: 'workflow schema',
     summary: 'Show the workflow JSON Schema.',
     detail:
-      'Define output schemas on agent and compose nodes. A review node needs one normal exit and one repeat edge to an earlier step. It produces no value. Each pass must satisfy the same schema. Use compose to build a new value from any completed nodes or rounds, with or without review. Mark individual file objects as in the example, including array items.',
+      'Agents can read and write files directly when permitted. In prompt.template use {{$workflow.shared}} for shared files and {{$task.workspace}} for this task. File plugin restrictions apply only to the plugin. Define output schemas on agent and compose nodes. A review node needs one normal exit and one repeat edge to an earlier step. It produces no value. Each pass must satisfy the same schema. Use compose to build a new value across nodes and rounds. Mark individual file objects, including array items.',
   },
   {
     usage: 'workflow validate < workflow.json',
@@ -33,9 +33,14 @@ const app: Entry[] = [
     usage: 'workflow save [<id>] < workflow.json',
     summary: 'Create or replace a workflow.',
     detail:
-      'Check with yes-chef workflow validate first. Send only the full definition on stdin. Omit the ID to create a workflow. Supplying an ID replaces that existing workflow for new tasks. Resuming or rerunning a node uses the workflow saved at task creation.',
+      'Check with yes-chef workflow validate first. Send only the full definition on stdin. Omit the ID to create a workflow. Supplying an ID replaces that existing workflow for new tasks. Saving registers cron triggers in the running app’s local time. Resuming or rerunning a node uses the workflow saved at task creation.',
   },
-  { usage: 'plugins', summary: 'Installed nodes, sources and profile schemas.' },
+  {
+    usage: 'plugins [id|use] [--summary]',
+    summary: 'Installed nodes, sources and profile schemas. Use --summary to list IDs without schemas.',
+    detail:
+      'Pass a plugin ID for its full schema or one use ID (for example chef-core/notify) for a single node or source and its profile types.',
+  },
   { usage: 'profiles', summary: 'Saved profiles with secret names only.' },
   {
     usage: 'profile save [<id>] < profile.json',
@@ -82,6 +87,27 @@ export function helpText(env: Record<string, string | undefined>, topic = '') {
     }
   }
   if (!inRun) section('Commands:', app);
+  if (assistant && (topic === 'ask' || topic === 'done')) {
+    lines.push(
+      '',
+      'Workflow design: a single agent node can ask a question and continue in the same session. The app supplies the node protocol at run time. Declare ask and end with a question. Declare done with the result after the answer. These commands only work inside a running node. For fixed fields use a compose node.',
+    );
+  }
+  if (!inRun && topic.startsWith('workflow ')) {
+    const example = Object.entries(workflowExamples).find(([key]) => topic === 'workflow ' + key)?.[1];
+    if (example) lines.push('', example.guide, JSON.stringify(example.definition));
+  }
+  if (!inRun && topic === 'workflow') {
+    lines.push(
+      '',
+      'One agent can ask and resume mid-task. Use compose for fixed fields and review for approval. To continue an earlier agent session use "session":{"mode":"continue","from":"draft"}. Prefer an explicit end on each path. A leaf also succeeds implicitly.',
+      'For plugins check yes-chef plugins <use> and, if required, yes-chef profiles. Inputs use a reference "draft", a literal {"value":"Hello"} or a template {"template":"Report: {{draft}}"}.',
+      'Workflow examples. Use only the steps requested. Replace placeholders with available agent and model IDs.',
+      ...Object.entries(workflowExamples).flatMap(([key, { guide, definition }]) =>
+        assistant ? [`  yes-chef help workflow ${key}  ${guide}`] : ['', guide, JSON.stringify(definition)],
+      ),
+    );
+  }
   if (!assistant) {
     const commands = list ? nodeCli.list : nodeCli.task;
     const entries = commands

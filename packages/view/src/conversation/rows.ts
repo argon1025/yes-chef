@@ -8,10 +8,10 @@ export type ApprovalState = 'pending' | 'allowed' | 'denied' | 'closed';
 
 export type Row<E extends TimelineEvent = TaskEvent> =
   | { type: 'event'; key: number; event: E }
-  | { type: 'text'; key: number; event: EventOf<'text'>; live: boolean }
+  | { type: 'text'; key: number; event: EventOf<'text'>; question: boolean }
   | { type: 'approval'; key: number; event: EventOf<'approval-request'>; state: ApprovalState; answers?: string[][] }
   | { type: 'subagent'; key: number; event: EventOf<'subagent'> }
-  | { type: 'tools'; key: number; events: EventOf<'tool'>[] };
+  | { type: 'tools'; key: number; events: EventOf<'tool' | 'text'>[] };
 
 export interface RunGroup {
   key: string;
@@ -23,21 +23,26 @@ export interface RunGroup {
 export interface TimelineContext {
   run: string | null;
   approval: string | null;
-  canMessage: boolean;
+  awaitingChoice?: boolean;
 }
 
 interface Timeline {
   groups: RunGroup[];
-  turn: number | null;
+  question?: number;
 }
 
-export const FOLD_AT = 5;
-
-export function buildTimeline(events: readonly TaskEvent[], { run, canMessage, approval }: TimelineContext): Timeline {
-  // A2UI can only be manipulated after the last user input or prompt in the current execution.
-  const input = events.findLast((e) => e.run === run && (e.kind === 'user' || e.kind === 'prompt'));
-  const turn = canMessage && run !== null ? (input?.seq ?? 0) : null;
-  const make = rowMaker(events, approval, (e) => turn !== null && e.run === run && e.seq > turn);
+export function buildTimeline(
+  events: readonly TaskEvent[],
+  { run, approval, awaitingChoice }: TimelineContext,
+): Timeline {
+  const last =
+    awaitingChoice && run && !approval
+      ? events.findLast(
+          (event) => event.run === run && (event.kind === 'text' || event.kind === 'prompt' || event.kind === 'user'),
+        )
+      : undefined;
+  const question = last?.kind === 'text' ? last.seq : undefined;
+  const make = rowMaker(events, approval, question);
   const groups: RunGroup[] = [];
   const byRun = new Map<string, RunGroup>();
   for (const event of events) {
@@ -56,20 +61,32 @@ export function buildTimeline(events: readonly TaskEvent[], { run, canMessage, a
     const row = make(event);
     if (row) group.rows.push(row);
   }
-  for (const group of groups) group.rows = foldTools(group.rows);
-  return { groups, turn };
+  return { groups, question };
 }
 
-export function buildChatTimeline(events: readonly ChatEvent[], { approval }: { approval: string | null }) {
-  const make = rowMaker(events, approval, () => false);
+/** Match the server's last-message check while letting an in-flight progress update follow a question. */
+export function chatReply(events: readonly ChatEvent[], running: boolean) {
+  let replyTo: number | undefined;
+  for (let i = events.length - 1; i >= 0; i--) {
+    const event = events[i]!;
+    if (event.kind === 'tool' || event.kind === 'subagent' || event.kind === 'compact') continue;
+    if (event.kind === 'turn-end' && event.ok && replyTo === undefined) continue;
+    if (event.kind !== 'text') return;
+    replyTo ??= event.seq;
+    if (running && progress(event)) continue;
+    return { replyTo, question: event.seq };
+  }
+}
+
+export function buildChatTimeline(
+  events: readonly ChatEvent[],
+  { approval, question }: { approval: string | null; question?: number },
+) {
+  const make = rowMaker(events, approval, question);
   return foldTools(events.map(make).filter((row) => row !== null));
 }
 
-function rowMaker<E extends TimelineEvent>(
-  events: readonly E[],
-  approval: string | null,
-  live: (e: EventOf<'text'>) => boolean,
-) {
+function rowMaker<E extends TimelineEvent>(events: readonly E[], approval: string | null, question?: number) {
   const answers = new Map<string, EventOf<'approval-answer'>>();
   const agents = new Map<string, EventOf<'subagent'>>();
   const agentKey = (event: EventOf<'subagent'>) => `${event.run ?? ''}\n${event.agent.id}`;
@@ -98,25 +115,36 @@ function rowMaker<E extends TimelineEvent>(
         return latest ? { type: 'subagent', key, event: latest } : null;
       }
       case 'text':
-        return { type: 'text', key, event, live: live(event) };
+        return { type: 'text', key, event, question: key === question && approval === null };
       default:
         return event.kind === 'turn-end' && event.ok ? null : { type: 'event', key, event: original };
     }
   };
 }
 
-function foldTools<E extends TimelineEvent>(rows: Row<E>[]) {
+// A short progress update between calls travels with the tools. Never consume the final reply,
+// a question, a diagram, a user message, or a saved object.
+function progress(event: EventOf<'text'>) {
+  return event.text.length <= 180 && !/[\n\r?？`*_<>[\]#]/.test(event.text);
+}
+
+export function foldTools<E extends TimelineEvent>(rows: Row<E>[]) {
   const folded: Row<E>[] = [];
   for (let index = 0; index < rows.length;) {
     const start = index;
-    const events: EventOf<'tool'>[] = [];
+    const events: EventOf<'tool' | 'text'>[] = [];
     while (index < rows.length) {
       const row = rows[index]!;
-      if (row.type !== 'event' || row.event.kind !== 'tool') break;
-      events.push(row.event);
+      if (row.type === 'text' && events.length && progress(row.event)) {
+        const next = rows[index + 1];
+        if (next?.type !== 'event' || next.event.kind !== 'tool') break;
+        events.push(row.event);
+      } else if (row.type === 'event' && row.event.kind === 'tool') {
+        events.push(row.event);
+      } else break;
       index++;
     }
-    if (events.length >= FOLD_AT) folded.push({ type: 'tools', key: events[0]!.seq, events });
+    if (events.length > 1) folded.push({ type: 'tools', key: events[0]!.seq, events });
     else for (let i = start; i < index; i++) folded.push(rows[i]!);
     if (index < rows.length) folded.push(rows[index++]!);
   }
@@ -135,6 +163,6 @@ export function sameRow(a: Row<TimelineEvent>, b: Row<TimelineEvent>): boolean {
   }
   if (a.event !== b.event) return false;
   if (a.type === 'approval' && b.type === 'approval') return a.state === b.state && a.answers === b.answers;
-  if (a.type === 'text' && b.type === 'text') return a.live === b.live;
+  if (a.type === 'text' && b.type === 'text') return a.question === b.question;
   return true;
 }

@@ -3,9 +3,10 @@ import { describe, expect, it } from 'vitest';
 import { createT } from '../i18n';
 import { agentRun } from '../test/records';
 import {
-  formatCost,
   formatDateTime,
   formatDuration,
+  formatHistoryTime,
+  formatTokens,
   lastText,
   progressOf,
 } from './format';
@@ -33,6 +34,30 @@ describe('formatDateTime', () => {
   });
 });
 
+describe('formatHistoryTime', () => {
+  it('uses the local calendar date, leading zeroes and the 24-hour clock', () => {
+    expect(formatHistoryTime(new Date(2008, 0, 2, 0, 5).toISOString())).toBe(
+      '08.01.02 00:05',
+    );
+    expect(
+      formatHistoryTime(new Date(2026, 11, 31, 23, 59).toISOString()),
+    ).toBe('26.12.31 23:59');
+  });
+});
+
+describe('formatTokens', () => {
+  it.each([
+    [999, '999'],
+    [1_000, '1k'],
+    [1_050, '1.1k'],
+    [12_345, '12.3k'],
+    [120_980, '121k'],
+    [1_234_567, '1234.6k'],
+  ])('shortens %d to %s', (count, label) => {
+    expect(formatTokens(count)).toBe(label);
+  });
+});
+
 describe('formatDuration', () => {
   it.each([
     [0, '0초'],
@@ -53,20 +78,6 @@ describe('formatDuration', () => {
     expect(formatDuration(HOUR + 5 * MINUTE, en)).toBe('1h 5m');
     expect(formatDuration(2 * DAY + 3 * HOUR, en)).toBe('2d 3h');
     expect(formatDuration(-5 * SECOND, ko)).toBe('0초');
-  });
-});
-
-describe('formatCost', () => {
-  it.each([
-    [0.42, '$0.42'],
-    [1.1, '$1.10'],
-    [0.01, '$0.01'],
-    [0.009, '<$0.01'],
-    [0.0001, '<$0.01'],
-    [0, '$0.00'],
-    [1234.5, '$1,234.50'],
-  ])('%d dollars is %s', (usd, text) => {
-    expect(formatCost(usd)).toBe(text);
   });
 });
 
@@ -117,10 +128,8 @@ describe('lastText', () => {
     );
   });
 
-  it('shows screen if agent text is empty, otherwise keeps the type name', () => {
-    expect(lastText(last({ kind: 'text', text: ' ' }), ko)).toBe(
-      'A2UI 화면 표시',
-    );
+  it('uses the event type when the text is empty', () => {
+    expect(lastText(last({ kind: 'text', text: ' ' }), ko)).toBe('에이전트');
     expect(lastText(last({ kind: 'approval' }), ko)).toBe('도구 사용 승인');
   });
 });

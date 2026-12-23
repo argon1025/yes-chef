@@ -79,13 +79,7 @@ export interface ConversationApi extends ChatApi {
   getRunHistory(run: string, round?: number): Api.HistoryEntry[];
   getRunResult(run: string, node: string): Api.TaskDetail['results'][string];
   getTaskEvents(id: string, after?: number, limit?: number): Promise<Api.TaskEvent[]>;
-  sendMessage(
-    task: string,
-    run: string,
-    text: string,
-    display?: string,
-    uploads?: readonly Upload[],
-  ): Promise<Api.TaskRecord>;
+  sendMessage(task: string, run: string, text: string, uploads?: readonly Upload[]): Promise<Api.TaskRecord>;
   answerApproval(task: string, approval: string, reply: Api.UserReply): Promise<Api.TaskRecord>;
   proceed(task: string, run: string): Promise<Api.TaskRecord>;
   rerun(task: string): Promise<Api.TaskRecord>;

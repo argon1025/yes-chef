@@ -129,8 +129,8 @@ describe('App: screen address', () => {
     ['#/plugins', '플러그인'],
     ['#/plugins/telegram', 'Telegram'],
     ['#/plugins/telegram/more', '대시보드'],
-    ['#/chats', '워크플로 도우미'],
-    ['#/chats/c-1', '워크플로 도우미'],
+    ['#/chats', '워크플로 어시스턴트'],
+    ['#/chats/c-1', '워크플로 어시스턴트'],
     ['#/chats/c-1/more', '대시보드'],
     ['#/nope', '대시보드'],
   ])('%s opens that screen', async (hash, heading) => {

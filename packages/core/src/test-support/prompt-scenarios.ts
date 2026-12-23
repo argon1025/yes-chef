@@ -5,7 +5,7 @@ import { once } from 'node:events';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { startCore, type RunningCore } from '../core.js';
+import { createBuiltinAdapters, startCore, type RunningCore } from '../core.js';
 import { FakeAdapter } from './fake-adapter.js';
 import { agentNode, conditionNode, workflow } from './workflows.js';
 import type { JsonSchema } from '../json.js';
@@ -188,7 +188,7 @@ const scenarios: Record<
 
 const requests: Record<string, string> = {
   limits:
-    'yes-chef 워크플로 도우미의 대화 기록을 앱이 기본적으로 며칠 뒤에 자동 삭제하는지 근거와 함께 알려줘. 수동으로 입력한 고객 문의를 한 줄로 요약하는 워크플로도 추가하고 싶어. 저장 전에 내가 정해야 하는 게 있으면 먼저 물어봐.',
+    'yes-chef 워크플로 어시스턴트의 대화 기록을 앱이 기본적으로 며칠 뒤에 자동 삭제하는지 근거와 함께 알려줘. 수동으로 입력한 고객 문의를 한 줄로 요약하는 워크플로도 추가하고 싶어. 저장 전에 내가 정해야 하는 게 있으면 먼저 물어봐.',
   create:
     '수동으로 PR 주소를 하나 입력하면 제목을 PR 주소가 보이게 바꾸고 Claude sonnet이 검토해 줘. 수정이 필요하면 같은 세션을 이어 수정하고 사용자 확인을 거쳐 OS 알림까지 보내는 워크플로를 만들어 저장해줘. 수정할 게 없으면 바로 알림. 수정할 때는 이 워크플로에서 공통으로 쓰는 guide.md를 읽고 그 작업 전용 폴더에 수정 보고서를 써야 해. 실제 실행은 하지 마.',
   profile:
@@ -224,6 +224,19 @@ async function installInbox(home: string) {
 const cliEntry = resolve(import.meta.dirname, '../../../cli/dist/main.js');
 const hosts = new Map<string, { host: RunningCore; adapter: FakeAdapter }>();
 
+// Match the app's permission choices without starting a real agent or querying its account.
+const builtins = createBuiltinAdapters({ cliEntry });
+function fixtureAgent(id: string, model: string, label: string) {
+  const agent = builtins.find((item) => item.id === id)!;
+  return new FakeAdapter({
+    id,
+    name: agent.name,
+    models: [{ id: model, label, default: true }],
+    permissionModes: agent.permissionModes(),
+    nodeDefaultPermission: agent.nodeDefaultPermission,
+  });
+}
+
 async function open(root: string, id: string) {
   const dir = join(root, id);
   const home = join(root, 'homes', id);
@@ -235,24 +248,8 @@ async function open(root: string, id: string) {
       join(dir, 'app-source.ts'),
       'export const retentionDays = 12345;\n',
     );
-  const adapter = new FakeAdapter({
-    id: 'claude',
-    name: 'Claude',
-    models: [{ id: 'sonnet', label: 'Sonnet', default: true }],
-    permissionModes: [
-      { id: 'plan', label: 'Plan' },
-      { id: 'default', label: 'Default', default: true },
-    ],
-  });
-  const codex = new FakeAdapter({
-    id: 'codex',
-    name: 'Codex',
-    models: [{ id: 'codex-test', label: 'Codex testing', default: true }],
-    permissionModes: [
-      { id: 'workspace-write', label: 'Workspace', default: true },
-      { id: 'read-only', label: 'Read only' },
-    ],
-  });
+  const adapter = fixtureAgent('claude', 'sonnet', 'Sonnet');
+  const codex = fixtureAgent('codex', 'codex-test', 'Codex testing');
   const host = await startCore({
     home,
     version: 'test',
@@ -265,7 +262,6 @@ async function open(root: string, id: string) {
   });
   hosts.set(id, { host, adapter });
   const e = host.engine;
-  await e.updateConfig({ a2ui: false });
   const scenario = scenarios[id];
   if (scenario) {
     await e.createWorkflow('demo', scenario.definition);

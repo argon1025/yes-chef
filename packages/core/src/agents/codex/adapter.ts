@@ -142,7 +142,12 @@ function start(cli: Cli, env: Env, options: StartOptions, handlers: Handlers): A
         return;
       }
       case 'thread/tokenUsage/updated':
-        if (isObject(tokenUsage) && isObject(tokenUsage.last) && typeof tokenUsage.last.totalTokens === 'number') {
+        if (!isObject(tokenUsage)) return;
+        if (active?.id && params.turnId != null && params.turnId !== active.id) return;
+        if (isObject(tokenUsage.total) && typeof tokenUsage.total.totalTokens === 'number') {
+          emit({ type: 'session-tokens', total: tokenUsage.total.totalTokens });
+        }
+        if (isObject(tokenUsage.last) && typeof tokenUsage.last.totalTokens === 'number') {
           tokens = tokenUsage.last.totalTokens;
           emit({
             type: 'context',

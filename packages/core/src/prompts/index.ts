@@ -1,15 +1,21 @@
 import { producerSchema, hasFiles, type Binding } from '@yes-chef/workflow';
 import type { JsonSchema, JsonValue } from '../json.js';
 
-interface NodeContract {
+export interface NodeContract {
   workflow: string;
   node: string;
   output?: JsonSchema;
   inLoop?: boolean;
 }
 
+interface UserMessage {
+  text: string;
+  workflows?: readonly { id: string; name: string }[];
+  attachments?: readonly string[];
+}
+
 interface NodeStartInfo {
-  input: JsonValue;
+  input?: JsonValue;
   /**
    * Result of the most recently completed node. Skips earlier runs of this node and nodes that produce no result,
    * such as conditions and plugins without an output schema. Omitted if there is none.
@@ -34,7 +40,7 @@ function jsonBlock(value: JsonValue | object): string {
 }
 const formatValue = (value: JsonValue) => (typeof value === 'string' ? value : jsonBlock(value));
 
-function sections(...parts: (string | null | undefined)[]): string {
+function sections(...parts: (string | undefined)[]): string {
   return parts.filter(Boolean).join('\n\n');
 }
 
@@ -43,7 +49,7 @@ function attachmentText(paths: readonly string[] | undefined) {
   return sections(
     '## Attached files',
     paths.map((path) => '- ' + path).join('\n'),
-    'Open these read-only files with local file tools before you respond. Copy a file before editing it.',
+    'Read these files locally before replying. Edit copies only.',
   );
 }
 
@@ -52,62 +58,71 @@ function contractText({ workflow, node, output, inLoop }: NodeContract) {
     `Node metadata\n${JSON.stringify({ workflow, node })}`,
     output ? `## Output schema\n\n${jsonBlock(producerSchema(output))}` : 'Output: plain text',
     output && hasFiles(output)
-      ? 'For files return a path and optional name. Omit id. Save files wherever the task asks, or in the working directory by default. Relative paths resolve from the working directory. Never write to its output or attachments folders.'
+      ? 'Return path and optional name, no id. Use the requested location or the working directory (base for relative paths). Never write to its output/ or attachments/ folders.'
       : undefined,
     inLoop
-      ? 'Repeat the complete node task on every round. Feedback identifies what to change. Submit a complete result matching the same output schema, never a patch. Array sizes are governed only by the schema. Use `yes-chef context` for the current round, `yes-chef task --round <n>` for the steps of an earlier round or `yes-chef task --history` for completed results.'
+      ? 'Before revising, check the prior result (`yes-chef help task`) and read its files locally. Preserve unrelated content. Submit the complete result each round. Only the schema limits array sizes.'
       : undefined,
   );
 }
 
-const cli = 'Use the `yes_chef` tool if available, otherwise Bash.';
+const nodeSubmission =
+  'Submit via `yes-chef done` on stdin. To wait, run `yes-chef ask` alone with no arguments or stdin, then ask the question in your final reply.';
 const listSubmission = 'Send a JSON array of {id, title, data} or [] to `yes-chef done` on stdin.';
 
-/** Stable across UI languages and workflow edits. User content stays in the original language. */
+const conversation = sections(
+  'Use `yes_chef` if available. In Bash run one `yes-chef` command per call. Never chain or pipe. Use quoted heredocs for stdin.',
+  'For choices ask a question (?) then a plain numbered list. Use separate fenced `mermaid` blocks. Yes Chef workflows use flowchart TD (LR up to 4 steps), quoted local labels, labeled branches and one class per step: :::trigger, :::start, :::agent, :::compose, :::review, :::switch, :::plugin or :::finish.',
+);
+
+/** Instructions are independent of UI language. Only messages include the user's request and selections. */
 export const prompts = {
-  system({ a2uiSnippet, contract }: { a2uiSnippet?: string; contract?: NodeContract }) {
+  chatSystem: sections(
+    'You are the yes-chef workflow assistant. Use only the CLI for app data and behavior. Never search code, repos or wikis for app facts. If the CLI lacks evidence, say so. See `yes-chef help` for commands and `yes-chef help workflow` for examples.',
+    'Check fields and variables via `yes-chef workflow schema`, IDs via `yes-chef agents` or `yes-chef plugins --summary`. On agent nodes, omitting permission uses nodeDefaultPermission, which may bypass approval. Ask only for missing user decisions. If the agent or model is unspecified, get the user’s choice before saving unless delegated. Users enter secrets in the app, never in chat.',
+    'Before edits read `yes-chef workflow <id>`. Preserve unrelated behavior. Validate full JSON via `yes-chef workflow validate`. Fix errors and retry. Save or run only when explicitly authorized. Never trigger work to test. Report actual CLI results for validation (including warnings), saving and execution separately.',
+    conversation,
+  ),
+
+  message({ text, workflows, attachments }: UserMessage) {
     return sections(
-      `Work only on the current yes-chef workflow node. See \`yes-chef help\` for commands. Declare completion or a question via the CLI. ${cli}`,
-      a2uiSnippet &&
-        `## Showing things on screen (A2UI)
+      text,
+      workflows?.length
+        ? 'Selected workflows:\n' + workflows.map(({ id, name }) => `- ${name} (ID: ${id})`).join('\n')
+        : undefined,
+      attachmentText(attachments),
+    );
+  },
+  toolDenied: 'The user denied this tool use.',
 
-When you ask, report or explain something to the user, you can put an A2UI block in your reply and yes-chef renders it. Use it where a screen is easier to understand than text.
-
-- Questions: show the choices as buttons. When the user clicks one, the choice arrives as a JSON message.
-- Reports and explanations: use cards and lists for summaries, comparisons and lists; use the diagram and step-through flow components for structure and flows.
-- Answers that fit in a sentence or two stay as text. You can write Markdown before and after a block.
-- Subagents do not use A2UI blocks.
-
-${a2uiSnippet}`,
-      contract && contractText(contract),
+  nodeSystem(contract: NodeContract) {
+    return sections(
+      `Work only on this node. For IDs, paths or graph details use \`yes-chef help\` and \`yes-chef context\`. Never guess. ${nodeSubmission}`,
+      conversation,
+      contractText(contract),
     );
   },
 
-  nodeStart(info: NodeStartInfo) {
+  nodeStart(info: NodeStartInfo | { feedback: JsonValue }) {
+    // A resumed loop entry already knows the fixed instructions and original input.
+    if ('feedback' in info) return JSON.stringify(info.feedback);
     return sections(
       info.prompt,
-      info.input !== '' ? `## Input\n${formatValue(info.input)}` : undefined,
+      info.input !== undefined && info.input !== '' ? `## Input\n${formatValue(info.input)}` : undefined,
       attachmentText(info.attachments),
       info.previous &&
         `## Previous result from ${JSON.stringify(info.previous.node)}\n${formatValue(info.previous.result)}`,
       info.previous?.hasFiles
-        ? 'File paths in the previous result are read-only copies. Read them directly with local file tools. The task command returns JSON metadata, not file contents.'
+        ? 'Previous files are read-only copies. Read them locally. CLI results contain metadata only.'
         : undefined,
       info.roundInput === undefined ? undefined : `## Current request\n${formatValue(info.roundInput)}`,
     );
   },
 
-  /** Add the files a user sent to the message they belong to. */
-  message: (text: string, attachments?: readonly string[]) => sections(text, attachmentText(attachments)),
-
-  stopReminder:
-    'Declare before stopping. Send the result to `yes-chef done` on stdin, or write your question in your reply and run `yes-chef ask`.',
+  stopReminder: `Declare before stopping. ${nodeSubmission}`,
   resume: 'This node was interrupted. Continue your work and declare through the CLI before stopping.',
-  toolDenied: 'The user denied this tool use.',
-  a2uiFix: (error: string) =>
-    `The A2UI block in your last message could not be displayed. Error: ${error} Show the same content again as a valid A2UI block.`,
 
-  listSystem: `Fetch individual items with stable IDs. No user is available. ${listSubmission} ${cli}`,
+  listSystem: `Fetch individual items with stable IDs. No user is available. ${listSubmission} Use the \`yes_chef\` tool if available, otherwise Bash.`,
   listStart(info: ListStartInfo) {
     const input = info.inputSchema ? jsonBlock(info.inputSchema) : 'Plain text';
     return sections(
@@ -121,9 +136,4 @@ ${a2uiSnippet}`,
   listReminder: listSubmission,
   listToolDenied: 'No user is available to approve tools during list collection.',
   listAsk: `A list fetch cannot ask a question. ${listSubmission}`,
-
-  chatSystem: `You are the yes-chef workflow assistant. Start with \`yes-chef help\`. Use the CLI alone for app behavior and data. Ask for missing agent or model choices before saving. Users enter secrets in the app, never in chat. ${cli}`,
-  chatTargets(workflows: { id: string; name: string }[]) {
-    return 'Selected workflows:\n' + workflows.map(({ id, name }) => `- ${name} (ID: ${id})`).join('\n');
-  },
 };

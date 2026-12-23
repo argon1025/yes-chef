@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { AgentUnavailableError } from '../../agents/adapter.js';
 import { API_URL_ENV, RUN_ID_ENV } from '../../agents/node-cli.js';
 import { FakeAdapter, type FakeRun } from '../../test-support/fake-adapter.js';
-import { A2UI_SNIPPET, testPlugin } from '../../test-support/fakes.js';
+import { testPlugin } from '../../test-support/fakes.js';
 import {
   createTestEngine,
   deferred,
@@ -113,7 +113,7 @@ describe('agent and model', () => {
   );
 
   it('fixes node default permissions in execution record and prioritizes explicitly granted permissions', async () => {
-    const adapter = Object.assign(new FakeAdapter(), {
+    const adapter = new FakeAdapter({
       nodeDefaultPermission: 'bypassPermissions',
     });
     await open(
@@ -215,6 +215,8 @@ describe('starts process', () => {
     expect(options.cwd).toBe(t.tasks.workspaceDir(id));
     expect(options.env[RUN_ID_ENV]).toBe('run_1');
     expect(options.env.YES_CHEF_RUN_KIND).toBe('task');
+    expect(options.allowCli).toBeFalsy();
+    expect(options.env).not.toHaveProperty('YES_CHEF_CHAT_ID');
     expect(options.env[API_URL_ENV]).toBe('http://127.0.0.1:4720');
     const pathKey = Object.keys(options.env).find(
       (key) => key.toUpperCase() === 'PATH',
@@ -222,19 +224,11 @@ describe('starts process', () => {
     expect(options.env[pathKey]!.split(path.delimiter)[0]).toBe(t.paths.bin);
   });
 
-  it('adds A2UI instructions to system prompt only when A2UI is enabled', async () => {
+  it('includes the current node contract in the shared instructions', async () => {
     await open(single());
     await trigger();
     expect(t.adapter.last.options.systemPrompt).toBe(
-      prompts.system({
-        a2uiSnippet: A2UI_SNIPPET,
-        contract: { workflow: 'PR review', node: 'Review' },
-      }),
-    );
-    await t.engine.updateConfig({ a2ui: false, language: 'en' });
-    await trigger();
-    expect(t.adapter.last.options.systemPrompt).toBe(
-      prompts.system({ contract: { workflow: 'PR review', node: 'Review' } }),
+      prompts.nodeSystem({ workflow: 'PR review', node: 'Review' }),
     );
   });
 
@@ -585,7 +579,7 @@ describe('records events', () => {
     expect(t.task(id).current!.session).toBe('S1');
     const events = (await t.events(id)).slice(-4);
     expect(events).toMatchObject([
-      { kind: 'text', parts: [{ type: 'text', text: 'I will take a look' }] },
+      { kind: 'text', text: 'I will take a look' },
       { kind: 'tool', name: 'Bash', input: { command: 'ls' } },
       { kind: 'subagent', agent: { id: 'a1' } },
       { kind: 'compact', preTokens: 100, postTokens: 10 },
@@ -595,19 +589,18 @@ describe('records events', () => {
     }
   });
 
-  it('when A2UI is enabled, splits text into screen fragments, when disabled, keeps text unchanged', async () => {
+  it('records Markdown verbatim and ignores blank replies', async () => {
     await open(single());
     const id = await trigger();
-    t.adapter.last.text('A2UI:Card');
-    await t.engine.updateConfig({ a2ui: false });
-    t.adapter.last.text('A2UI:text');
+    const text =
+      '```mermaid\nflowchart LR\n A --> B\n```\n\nWhich region?\n1. North\n2. South';
+    t.adapter.last.text(text);
     t.adapter.last.text('  ');
     await t.engine.idle();
-    const texts = (await t.events(id)).filter((event) => event.kind === 'text');
-    expect(texts).toMatchObject([
-      { parts: [{ type: 'a2ui' }] },
-      { parts: [{ type: 'text', text: 'A2UI:text' }] },
-    ]);
+    const replies = (await t.events(id)).filter(
+      (event) => event.kind === 'text',
+    );
+    expect(replies).toMatchObject([{ text }]);
   });
 
   it('sends recorded events to subscribers', async () => {
@@ -715,24 +708,6 @@ describe('end of turn', () => {
     await trigger();
     await t.engine.declareAsk(t.adapter.last.runId);
     expect(t.adapter.last.handlers.onStop()).toBeNull();
-  });
-
-  it('returns error if invalid A2UI block exists', async () => {
-    await open(single());
-    const id = await trigger();
-    const run = t.adapter.last;
-    run.text('BROKEN:missing closing tag');
-    expect(run.handlers.onStop()).toBe(prompts.a2uiFix('missing closing tag'));
-    run.text('BROKEN:invalid again');
-    await t.engine.declareDone(run.runId, 'Done');
-    expect(run.handlers.onStop()).toBeNull();
-    await t.engine.idle();
-    const promptEvents = (await t.events(id)).filter(
-      (event) => event.kind === 'prompt',
-    );
-    expect(promptEvents.at(-1)).toMatchObject({
-      text: prompts.a2uiFix('missing closing tag'),
-    });
   });
 
   it('requests declaration via message after turn if no stop hook', async () => {
@@ -922,6 +897,100 @@ describe('approves', () => {
     t.adapter.last.requestApproval('a1', 'Bash');
     const second = await trigger('b');
     expect(t.task(second).status).toBe('queued');
+  });
+});
+
+describe('task token usage', () => {
+  const report = (total: number) =>
+    t.adapter.last.emit({ type: 'session-tokens', total });
+
+  it('counts repeated reports and continued sessions once and persists the task total across restarts', async () => {
+    await open(
+      workflow([
+        agentNode('n1'),
+        agentNode('n2', { session: { mode: 'continue', from: 'n1' } }),
+        agentNode('n3'),
+      ]),
+    );
+    const id = await trigger();
+    t.adapter.last.session('S1');
+    report(1_100);
+    report(1_100);
+    report(2_500);
+    await finishTurn(t.adapter.last);
+
+    expect(t.adapter.last.options.resumeSessionId).toBe('S1');
+    report(3_200);
+    await finishTurn(t.adapter.last);
+    t.adapter.last.session('S2');
+    report(900);
+    await finishTurn(t.adapter.last);
+    expect(
+      t.stream.filter((event) => event.type === 'task').at(-1)?.task,
+    ).toMatchObject({
+      status: 'finished',
+      totalTokens: 4_100,
+    });
+
+    t = await t.restart();
+    expect(t.engine.listTasks({ workflow: 'w' })[0]?.totalTokens).toBe(4_100);
+    expect(t.tasks.runs(id).map((run) => run.sessionTokens)).toEqual([
+      2_500, 3_200, 900,
+    ]);
+  });
+
+  it('keeps reported usage on failure, retry and manual close without reordering on each update', async () => {
+    await open(single());
+    const id = await trigger();
+    t.adapter.last.session('S1');
+    report(400);
+    t.adapter.last.turnFailed('Failure');
+    await t.engine.idle();
+    await t.engine.rerun(id);
+    t.adapter.last.session('S2');
+    await t.engine.idle();
+    const updatedAt = t.task(id).updatedAt;
+    t.clock.advance(5_000);
+    report(600);
+    await t.engine.idle();
+    expect(t.task(id).updatedAt).toBe(updatedAt);
+    expect(await t.engine.close(id)).toMatchObject({
+      status: 'finished',
+      reason: 'closed',
+      totalTokens: 1_000,
+    });
+  });
+
+  it('continues the counter after a question and treats a lower reading as a reset', async () => {
+    await open(single());
+    const id = await trigger();
+    const run = t.adapter.last;
+    run.session('S1');
+    await t.engine.declareAsk(run.runId);
+    report(3_000);
+    run.tryStop();
+    await t.engine.idle();
+    t = await t.restart();
+    await t.engine.sendMessage(id, run.runId, 'Continue');
+    report(3_100);
+    report(200);
+    await finishTurn(t.adapter.last);
+    expect(t.task(id).totalTokens).toBe(3_300);
+  });
+
+  it('leaves unknown usage absent instead of counting context size or invalid reports', async () => {
+    await open(single());
+    const id = await trigger();
+    t.adapter.last.emit({
+      type: 'context',
+      usedTokens: 1_000,
+      windowTokens: 50_000,
+      model: null,
+    });
+    for (const value of [0, -1, NaN, Infinity, 1.5]) report(value);
+    await finishTurn(t.adapter.last);
+    expect(t.task(id)).not.toHaveProperty('totalTokens');
+    expect(t.tasks.runs(id)[0]).not.toHaveProperty('sessionTokens');
   });
 });
 
@@ -1158,13 +1227,12 @@ describe('last-event summary on the task', () => {
     });
   });
 
-  it('summarizes user message as screen-displayed text, omits events without summary', async () => {
+  it('summarizes user messages and omits events without a summary', async () => {
     await open(single());
     const id = await trigger();
     await t.engine.sendMessage(
       id,
       t.task(id).current?.run ?? 'gone',
-      '{"pick":"a"}',
       'Option A',
     );
     await t.engine.idle();

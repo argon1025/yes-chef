@@ -24,6 +24,7 @@ import {
   agentInfo,
   chat,
   chatEvent,
+  config,
   pluginList,
   profileInfo,
   workflowSummary,
@@ -75,6 +76,8 @@ let requests: FakeRequest[];
 
 beforeEach(() => {
   client = createQueryClient();
+  // The app loads preferences before the screen requests localized plugins.
+  client.setQueryData(queryKeys.config, config());
 });
 
 const LAST_MODEL = 'yes-chef.assistant.last-model';
@@ -101,17 +104,17 @@ function setup({
     'GET /api/agents': agents,
     'GET /api/workflows': WORKFLOWS,
     'GET /api/profiles': profiles,
-    'GET /api/plugins': pluginList(),
+    'GET /api/plugins?language=ko': pluginList(),
     ...handlers,
   });
   return renderWithClient(<RouteView />, client);
 }
 
 const box = () =>
-  screen.getByPlaceholderText('워크플로 도우미에게 보낼 메시지');
+  screen.getByPlaceholderText('워크플로 어시스턴트에게 보낼 메시지');
 const sendButton = () => screen.getByRole('button', { name: '보내기' });
 const chatList = () =>
-  screen.getByRole('complementary', { name: '도우미 대화 목록' });
+  screen.getByRole('complementary', { name: '어시스턴트 대화 목록' });
 const sent = (method: string, url: string) =>
   requests.filter(
     (request) => request.method === method && request.url === url,
@@ -133,9 +136,14 @@ describe('workflow assistant: screen', () => {
     });
 
     expect(
-      screen.getByRole('heading', { level: 1, name: '워크플로 도우미' }),
-    ).toBeInTheDocument();
+      within(chatList()).getByRole('heading', {
+        level: 1,
+        name: '워크플로 어시스턴트',
+      }),
+    ).toHaveClass('sr-only');
     const list = await within(chatList()).findByRole('list');
+    expect(within(list).getByText('승인 대기')).toBeVisible();
+    expect(within(list).getByText('응답 중')).toBeVisible();
     expect(
       within(list)
         .getAllByRole('link')
@@ -150,22 +158,24 @@ describe('workflow assistant: screen', () => {
     ).toHaveAttribute('aria-current', 'page');
   });
 
-  it('highlights selected conversation and displays it on the right, adds cost to the header if applicable', async () => {
+  it('selects a chat by its title without revealing costs or adding a second visible header', async () => {
     setup({
       hash: '#/chats/c-1',
       chats: [
         chat({ costUsd: 0.42 }),
-        chat({ id: 'c-2', title: 'Improve development' }),
+        chat({ id: 'c-2', title: 'Improve development', costUsd: 0.16 }),
       ],
     });
 
     expect(
       await screen.findByRole('heading', { level: 2, name: 'PR review setup' }),
-    ).toBeInTheDocument();
-    expect(
-      within(chatList()).getByRole('link', { name: 'PR review setup' }),
-    ).toHaveAttribute('aria-current', 'page');
-    expect(screen.getByText('비용 $0.42')).toBeInTheDocument();
+    ).toHaveClass('sr-only');
+    const panel = within(chatList());
+    expect(panel.getByRole('heading', { name: '최근 대화' })).toBeVisible();
+    const selected = panel.getByRole('link', { name: 'PR review setup' });
+    expect(selected).toHaveAttribute('aria-current', 'page');
+    expect(selected).toHaveTextContent(/^PR review setup$/);
+    expect(screen.queryByText(/비용|\$0\.42/)).not.toBeInTheDocument();
 
     await userEvent.click(
       within(chatList()).getByRole('link', { name: 'Improve development' }),
@@ -177,7 +187,29 @@ describe('workflow assistant: screen', () => {
         name: 'Improve development',
       }),
     ).toBeInTheDocument();
-    expect(screen.queryByText(/비용/)).not.toBeInTheDocument();
+    const next = panel.getByRole('link', { name: 'Improve development' });
+    expect(next).toHaveAttribute('aria-current', 'page');
+    expect(next).toHaveTextContent(/^Improve development$/);
+    expect(screen.queryByText(/비용|\$0\.16/)).not.toBeInTheDocument();
+  });
+
+  it('keeps a single chat list visible alongside the new chat action', async () => {
+    const user = userEvent.setup();
+    setup({ hash: '#/chats/c-1' });
+    const panel = within(chatList());
+    const selected = await panel.findByRole('link', {
+      name: 'PR review setup',
+    });
+    const list = panel.getByRole('list');
+    expect(chatList().querySelector('[aria-expanded]')).toBeNull();
+    selected.focus();
+    await user.keyboard('{Escape}');
+    expect(list).toBeVisible();
+    expect(selected).toHaveFocus();
+    await user.click(panel.getByRole('link', { name: '새 대화' }));
+    await screen.findByText('워크플로 생성·수정');
+    expect(list).toBeVisible();
+    expect(selected).not.toHaveAttribute('aria-current');
   });
 
   it('states conversation not found and directs to new conversation', async () => {
@@ -638,7 +670,7 @@ describe('workflow assistant: input field', () => {
           chatEvent(1, { kind: 'user', text: 'First' }),
           chatEvent(2, {
             kind: 'text',
-            parts: [{ type: 'text', text: 'Working' }],
+            text: 'Working',
           }),
           chatEvent(3, { kind: 'user', text: 'Second' }),
           chatEvent(4, {
@@ -739,15 +771,173 @@ describe('workflow assistant: input field', () => {
 });
 
 describe('workflow assistant: record', () => {
-  const log = () => screen.getByRole('log', { name: '도우미 대화 기록' });
+  const log = () => screen.getByRole('log', { name: '어시스턴트 대화 기록' });
 
   async function openWith(
     events: ChatEvent[],
     options: Parameters<typeof setup>[0] = {},
   ) {
     setup({ hash: '#/chats/c-1', events: { 'c-1': events }, ...options });
-    await screen.findByRole('log', { name: '도우미 대화 기록' });
+    await screen.findByRole('log', { name: '어시스턴트 대화 기록' });
   }
+
+  const end = chatEvent(3, { kind: 'turn-end', ok: true });
+  const messageUrl = '/api/chats/c-1/message';
+  const ask = chatEvent(2, {
+    kind: 'text',
+    text: 'Which format?\n- Bullets\n- Table',
+  });
+  const answerRoute = { ['POST ' + messageUrl]: chat({ status: 'running' }) };
+
+  it('keeps the draft and allows a retry when submitting a choice fails', async () => {
+    await openWith([ask, end], {
+      handlers: {
+        ['POST ' + messageUrl]: apiError('CONFLICT', 'Try again', 409),
+      },
+    });
+    await userEvent.type(box(), 'Draft');
+    await userEvent.click(await screen.findByRole('radio', { name: 'Table' }));
+    const submit = screen.getByRole('button', { name: '답변 보내기' });
+    await userEvent.click(submit);
+    await screen.findByText(/Try again/);
+    expect(box()).toHaveValue('Draft');
+    expect(submit).toBeEnabled();
+  });
+
+  it('renders only the latest plain choice list as a form and sends only on explicit submit', async () => {
+    await openWith([ask, end], { handlers: answerRoute });
+    const choice = await screen.findByRole('radio', { name: 'Table' });
+    const submit = screen.getByRole('button', { name: '답변 보내기' });
+    expect(submit).toBeDisabled();
+    await userEvent.click(choice);
+    expect(sent('POST', messageUrl)).toHaveLength(0);
+    await userEvent.click(submit);
+    await waitFor(() =>
+      expect(sent('POST', messageUrl)[0]?.body).toEqual({
+        text: 'Table',
+        replyTo: 2,
+      }),
+    );
+  });
+
+  it('keeps long model lists usable when tools run after a question', async () => {
+    const models = Array.from(
+      { length: 26 },
+      (_, i) => '- Model ' + (i + 1),
+    ).join('\n');
+    await openWith(
+      [
+        chatEvent(1, {
+          kind: 'text',
+          text: 'Which model?\n' + models + '\n\nWhich scope?\n- All\n- Failed',
+        }),
+        chatEvent(2, {
+          kind: 'tool',
+          name: 'yes_chef',
+          input: { args: ['help'] },
+          startsSubagent: false,
+        }),
+        end,
+      ],
+      { handlers: answerRoute },
+    );
+    const select = await screen.findByRole('combobox', {
+      name: 'Which model?',
+    });
+    expect(select).toHaveValue('');
+    await userEvent.selectOptions(select, 'Model 26');
+    const submit = screen.getByRole('button', { name: '답변 보내기' });
+    expect(submit).toBeDisabled();
+    await userEvent.click(screen.getByRole('radio', { name: 'Failed' }));
+    await userEvent.click(submit);
+    await waitFor(() =>
+      expect(sent('POST', messageUrl)[0]?.body).toEqual({
+        text: 'Model 26\nFailed',
+        replyTo: 1,
+      }),
+    );
+  });
+
+  it('keeps a draft selection across streamed progress and responds only to the latest version', async () => {
+    await openWith([ask], {
+      chats: [chat({ status: 'running' })],
+      handlers: answerRoute,
+    });
+    const choice = await screen.findByRole('radio', { name: 'Table' });
+    await userEvent.click(choice);
+    act(() => {
+      for (const event of [
+        chatEvent(3, {
+          kind: 'tool',
+          name: 'yes_chef',
+          input: { args: ['help'] },
+          startsSubagent: false,
+        }),
+        chatEvent(4, {
+          kind: 'text',
+          text: 'Reading the settings.',
+        }),
+        chatEvent(5, {
+          kind: 'tool',
+          name: 'yes_chef',
+          input: { args: ['agents'] },
+          startsSubagent: false,
+        }),
+      ])
+        applyStreamEvent(client, { type: 'chat-event', chatId: 'c-1', event });
+    });
+    await screen.findByText('도구 호출 2회');
+    expect(choice).toBeChecked();
+    await userEvent.click(screen.getByRole('button', { name: '답변 보내기' }));
+    await waitFor(() =>
+      expect(sent('POST', messageUrl)[0]?.body).toEqual({
+        text: 'Table',
+        replyTo: 4,
+      }),
+    );
+  });
+
+  it.each([
+    chatEvent(4, { kind: 'human', action: 'interrupt' }),
+    chatEvent(4, { kind: 'user', text: 'Done' }),
+  ])('keeps old choices as plain text after $kind', async (extra) => {
+    await openWith([ask, end, extra]);
+    expect(await within(log()).findByText('Table')).toBeInTheDocument();
+    expect(screen.queryByRole('radio')).toBeNull();
+  });
+
+  it('copies unmodified Markdown, excluding metadata and tool inputs', async () => {
+    const user = userEvent.setup();
+    const text = '**Summary**\n\n```ts\nconst x = 42;\n```';
+    await openWith([
+      chatEvent(1, {
+        kind: 'tool',
+        name: 'Read',
+        input: { file_path: '/private/input' },
+        startsSubagent: false,
+      }),
+      chatEvent(2, { kind: 'text', text }),
+    ]);
+    await user.click(await screen.findByRole('button', { name: '답변 복사' }));
+    expect(await navigator.clipboard.readText()).toBe(text);
+  });
+
+  it('keeps the raw command hidden until expanding a group of two calls', async () => {
+    const call = (seq: number) =>
+      chatEvent(seq, {
+        kind: 'tool',
+        name: 'Bash',
+        input: { command: 'echo ' + seq },
+        startsSubagent: false,
+      });
+    await openWith([call(1), call(2)]);
+    const group = await within(log()).findByText('도구 호출 2회');
+    expect(log()).not.toHaveTextContent('echo 1');
+    await userEvent.click(group);
+    expect(await within(log()).findByText('echo 2')).toBeInTheDocument();
+    await userEvent.click(group);
+    await waitFor(() => expect(log()).not.toHaveTextContent('echo 2'));
+  });
 
   it('keeps no request for profile or plugin list in regular conversations', async () => {
     await openWith([
@@ -755,6 +945,7 @@ describe('workflow assistant: record', () => {
     ]);
     await within(log()).findByText('Regular conversation');
     expect(sent('GET', '/api/plugins')).toHaveLength(0);
+    expect(sent('GET', '/api/plugins?language=ko')).toHaveLength(0);
     expect(sent('GET', '/api/profiles')).toHaveLength(0);
   });
 
@@ -813,7 +1004,7 @@ describe('workflow assistant: record', () => {
       }),
       chatEvent(2, {
         kind: 'text',
-        parts: [{ type: 'text', text: 'Updated **two workflows**' }],
+        text: 'Updated **two workflows**',
       }),
     ]);
 
@@ -992,7 +1183,7 @@ describe('workflow assistant: record', () => {
         chatId: 'c-1',
         event: chatEvent(2, {
           kind: 'text',
-          parts: [{ type: 'text', text: 'Continuing the answer' }],
+          text: 'Continuing the answer',
         }),
       }),
     );

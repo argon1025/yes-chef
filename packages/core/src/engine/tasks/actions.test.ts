@@ -61,7 +61,6 @@ describe('sendMessage', () => {
       id,
       t.task(id).current?.run ?? 'gone',
       'Review this too',
-      'Display text',
     );
     expect(task.status).toBe('running');
     expect(t.adapter.runs).toHaveLength(1);
@@ -70,7 +69,6 @@ describe('sendMessage', () => {
     expect((await t.events(id)).at(-1)).toMatchObject({
       kind: 'user',
       text: 'Review this too',
-      display: 'Display text',
       run: 'run_1',
     });
   });

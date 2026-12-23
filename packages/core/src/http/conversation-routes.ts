@@ -13,13 +13,14 @@ const status = z
   .optional();
 const actions = ['rerun', 'resume'] as const satisfies readonly HumanAction[];
 const note = z.strictObject({ memo: text.optional() });
-const message = z.object({ run: text, text, display: text.optional() });
+const message = z.strictObject({ run: text, text });
 const chatMessage = z.strictObject({
   text,
   permission: text.optional(),
   workflows: z.array(z.string('must be an array of strings.'), 'must be an array of strings.').optional(),
 });
 const chat = chatMessage.extend({ agent: text, model: text });
+const followUp = chatMessage.extend({ replyTo: z.number().int().positive().optional() });
 const answer = z
   .strictObject({ id: text, allow: flag.optional(), answers: z.array(z.array(text).min(1)).min(1).optional() })
   .refine(({ allow, answers }) => (allow === undefined) !== (answers === undefined), {
@@ -52,7 +53,7 @@ export function registerConversationRoutes(app: Hono, engine: ConversationApi) {
   });
   app.post('/api/tasks/:id/message', uploadLimit, async (c) => {
     const { data, uploads } = await bodyWithFiles(c, message);
-    return c.json(await engine.sendMessage(c.req.param('id'), data.run, data.text, data.display, ...uploads));
+    return c.json(await engine.sendMessage(c.req.param('id'), data.run, data.text, ...uploads));
   });
   app.post('/api/tasks/:id/proceed', async (c) =>
     c.json(await engine.proceed(c.req.param('id'), (await body(c, z.strictObject({ run: text }))).run)),
@@ -86,7 +87,7 @@ export function registerConversationRoutes(app: Hono, engine: ConversationApi) {
   app.get('/api/chats/:id', (c) => c.json(engine.getChat(c.req.param('id'))));
   app.get('/api/chats/:id/events', async (c) => c.json(await engine.getChatEvents(c.req.param('id'), after(c))));
   app.post('/api/chats/:id/message', uploadLimit, async (c) => {
-    const { data, uploads } = await bodyWithFiles(c, chatMessage);
+    const { data, uploads } = await bodyWithFiles(c, followUp);
     return c.json(await engine.sendChatMessage(c.req.param('id'), data, ...uploads));
   });
   app.post('/api/chats/:id/interrupt', async (c) => c.json(await engine.interruptChat(c.req.param('id'))));

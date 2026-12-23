@@ -88,8 +88,8 @@ function setup({
 
 const nav = () => screen.getByRole('navigation', { name: '주 메뉴' });
 const workflowList = () => screen.findByRole('list', { name: '워크플로' });
-const attentionList = (name: string) =>
-  screen.findByRole('list', { name: `${name}에서 확인이 필요한 작업` });
+const workflowTasks = (name: string) =>
+  screen.findByRole('list', { name: `${name} 작업` });
 const searchbox = () =>
   screen.getByRole('searchbox', { name: '워크플로와 작업 검색' });
 
@@ -191,7 +191,7 @@ describe('Sidebar: task list', () => {
     expect(home).toHaveTextContent(/^대시보드$/);
   });
 
-  it('Shows tasks requiring confirmation below the workflow line with a status icon, title, and reason name in a single line', async () => {
+  it('shows tasks needing attention first, followed by running and queued tasks with direct links', async () => {
     setup({
       tasks: [
         task({
@@ -209,6 +209,7 @@ describe('Sidebar: task list', () => {
           reason: 'review',
         }),
         task({ id: 't3', workflow: 'dev', title: 'PAY-3', status: 'running' }),
+        task({ id: 't5', workflow: 'dev', title: 'PAY-5', status: 'queued' }),
         task({
           id: 't4',
           workflow: 'dev',
@@ -219,22 +220,29 @@ describe('Sidebar: task list', () => {
       ],
     });
 
-    const rows = within(await attentionList('Development')).getAllByRole(
+    const rows = within(await workflowTasks('Development')).getAllByRole(
       'link',
     );
 
     expect(rows.map((row) => row.getAttribute('aria-label'))).toEqual([
       'PAY-15, 사용자 응답 대기 · 질문',
       'PAY-9, 사용자 응답 대기 · 완료 확인',
+      'PAY-3, 실행 중',
+      'PAY-5, 실행 대기',
     ]);
     expect(rows[0]).toHaveTextContent(/^PAY-15질문$/);
     expect(rows[1]).toHaveTextContent(/^PAY-9완료 확인$/);
     expect(rows[0]).toHaveAttribute('data-tone', 'amber');
     expect(rows[1]).toHaveAttribute('data-tone', 'amber');
     expect(rows[0]!.querySelector('.w-dot')).not.toBeNull();
+    expect(rows[2]).toHaveTextContent(/^PAY-3실행 중$/);
+    expect(rows[2]).toHaveAttribute('data-tone', 'blue');
+    expect(rows[2]).toHaveAttribute('href', '#/workflows/dev/tasks/t3');
+    expect(rows[3]).toHaveAttribute('data-tone', 'grey');
+    expect(rows[3]).toHaveAttribute('href', '#/workflows/dev/tasks/t5');
     expect(
       screen.queryByRole('list', {
-        name: 'PR review에서 확인이 필요한 작업',
+        name: 'PR review 작업',
       }),
     ).not.toBeInTheDocument();
   });
@@ -337,7 +345,7 @@ describe('Sidebar: task list', () => {
       ],
     });
 
-    const rows = within(await attentionList('Development')).getAllByRole(
+    const rows = within(await workflowTasks('Development')).getAllByRole(
       'link',
     );
 
@@ -359,6 +367,48 @@ describe('Sidebar: task list', () => {
     expect(
       screen.getByRole('link', { name: 'Development 상세에서 1개 더 보기' }),
     ).toBeVisible();
+  });
+
+  it('reserves room for both groups and counts only hidden open tasks when pinning the current task', async () => {
+    const items = Array.from({ length: 4 }, (_, i) => [
+      task({
+        id: 'ask-' + i,
+        title: 'Ask ' + i,
+        status: 'action-required',
+        reason: 'question',
+        updatedAt: at(i),
+      }),
+      task({ id: 'run-' + i, title: 'Run ' + i, updatedAt: at(i) }),
+    ]).flat();
+    setup({ tasks: items, hash: '#/workflows/pr-review/tasks/run-0' });
+    const list = within(await workflowTasks('PR review'));
+    expect(list.getAllByRole('link').map((link) => link.textContent)).toEqual([
+      'Ask 3질문',
+      'Ask 2질문',
+      'Ask 1질문',
+      'Run 3실행 중',
+      'Run 2실행 중',
+      'Run 1실행 중',
+      'Run 0실행 중',
+      '외 1개',
+    ]);
+    expect(currentLinks()).toEqual(['#/workflows/pr-review/tasks/run-0']);
+    act(() =>
+      applyStreamEvent(client, {
+        type: 'task',
+        task: task({
+          id: 'run-0',
+          title: 'Run 0',
+          status: 'finished',
+          reason: 'done',
+          updatedAt: at(8),
+        }),
+      }),
+    );
+    expect(
+      await list.findByRole('link', { name: 'Run 0, 종료 · 완료' }),
+    ).toHaveAttribute('aria-current', 'page');
+    expect(list.getByText('외 1개')).toBeVisible();
   });
 
   it('shows a warning for workflows that failed to read the definition file and opens details on click', async () => {
@@ -506,9 +556,8 @@ describe('Sidebar: task list', () => {
     expect(
       await screen.findByRole('link', { name: 'Development, 진행 중 1' }),
     ).toBeInTheDocument();
-    expect(
-      screen.queryByRole('link', { name: /^PAY-15/ }),
-    ).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'PAY-15, 실행 중' })).toBeVisible();
+    expect(screen.getAllByRole('link', { name: /^PAY-15/ })).toHaveLength(1);
     expect(screen.getByRole('link', { name: '대시보드' })).toBeInTheDocument();
 
     send(
@@ -524,6 +573,7 @@ describe('Sidebar: task list', () => {
     expect(
       await screen.findByRole('link', { name: 'Development' }),
     ).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /^PAY-15/ })).toBeNull();
     expect(screen.getByRole('link', { name: '대시보드' })).toBeInTheDocument();
   });
 });
@@ -538,9 +588,9 @@ describe('displays workflow assistant in the sidebar', () => {
       .map((link) => link.getAttribute('href'));
     expect(links.slice(0, 2)).toEqual(['#/chats', '#/']);
 
-    await userEvent.click(
-      screen.getByRole('link', { name: '워크플로 도우미' }),
-    );
+    const assistant = screen.getByRole('link', { name: '워크플로 어시스턴트' });
+    expect(assistant.querySelector('.lucide-sparkles')).toBeInTheDocument();
+    await userEvent.click(assistant);
 
     expect(window.location.hash).toBe('#/chats');
   });
@@ -555,7 +605,7 @@ describe('displays workflow assistant in the sidebar', () => {
     });
 
     const row = await screen.findByRole('link', {
-      name: '워크플로 도우미, 응답 중이거나 승인 대기 중인 대화 2개',
+      name: '워크플로 어시스턴트, 응답 중이거나 승인 대기 중인 대화 2개',
     });
     expect(row).toHaveTextContent('2');
     expect(row.querySelector('.w-dot')).toHaveAttribute('data-tone', 'amber');
@@ -565,7 +615,7 @@ describe('displays workflow assistant in the sidebar', () => {
     setup({ chats: [chat({ id: 'a', status: 'running' }), chat({ id: 'b' })] });
 
     const row = await screen.findByRole('link', {
-      name: '워크플로 도우미, 응답 중이거나 승인 대기 중인 대화 1개',
+      name: '워크플로 어시스턴트, 응답 중이거나 승인 대기 중인 대화 1개',
     });
     expect(row.querySelector('.w-dot')).toHaveAttribute('data-tone', 'blue');
 
@@ -580,7 +630,9 @@ describe('displays workflow assistant in the sidebar', () => {
       }),
     );
 
-    const idle = await screen.findByRole('link', { name: '워크플로 도우미' });
+    const idle = await screen.findByRole('link', {
+      name: '워크플로 어시스턴트',
+    });
     expect(idle.querySelector('.w-side-count')).toBeNull();
   });
 
@@ -588,7 +640,7 @@ describe('displays workflow assistant in the sidebar', () => {
     setup({ chats: [chat({ title: 'Review assistant chat' })] });
     await workflowList();
 
-    await searchFor('도우미 대화');
+    await searchFor('어시스턴트 대화');
 
     expect(await screen.findByText('검색 결과가 없습니다')).toBeInTheDocument();
     expect(

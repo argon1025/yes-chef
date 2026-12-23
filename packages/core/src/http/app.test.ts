@@ -372,7 +372,6 @@ describe('Configuration and listings', () => {
     theme: 'dark',
     workflowGroups: [],
     workflowOrder: [],
-    a2ui: true,
     maxConcurrentAgents: 3,
   };
 
@@ -753,17 +752,6 @@ describe("keeps app's own functionality", () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual(LINK);
   });
-
-  it('GET /api/a2ui/catalog returns component catalog as JSON', async () => {
-    const catalog = { components: { Diagram: { type: 'object' } } };
-    const { get } = setup({}, { system: { a2uiCatalog: () => catalog } });
-
-    const response = await get('/api/a2ui/catalog');
-
-    expect(response.status).toBe(200);
-    expect(response.headers.get('content-type')).toContain('application/json');
-    expect(await response.json()).toEqual(catalog);
-  });
 });
 
 describe('task', () => {
@@ -892,27 +880,7 @@ describe('task', () => {
     },
   );
 
-  it('POST /api/tasks/:id/message accepts text and display text in the message payload', async () => {
-    const sendMessage = vi.fn(() => Promise.resolve(TASK));
-    const { post } = setup({ sendMessage });
-
-    const response = await post('/api/tasks/t1/message', {
-      run: 'r1',
-      text: 'Fix the tests too',
-      display: 'Repair',
-    });
-
-    expect(sendMessage).toHaveBeenCalledWith(
-      't1',
-      'r1',
-      'Fix the tests too',
-      'Repair',
-    );
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual(TASK);
-  });
-
-  it('POST /api/tasks/:id/message accepts a message without display text', async () => {
+  it('POST /api/tasks/:id/message accepts a message for the current run', async () => {
     const sendMessage = vi.fn(() => Promise.resolve(TASK));
     const { post } = setup({ sendMessage });
 
@@ -922,10 +890,10 @@ describe('task', () => {
     });
 
     expect(response.status).toBe(200);
-    expect(sendMessage).toHaveBeenCalledWith('t1', 'r1', 'Continue', undefined);
+    expect(sendMessage).toHaveBeenCalledWith('t1', 'r1', 'Continue');
   });
 
-  it.each([[{}], [{ text: 1 }], [{ text: 'Continue', display: 1 }]])(
+  it.each([[{}], [{ text: 1 }], [{ text: 'Continue', run: 1 }]])(
     'POST /api/tasks/:id/message returns 400 INVALID if message body %j is invalid',
     async (body) => {
       const sendMessage = vi.fn(() => Promise.resolve(TASK));
@@ -1779,6 +1747,19 @@ describe('handles assistant conversation', () => {
         },
       ],
     ]);
+  });
+
+  it('accepts a choice reply only with a valid optional event sequence', async () => {
+    const sendChatMessage = vi.fn(() => Promise.resolve(CHAT));
+    const { post } = setup({ sendChatMessage });
+    const reply = { text: 'Reply', replyTo: 9 };
+    expect((await post('/api/chats/chat_1/message', reply)).status).toBe(200);
+    for (const replyTo of [0, -1, '9', 1.5]) {
+      expect(
+        (await post('/api/chats/chat_1/message', { ...reply, replyTo })).status,
+      ).toBe(400);
+    }
+    expect(sendChatMessage.mock.calls).toEqual([['chat_1', reply]]);
   });
 
   it('forwards POST /api/chats/:id/approval and interrupt to the workflow engine', async () => {

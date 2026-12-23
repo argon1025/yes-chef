@@ -138,14 +138,7 @@ export function StepInput({
     case 'prompt':
       return <StepValue kind="input" title={t('task.prompt')} value={event.text} markdown files={files} />;
     case 'user':
-      return (
-        <StepValue
-          kind="input"
-          title={t('task.followUp')}
-          value={event.display ?? event.text}
-          files={event.attachments}
-        />
-      );
+      return <StepValue kind="input" title={t('task.followUp')} value={event.text} files={event.attachments} />;
     case 'plugin-start':
       return <PluginInput event={event} />;
     case 'review':

@@ -1,6 +1,5 @@
 import { WorkflowGraph, type NodeDefinition } from '@yes-chef/workflow';
 import { diagnostic, errorMessage } from '../../errors.js';
-import { type ValueLookup } from '../../nodes/bindings.js';
 import type { RunRecord, TaskRecord } from '../../records.js';
 import { refsOf } from '../../workflow/refs.js';
 import { localTimestamp } from '../local-time.js';
@@ -31,19 +30,19 @@ export function openPlan(ctx: TaskContext, task: TaskRecord): Plan | undefined {
   return { graph, runs, path: activeRuns(runs) };
 }
 
-export async function inputs(
-  ctx: TaskContext,
-  task: TaskRecord,
-  plan: Plan,
-  node: NodeDefinition,
-  at: string,
-): Promise<ValueLookup | undefined> {
+export async function inputs(ctx: TaskContext, task: TaskRecord, plan: Plan, node: NodeDefinition) {
   const { graph, path } = plan;
   const lookup = valueLookup(task.input, path, graph.definition);
-  const refs = refsOf(node);
-  if (!refs.some(({ ref }) => ref.startsWith('$'))) return lookup;
+  const { round, startedAt } = task.current!;
+  const refs = refsOf(node).map(({ ref }) => ref);
+  // The template and the automatic prompt sections use the same round and file values.
+  const feedback = node.type === 'agent' || refs.includes('$round.input') ? feedbackFor(plan.runs, round) : undefined;
+  const attachments =
+    node.type === 'agent' || refs.includes('$task.attachments') ? attachedPaths(ctx, task.id, task.attachments) : [];
+  const values = { lookup, refs, feedback, attachments };
+  if (!refs.some((ref) => ref.startsWith('$'))) return values;
   let shared: string | undefined;
-  if (refs.some(({ ref }) => ref === '$workflow.shared')) {
+  if (refs.includes('$workflow.shared')) {
     try {
       shared = await ctx.tasks.prepareShared(task.workflow);
     } catch (error) {
@@ -51,14 +50,11 @@ export async function inputs(
       return;
     }
   }
-  const now = localTimestamp(at);
-  const current = task.current?.round;
+  const now = localTimestamp(startedAt);
   lookup.builtins = {
-    '$round.input': refs.some((s) => s.ref === '$round.input')
-      ? (feedbackFor(plan.runs, current) ?? task.input)
-      : undefined,
-    '$round.number': current?.number ?? 1,
-    $history: refs.some((site) => site.ref === '$history') ? historyEntries(plan.runs) : undefined,
+    '$round.input': feedback ?? task.input,
+    '$round.number': round?.number ?? 1,
+    $history: refs.includes('$history') ? historyEntries(plan.runs) : undefined,
     $now: now,
     $today: now.slice(0, 10),
     '$task.workspace': ctx.tasks.workspaceDir(task.id),
@@ -66,10 +62,10 @@ export async function inputs(
     '$task.title': task.title,
     '$task.id': task.id,
     '$task.createdAt': localTimestamp(task.createdAt),
-    '$task.attachments': attachedPaths(ctx, task.id, task.attachments),
+    '$task.attachments': attachments,
     '$workflow.name': graph.definition.name,
     '$node.name': node.name,
     '$trigger.on': task.trigger.on,
   };
-  return lookup;
+  return values;
 }

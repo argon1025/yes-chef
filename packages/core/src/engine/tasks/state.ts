@@ -19,7 +19,6 @@ import type { EngineDeps, InstalledPlugins } from '../ports.js';
 
 export interface TaskContext extends Execution, Pick<Runtime, 'track'>, Pick<InstalledPlugins, 'pluginNode'> {
   tasks: Omit<EngineDeps['tasks'], 'removeWorkflow' | 'removeTask'>;
-  a2ui(): EngineDeps['a2ui'] | undefined;
   readonly live: Map<string, Live>;
   readonly slots: Semaphore;
 }
@@ -52,9 +51,14 @@ export function stopLive(ctx: TaskContext, taskId: string, interrupt: boolean) {
   if (live?.kind === 'plugin') live.abort.abort();
 }
 
+/** Persist a checkpoint without reordering tasks or refreshing the task list. */
+export function persistTask(ctx: TaskContext, task: TaskRecord): void {
+  ctx.track(ctx.tasks.save(task)).catch((error: unknown) => ctx.log(`Could not save task ${task.id}.`, error));
+}
+
 export function saveTask(ctx: TaskContext, task: TaskRecord): void {
   task.updatedAt = ctx.now();
-  ctx.track(ctx.tasks.save(task)).catch((error: unknown) => ctx.log(`Could not save task ${task.id}.`, error));
+  persistTask(ctx, task);
   // The store keeps the last-event summary in memory, so send the store's copy of the task.
   ctx.emit({ type: 'task', task: ctx.tasks.get(task.id) ?? structuredClone(task) });
 }

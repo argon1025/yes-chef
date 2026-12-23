@@ -104,7 +104,7 @@ describe('Switch', () => {
     const [checked, setChecked] = useState(false);
     return (
       <Switch
-        label="A2UI 화면 쓰기"
+        label="알림 받기"
         hint="끄면 Markdown 텍스트로만 답합니다"
         checked={checked}
         onChange={(next) => {
@@ -118,7 +118,7 @@ describe('Switch', () => {
   it('returns a named switch in the on state', () => {
     render(<Controlled />);
 
-    const toggle = screen.getByRole('switch', { name: 'A2UI 화면 쓰기' });
+    const toggle = screen.getByRole('switch', { name: '알림 받기' });
     expect(toggle).not.toBeChecked();
     expect(toggle).toHaveAccessibleDescription(
       '끄면 Markdown 텍스트로만 답합니다',
@@ -132,7 +132,7 @@ describe('Switch', () => {
 
     await userEvent.click(toggle);
     expect(toggle).toBeChecked();
-    await userEvent.click(screen.getByText('A2UI 화면 쓰기'));
+    await userEvent.click(screen.getByText('알림 받기'));
     expect(toggle).not.toBeChecked();
     toggle.focus();
     await userEvent.keyboard(' ');

@@ -12,7 +12,6 @@ export interface AppConfig {
   theme: string;
   workflowGroups: WorkflowGroup[];
   workflowOrder: string[];
-  a2ui: boolean;
   maxConcurrentAgents: number;
 }
 

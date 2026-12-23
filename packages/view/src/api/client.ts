@@ -137,7 +137,7 @@ export const listTasks = (filter: TaskFilter = {}) =>
 export const getTask = (id: string) => request<Api.TaskDetail>('GET', taskPath(id));
 export const getTaskEvents = (id: string, after?: number) =>
   request<Api.TaskEvent[]>('GET', eventsPath(taskPath(id), after));
-export const sendMessage = (id: string, body: Api.MessageRequest & { run: string }, files?: readonly File[]) =>
+export const sendMessage = (id: string, body: Api.MessageRequest, files?: readonly File[]) =>
   request<Api.TaskRecord>('POST', `${taskPath(id)}/message`, body, files);
 export const answerApproval = (id: string, body: Api.ApprovalRequest) =>
   request<Api.TaskRecord>('POST', `${taskPath(id)}/approval`, body);
@@ -169,4 +169,3 @@ export const deleteChat = (id: string) => request<void>('DELETE', chatPath(id));
 export const getUpdate = () => request<Api.UpdateInfo>('GET', '/api/update');
 export const getCliLink = () => request<Api.CliLinkStatus>('GET', '/api/cli-link');
 export const linkCli = () => request<Api.CliLinkStatus>('POST', '/api/cli-link');
-export const getA2uiCatalog = () => request<unknown>('GET', '/api/a2ui/catalog');

@@ -1,5 +1,6 @@
 /** This is a component shared across the screen. */
 export { AgentIcon } from './AgentIcon';
+export { NodeBadge, nodeSymbols, type NodeKind } from './NodeBadge';
 export { Badge, type Tone } from './Badge';
 export { Button, IconButton } from './Button';
 export { ChoiceCardGroup } from './ChoiceCardGroup';

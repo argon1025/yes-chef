@@ -65,20 +65,12 @@ export function stateCaption(t: Translate, task: TaskStateLike) {
 
 export const isBusy = (status: ChatStatus) => status !== 'idle';
 
-// The task conversation and assistant conversation share a progress indicator, with status names translated
-// separately.
-export function StatusBadge(props: TaskStateLike | { chat: ChatStatus; question?: boolean }) {
+export function StatusBadge(task: TaskStateLike) {
   const t = useT();
-  const status = 'chat' in props ? props.chat : props.status;
-  const tone = 'chat' in props ? CHAT_STATUS_TONE[props.chat] : stateTone(props);
   return (
-    <Badge data-status={status} data-reason={'reason' in props ? props.reason : undefined} tone={tone}>
-      <i className="w-dot" data-pulse={status === 'running' ? '' : undefined} />
-      {'chat' in props
-        ? props.question
-          ? t('task.question.pending')
-          : t(`chatStatus.${props.chat}`)
-        : stateLabel(t, props)}
+    <Badge data-status={task.status} data-reason={task.reason} tone={stateTone(task)}>
+      <i className="w-dot" data-pulse={task.status === 'running' ? '' : undefined} />
+      {stateLabel(t, task)}
     </Badge>
   );
 }

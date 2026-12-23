@@ -17,7 +17,6 @@ import {
 import { withClient } from '../test/query';
 import { ApiRequestError } from './client';
 import {
-  useA2uiCatalog,
   useAgentUsage,
   useAgents,
   useAnswerApproval,
@@ -164,12 +163,6 @@ describe('returns task hook', () => {
     ],
     ['useUpdate', () => useUpdate(), 'GET /api/update', queryKeys.update],
     ['useCliLink', () => useCliLink(), 'GET /api/cli-link', queryKeys.cliLink],
-    [
-      'useA2uiCatalog',
-      () => useA2uiCatalog(),
-      'GET /api/a2ui/catalog',
-      queryKeys.a2uiCatalog,
-    ],
   ])(
     '%s reads its own path and stores it under the defined key',
     async (_name, hook, route, queryKey) => {
@@ -530,7 +523,6 @@ describe('requests task restoration', () => {
         id: 't1',
         run: 'r',
         text: 'yes',
-        display: 'OK',
       }),
     );
     await act(() =>
@@ -543,7 +535,7 @@ describe('requests task restoration', () => {
 
     expect(requests.map((request) => request.body)).toEqual([
       { id: 'a1', allow: false },
-      { run: 'r', text: 'yes', display: 'OK' },
+      { run: 'r', text: 'yes' },
       { trigger: 't4', items: ['PR-1'] },
     ]);
   });

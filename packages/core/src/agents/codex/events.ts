@@ -3,7 +3,6 @@ import type { AgentEvent, SubagentStatus } from '../adapter.js';
 
 type Emit = (event: AgentEvent) => void;
 
-// The body should be delivered only once as a completed item to fully parse the A2UI block.
 export function itemEvent(item: Fields, completed: boolean, emit: Emit) {
   const tool = (name: string, input: unknown, startsSubagent = false) =>
     emit({ type: 'tool', name, input, startsSubagent });

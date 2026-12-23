@@ -15,8 +15,6 @@ import type {
   WorkflowDefinition,
 } from '@yes-chef/core/api';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { stubLayoutApis } from '../../a2ui/test-dom';
-import { ASK_MESSAGES } from '../../a2ui/test-messages';
 import { queryKeys } from '../../api/keys';
 import { applyStreamEvent } from '../../api/sync';
 import { createQueryClient } from '../../api/query-client';
@@ -24,6 +22,7 @@ import { apiError, json, stubFetch, type FakeRequest } from '../../test/fetch';
 import { renderWithClient } from '../../test/query';
 import {
   agentRun,
+  config,
   pluginList,
   pollingRun,
   profileList,
@@ -116,7 +115,8 @@ function completed(patch: Partial<RunRecord> = {}): RunRecord {
 
 beforeEach(() => {
   client = createQueryClient();
-  stubLayoutApis();
+  // The app loads preferences before the screen requests localized plugins.
+  client.setQueryData(queryKeys.config, config());
 });
 
 describe('TaskScreen: head', () => {
@@ -243,7 +243,7 @@ describe('TaskScreen: record', () => {
         ),
         taskEvent(
           4,
-          { kind: 'text', parts: [{ type: 'text', text: 'Write report' }] },
+          { kind: 'text', text: 'Write report' },
           {
             run: 'r2',
           },
@@ -370,27 +370,6 @@ describe('TaskScreen: record', () => {
     expect(within(list).getByText('Usage limit')).toBeInTheDocument();
   });
 
-  it('keeps user message showing if display exists', async () => {
-    setup({
-      events: [
-        START,
-        taskEvent(
-          2,
-          { kind: 'user', text: '{"version":"1.0"}', display: '승인' },
-          r1,
-        ),
-        taskEvent(3, { kind: 'user', text: 'Plain text' }, r1),
-      ],
-    });
-
-    const list = await log();
-    expect(await within(list).findByText('승인')).toBeInTheDocument();
-    expect(within(list).getByText('Plain text')).toBeInTheDocument();
-    expect(
-      within(list).queryByText('{"version":"1.0"}'),
-    ).not.toBeInTheDocument();
-  });
-
   it('returns agent text in Markdown and links in new window', async () => {
     setup({
       events: [
@@ -399,9 +378,7 @@ describe('TaskScreen: record', () => {
           2,
           {
             kind: 'text',
-            parts: [
-              { type: 'text', text: '**끝** [PR](https://example.com/pr/1)' },
-            ],
+            text: '**끝** [PR](https://example.com/pr/1)',
           },
           r1,
         ),
@@ -414,32 +391,78 @@ describe('TaskScreen: record', () => {
     expect(link).toHaveAttribute('rel', 'noreferrer');
   });
 
-  it('keeps unrendered A2UI block as collapsed notification with original text', async () => {
+  it('groups tool calls across routine status changes, preserving interrupts and individual states', async () => {
+    const call = (seq: number) =>
+      taskEvent(
+        seq,
+        {
+          kind: 'tool',
+          name: 'yes_chef',
+          input: { args: ['agents'], stdin: 'hidden input' },
+          startsSubagent: false,
+        },
+        r1,
+      );
     setup({
       events: [
         START,
+        PROMPT,
+        call(3),
+        taskEvent(4, { kind: 'status', status: 'running' }, r1),
         taskEvent(
-          2,
-          {
-            kind: 'text',
-            parts: [
-              {
-                type: 'a2ui-error',
-                raw: '<a2ui>root = Nope()</a2ui>',
-                error: 'Nope is missing',
-              },
-            ],
-          },
+          5,
+          { kind: 'status', status: 'action-required', reason: 'approval' },
           r1,
         ),
+        taskEvent(6, { kind: 'status', status: 'running' }, r1),
+        call(7),
+        taskEvent(8, { kind: 'human', action: 'interrupt' }, r1),
+        call(9),
       ],
     });
+    const list = await log();
+    const tools = await within(list).findByText('도구 호출 2회');
+    expect(tools.closest('summary')).toHaveTextContent('에이전트·모델 조회');
+    expect(tools.closest('details')).not.toHaveTextContent('hidden input');
+    expect(within(list).getAllByText('yes_chef')).toHaveLength(1);
+    await userEvent.click(tools);
+    await waitFor(() =>
+      expect(within(list).getAllByText('yes_chef')).toHaveLength(3),
+    );
+    await userEvent.click(within(list).getByText('상태 변경 및 실행 기록 4건'));
+    const changes = within(list).getByText('상태 변경 3회');
+    expect(changes.closest('details')).not.toHaveAttribute('open');
+    await userEvent.click(changes);
+    await waitFor(() =>
+      expect(changes.closest('details')!.querySelectorAll('li')).toHaveLength(
+        3,
+      ),
+    );
+  });
 
-    const summary = await screen.findByText('화면을 표시할 수 없습니다');
-    const details = summary.closest('details')!;
-    expect(details).not.toHaveAttribute('open');
-    expect(details).toHaveTextContent('Nope is missing');
-    expect(details).toHaveTextContent('<a2ui>root = Nope()</a2ui>');
+  it('presents repeat question and resume cycles as one group and keeps the declarations inside', async () => {
+    const cycle = (seq: number) => [
+      taskEvent(seq, { kind: 'declared', state: 'ask' }, r1),
+      taskEvent(
+        seq + 1,
+        { kind: 'status', status: 'action-required', reason: 'question' },
+        r1,
+      ),
+      taskEvent(seq + 2, { kind: 'user', text: 'Next' }, r1),
+      taskEvent(seq + 3, { kind: 'status', status: 'running' }, r1),
+    ];
+    setup({ events: [START, PROMPT, ...cycle(3), ...cycle(7)] });
+    const list = await log();
+    await userEvent.click(
+      await within(list).findByText('상태 변경 및 실행 기록 6건'),
+    );
+    const group = within(list).getByText('상태 변경 4회');
+    expect(within(list).queryByText('에이전트의 질문 선언')).toBeNull();
+    await userEvent.click(group);
+    expect(
+      await within(list).findAllByText('에이전트의 질문 선언'),
+    ).toHaveLength(2);
+    expect(within(list).getAllByText('Next')).toHaveLength(2);
   });
 
   it('keeps tool usage as a single line and expands input on click', async () => {
@@ -546,7 +569,7 @@ describe('TaskScreen: record', () => {
         taskEvent(3, { kind: 'plugin-end', ok: true }, { run: 'r1' }),
       ],
       handlers: {
-        'GET /api/plugins': pluginList(),
+        'GET /api/plugins?language=ko': pluginList(),
         'GET /api/profiles': profileList(),
       },
     });
@@ -751,11 +774,7 @@ describe('TaskScreen: record', () => {
         queryKeys.tasks.events('t1'),
         (events) => [
           ...events!,
-          taskEvent(
-            3,
-            { kind: 'text', parts: [{ type: 'text', text: 'New reply' }] },
-            r1,
-          ),
+          taskEvent(3, { kind: 'text', text: 'New reply' }, r1),
         ],
       ),
     );
@@ -800,7 +819,7 @@ describe('shows message in TaskScreen', () => {
           5,
           {
             kind: 'text',
-            parts: [{ type: 'text', text: 'Checking the login form.' }],
+            text: 'Checking the login form.',
           },
           r1,
         ),
@@ -874,67 +893,48 @@ describe('shows message in TaskScreen', () => {
     ).not.toBeInTheDocument();
   });
 
-  const SURFACE = taskEvent(
+  const question = taskEvent(
     3,
-    {
-      kind: 'text',
-      parts: [
-        {
-          type: 'a2ui',
-          surfaceId: 'main',
-          messages: ASK_MESSAGES,
-          hasAction: true,
-        },
-      ],
-    },
+    { kind: 'text', text: 'Which option?\n1. Approve\n2. Reject' },
     r1,
   );
 
-  // The Timeline delays loading A2uiView in the first A2UI response. It is assumed that no other test loads
-  // earlier. In full parallel execution, a button test took longer than 5 seconds. however, when run independently
-  // or with four workers, it passed within the same time limit.
-  const approvalButton = () =>
-    screen.findByRole('button', { name: 'Approve' }, { timeout: 5000 });
-
-  it('sends action as message when A2UI button is pressed', async () => {
-    setup({
-      events: [START, PROMPT, SURFACE],
-      handlers: { 'POST /api/tasks/t1/message': task({ status: 'running' }) },
-    });
-
-    await userEvent.click(await approvalButton());
-
-    await waitFor(() =>
-      expect(posted('/api/tasks/t1/message')).toHaveLength(1),
-    );
-    const body = posted('/api/tasks/t1/message')[0]!.body as {
-      text: string;
-      display: string;
-    };
-    expect(body.display).toBe('Approve');
-    expect(JSON.parse(body.text)).toMatchObject({
-      version: '1.0',
-      action: {
-        name: 'approve',
-        surfaceId: 'main',
-        sourceComponentId: 'approveBtn',
-        context: { step: 'plan' },
-      },
-    });
-  });
-
-  it("keeps last turn's A2UI screen visible but unclickable", async () => {
+  it('copies the entire original question and sends a plain choice only on submit', async () => {
+    const user = userEvent.setup();
+    const message = 'Which scope?\n- Everything\n- Mine';
     setup({
       events: [
         START,
         PROMPT,
-        SURFACE,
+        taskEvent(3, { kind: 'text', text: message }, r1),
+      ],
+      handlers: { 'POST /api/tasks/t1/message': task({ status: 'running' }) },
+    });
+    const choice = await screen.findByRole('radio', { name: 'Mine' });
+    await user.click(screen.getByRole('button', { name: '답변 복사' }));
+    expect(await navigator.clipboard.readText()).toBe(message);
+    await user.click(choice);
+    expect(posted('/api/tasks/t1/message')).toHaveLength(0);
+    await user.click(screen.getByRole('button', { name: '답변 보내기' }));
+    await waitFor(() =>
+      expect(posted('/api/tasks/t1/message')[0]?.body).toEqual({
+        run: 'r1',
+        text: 'Mine',
+      }),
+    );
+  });
+
+  it('keeps an answered question as plain text', async () => {
+    setup({
+      events: [
+        START,
+        PROMPT,
+        question,
         taskEvent(4, { kind: 'user', text: 'I will wait.' }, r1),
       ],
     });
-
-    const button = await approvalButton();
-    expect(button.closest('[inert]')).not.toBeNull();
+    expect(await screen.findByText('Approve')).toBeVisible();
+    expect(screen.queryByRole('radio')).toBeNull();
   });
 
   it('keeps recovered output readable without accepting another message after completion', async () => {
@@ -950,46 +950,50 @@ describe('shows message in TaskScreen', () => {
       events: [
         START,
         PROMPT,
-        SURFACE,
-        taskEvent(
-          4,
-          { kind: 'text', parts: [{ type: 'text', text: 'Review complete' }] },
-          r1,
-        ),
+        question,
+        taskEvent(4, { kind: 'text', text: 'Review complete' }, r1),
         taskEvent(5, { kind: 'node-end', status: 'done' }, r1),
       ],
     });
 
-    const button = await approvalButton();
-    expect(button).toBeVisible();
-    expect(button.closest('[inert]')).not.toBeNull();
+    expect(await screen.findByText('Approve')).toBeVisible();
+    expect(screen.queryByRole('radio')).toBeNull();
     expect(screen.queryByRole('textbox')).toBeNull();
   });
 
-  it('keeps screen locked until response is recorded', async () => {
+  it('prevents another submission while waiting for the server and the message event', async () => {
+    const reply = Promise.withResolvers<Response>();
     setup({
-      events: [START, PROMPT, SURFACE],
-      handlers: {
-        'POST /api/tasks/t1/message': task({
-          status: 'running',
-          current: agentRun({ session: r1.session }),
-        }),
-      },
+      events: [START, PROMPT, question],
+      handlers: { 'POST /api/tasks/t1/message': () => reply.promise },
     });
-    const button = await approvalButton();
-    expect(button).not.toHaveAttribute('inert');
-
-    await userEvent.click(button);
-
-    await waitFor(() =>
-      expect(posted('/api/tasks/t1/message')).toHaveLength(1),
+    await userEvent.click(
+      await screen.findByRole('radio', { name: 'Approve' }),
     );
-    await waitFor(() => expect(button).toHaveAttribute('inert'));
+    const button = screen.getByRole('button', { name: '답변 보내기' });
+    await userEvent.click(button);
+    await waitFor(() => expect(button).toBeDisabled());
+    await userEvent.click(button);
+    expect(posted('/api/tasks/t1/message')).toHaveLength(1);
+
+    await act(async () => {
+      reply.resolve(
+        json(
+          task({
+            status: 'action-required',
+            reason: 'question',
+            current: agentRun({ session: r1.session }),
+          }),
+        ),
+      );
+      await reply.promise;
+    });
+    expect(button).toBeDisabled();
   });
 
   it('enables retry on failed response and displays rationale', async () => {
     setup({
-      events: [START, PROMPT, SURFACE],
+      events: [START, PROMPT, question],
       handlers: {
         'POST /api/tasks/t1/message': json(
           {
@@ -1003,14 +1007,17 @@ describe('shows message in TaskScreen', () => {
         ),
       },
     });
-    const button = await approvalButton();
+    await userEvent.click(
+      await screen.findByRole('radio', { name: 'Approve' }),
+    );
+    const button = screen.getByRole('button', { name: '답변 보내기' });
 
     await userEvent.click(button);
 
     expect(
       await screen.findByText('Cannot send right now.'),
     ).toBeInTheDocument();
-    expect(button).not.toHaveAttribute('inert');
+    expect(button).toBeEnabled();
   });
 });
 
@@ -1644,11 +1651,7 @@ describe('TaskScreen: input and output per run', () => {
         START,
         PROMPT,
         taskEvent(3, { kind: 'user', text: 'Earlier question' }, r1),
-        taskEvent(
-          4,
-          { kind: 'text', parts: [{ type: 'text', text: 'Old progress' }] },
-          r1,
-        ),
+        taskEvent(4, { kind: 'text', text: 'Old progress' }, r1),
         taskEvent(5, { kind: 'user', text: 'Which error appears?' }, r1),
         taskEvent(
           6,
@@ -1656,16 +1659,12 @@ describe('TaskScreen: input and output per run', () => {
           r1,
         ),
         taskEvent(7, { kind: 'user', text: 'What color is it?' }, r1),
-        taskEvent(
-          8,
-          { kind: 'text', parts: [{ type: 'text', text: 'Checking now' }] },
-          r1,
-        ),
+        taskEvent(8, { kind: 'text', text: 'Checking now' }, r1),
         taskEvent(
           9,
           {
             kind: 'text',
-            parts: [{ type: 'text', text: 'A red alert appears.' }],
+            text: 'A red alert appears.',
           },
           r1,
         ),
@@ -1679,7 +1678,7 @@ describe('TaskScreen: input and output per run', () => {
           12,
           {
             kind: 'text',
-            parts: [{ type: 'text', text: 'Next step complete' }],
+            text: 'Next step complete',
           },
           second,
         ),
@@ -1735,7 +1734,7 @@ describe('TaskScreen: input and output per run', () => {
           5,
           {
             kind: 'text',
-            parts: [{ type: 'text', text: 'The alert is above the form.' }],
+            text: 'The alert is above the form.',
           },
           r1,
         ),
@@ -1765,11 +1764,7 @@ describe('TaskScreen: input and output per run', () => {
       events: [
         events[3]!,
         events[4]!,
-        taskEvent(
-          6,
-          { kind: 'text', parts: [{ type: 'text', text: 'Review complete' }] },
-          second,
-        ),
+        taskEvent(6, { kind: 'text', text: 'Review complete' }, second),
         taskEvent(
           7,
           { kind: 'declared', state: 'done', result: 'Review complete' },

@@ -24,7 +24,7 @@ export function createEngine(deps: EngineDeps): Engine {
   const runtime = createRuntime(deps, lifetime.signal);
   const { execution, idle, subscribe, listAgents, track, getConfig, workflowName, getWorkflow, definitions } = runtime;
   const { log, emit, signal, lock, newId, agents } = execution;
-  const { tasks, profiles, pluginData, pluginDir, a2ui, validate, checkCron } = deps;
+  const { tasks, profiles, pluginData, pluginDir, validate, checkCron } = deps;
   const chats = createChats({ ...execution, track, workflowName }, deps.chats);
   const plugins = createPlugins(
     {
@@ -49,7 +49,6 @@ export function createEngine(deps: EngineDeps): Engine {
     tasks,
     track,
     pluginNode: plugins.pluginNode,
-    a2ui: () => (getConfig().a2ui ? a2ui : undefined),
     slots: new Semaphore(() => getConfig().maxConcurrentAgents),
     live: new Map<string, Live>(),
   };
@@ -186,8 +185,8 @@ export function createEngine(deps: EngineDeps): Engine {
     createTask: (workflow, request, uploads) => callTrigger(triggers, workflow, { ...request, caller: 'ui', uploads }),
     triggerByCli: (workflow, input) => callTrigger(triggers, workflow, { caller: 'cli', input }),
 
-    sendMessage: (task, run, text, display, uploads) =>
-      act(task, (record) => human.sendMessage(ctx, record, run, text, display, uploads)),
+    sendMessage: (task, run, text, uploads) =>
+      act(task, (record) => human.sendMessage(ctx, record, run, text, uploads)),
     answerApproval: (task, approval, reply) => act(task, (record) => answerApproval(ctx, record, approval, reply)),
     proceed: (task, run) => act(task, (record) => human.proceed(ctx, record, run)),
     rerun: (task) => act(task, (record) => human.rerun(ctx, record)),

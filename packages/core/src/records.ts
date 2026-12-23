@@ -83,6 +83,8 @@ interface Run extends Cost {
   model?: string;
   permission?: string;
   session?: string;
+  /** Last session total included in the task, used to count only the increase on resume. */
+  sessionTokens?: number;
   startedAt: string;
   round?: Round;
 }
@@ -128,6 +130,8 @@ interface Snapshot {
 }
 export interface TaskRecord extends Snapshot {
   workflow: string;
+  /** Sum of tokens reported by agent sessions. Absent when no usage was reported. */
+  totalTokens?: number;
   trigger: {
     id: string;
     on: TriggerOn;
@@ -157,14 +161,9 @@ export interface ChatWorkflowRef {
   name: string;
 }
 
-export type TextPart =
-  | { type: 'text'; text: string }
-  | { type: 'a2ui'; surfaceId: string; messages: object[]; hasAction: boolean }
-  | { type: 'a2ui-error'; raw: string; error: string };
-
 export type HumanAction = 'proceed' | 'rerun' | 'close' | 'resume' | 'interrupt';
 export type AgentEventBody =
-  | { kind: 'text'; parts: TextPart[] }
+  | { kind: 'text'; text: string }
   | { kind: 'tool'; name: string; input: unknown; startsSubagent: boolean }
   | { kind: 'subagent'; agent: SubagentSnapshot }
   | { kind: 'compact'; preTokens: number; postTokens: number | null }
@@ -185,7 +184,7 @@ export type TaskEventBody =
       sessionMode?: 'new' | 'continue';
     }
   | { kind: 'prompt'; text: string }
-  | { kind: 'user'; text: string; display?: string; attachments?: StoredFile[] }
+  | { kind: 'user'; text: string; attachments?: StoredFile[] }
   | { kind: 'declared'; state: 'done' | 'ask'; result?: JsonValue }
   | { kind: 'declare-rejected'; error: Diagnostic }
   | { kind: 'stop-blocked'; count: number }

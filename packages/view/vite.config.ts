@@ -8,7 +8,7 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     license: { fileName: 'LICENSES.view.md' },
-    // Load the main UI upfront and defer A2UI, the schema editor, and diagrams until needed.
+    // Load the main UI upfront and defer the schema editor and diagrams until needed.
     chunkSizeWarningLimit: 2500,
   },
   server: {

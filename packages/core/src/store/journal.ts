@@ -1,6 +1,7 @@
 import { jsonFile, writeFileAtomic, assertFolderName, entryNames } from '../files.js';
 import { mkdir, readFile, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { isObject, type Fields } from '../json.js';
 import { SerialQueue } from '../serial.js';
 import { appendJsonl, readJsonl } from './jsonl.js';
 import { byCreation } from '../order.js';
@@ -169,8 +170,22 @@ export abstract class Journal<
     const entry = this.entries.get(id);
     if (!entry) return [];
     await this.writes.wait(id);
-    const { records } = await readJsonl<Input & EventStamp>(join(entry.dir, 'events.jsonl'));
-    return records.filter((event) => event.seq > after);
+    const { records } = await readJsonl<Input & EventStamp & Fields>(join(entry.dir, 'events.jsonl'));
+    const events = records.filter((event) => event.seq > after);
+    for (const event of events) {
+      // Older logs split replies into parts. Display unknown objects verbatim and leave the log untouched.
+      const row: Fields = event;
+      if (row.kind !== 'text' || !Array.isArray(row.parts)) continue;
+      row.text = row.parts
+        .map((part: unknown) =>
+          isObject(part) && part.type === 'text' && typeof part.text === 'string'
+            ? part.text
+            : '```json\n' + JSON.stringify(part) + '\n```',
+        )
+        .join('\n\n');
+      delete row.parts;
+    }
+    return events;
   }
 
   protected async discard(ids: string[], dir: string) {

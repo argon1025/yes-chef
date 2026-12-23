@@ -26,12 +26,6 @@ describe('appFiles', () => {
       cliEntry: join(resources, 'cli', 'dist', 'main.js'),
       viewDir: join(resources, 'view'),
       builtinPluginsDir: join(resources, 'plugins'),
-      a2uiCatalog: join(
-        resources,
-        'app.asar',
-        'assets',
-        'a2ui-basic-catalog.json',
-      ),
     });
   });
 
@@ -49,13 +43,6 @@ describe('appFiles', () => {
       // In the bundled main.js, core cannot locate the default plugins based on its own location, so it passes
       // through the repository's folder path.
       builtinPluginsDir: join(packages, 'core', 'plugins'),
-      a2uiCatalog: join(
-        packages,
-        'desktop',
-        'dist',
-        'assets',
-        'a2ui-basic-catalog.json',
-      ),
     });
   });
 

@@ -1,6 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { buildConfig, nodeCli } from './build-config.generated.js';
+import {
+  buildConfig,
+  nodeCli,
+  workflowExamples,
+} from './build-config.generated.js';
 import { run, type Io } from './run.js';
 
 const api = `http://127.0.0.1:${buildConfig.apiPort}`;
@@ -468,6 +472,18 @@ describe('returns an error', () => {
     });
   });
 
+  it('reports a malformed catalog without dumping plugin data or a stack trace', async () => {
+    const { io, output } = setup({
+      respond: () => json([{ name: 'private plugin' }]),
+    });
+    expect(await run(['plugins', '--summary'], io)).toBe(1);
+    expect(output.stdout).toBe('');
+    expect(JSON.parse(output.stderr)).toMatchObject({
+      error: { code: 'BAD_RESPONSE', reason: 'INVALID_RESPONSE' },
+    });
+    expect(output.stderr).not.toContain('private plugin');
+  });
+
   it('does not forward an unrelated JSON error from a different server', async () => {
     const { io, output } = setup({
       respond: () => json({ error: 'Unexpected server response' }, 404),
@@ -780,6 +796,115 @@ describe('assistant conversation CLI', () => {
 describe('workflow assistant discovery', () => {
   const env = { YES_CHEF_CHAT_ID: 'chat_1' };
 
+  it('lists design choices and loads one example at a time without reading a workflow', async () => {
+    const { io, output, calls } = setup({ env });
+    expect(await run(['help', 'workflow'], io)).toBe(0);
+    expect(output.stdout).not.toMatch(/^\{/m);
+    expect(output.stdout).toContain('explicit end');
+    for (const [name, { guide, definition }] of Object.entries(
+      workflowExamples,
+    )) {
+      expect(output.stdout).toContain(
+        `yes-chef help workflow ${name}  ${guide}`,
+      );
+      const detail = setup({ env });
+      expect(await run(['help', 'workflow', name], detail.io)).toBe(0);
+      expect(
+        detail.output.stdout.split('\n').filter((line) => line.startsWith('{')),
+      ).toEqual([JSON.stringify(definition)]);
+      expect(detail.calls).toEqual([]);
+    }
+    expect(await run(['help', 'workflow', 'unknown'], io)).toBe(64);
+    expect(calls).toEqual([]);
+  });
+
+  it('keeps the full workflow examples available together in standalone help', async () => {
+    const { io, output, calls } = setup();
+    expect(await run(['help', 'workflow'], io)).toBe(0);
+    const examples = output.stdout
+      .split('\n')
+      .filter((line) => line.startsWith('{'))
+      .map((line) => JSON.parse(line));
+    expect(examples).toHaveLength(4);
+    const [definition, delivery, routing, batch] = examples;
+    expect(definition.triggers).toEqual([
+      { id: 'weekly', on: 'cron', cron: '0 13 * * 5' },
+    ]);
+    expect(definition.edges).toContainEqual({
+      from: 'check',
+      to: 'draft',
+      repeat: { session: 'continue' },
+    });
+    expect(definition.nodes.at(-1)).toMatchObject({
+      type: 'end',
+      outcome: 'done',
+      result: 'draft',
+    });
+    expect(delivery.edges).toEqual([
+      { from: 'collect', to: 'draft' },
+      { from: 'draft', to: 'check' },
+      { from: 'check', to: 'draft', repeat: { session: 'continue' } },
+      { from: 'check', to: 'send' },
+      { from: 'send', to: 'finish' },
+    ]);
+    expect(
+      delivery.nodes.find((node: { id: string }) => node.id === 'send').inputs
+        .body,
+    ).toBe('draft');
+    expect(routing.taskMode).toBe('each');
+    expect(routing.edges).toContainEqual({
+      from: 'route',
+      when: 'default',
+      to: 'incomplete',
+    });
+    expect(routing.nodes.at(-1).outcome).toBe('failed');
+    expect(batch.taskMode).toBe('batch');
+    expect(batch.triggers).toEqual(routing.triggers);
+    expect(calls).toEqual([]);
+  });
+
+  it('lists concise capabilities and selects one schema with only its required profile', async () => {
+    const send = {
+      use: 'mail/send',
+      title: 'Send',
+      profile: 'sender',
+      input: { type: 'object' },
+    };
+    const sender = { name: 'sender', schema: { type: 'object' } };
+    const mail = {
+      id: 'mail',
+      name: 'Mail',
+      nodes: [send],
+      profiles: [sender, { name: 'reader' }],
+      sources: [{ use: 'mail/inbox', title: 'Inbox' }],
+    };
+    const other = {
+      id: 'chat',
+      name: 'Chat',
+      nodes: [],
+      sources: [],
+      profiles: [],
+    };
+    async function plugins(...args: string[]) {
+      const { io, output } = setup({ env, respond: () => json([mail, other]) });
+      expect(await run(['plugins', ...args], io)).toBe(0);
+      return JSON.parse(output.stdout);
+    }
+    expect(await plugins()).toEqual([mail, other]);
+    expect(await plugins('--summary')).toMatchObject([
+      { nodes: [{ use: 'mail/send' }], profiles: ['sender', 'reader'] },
+      { id: 'chat' },
+    ]);
+    expect(JSON.stringify(await plugins('--summary'))).not.toMatch(
+      /schema|input/,
+    );
+    expect(await plugins('mail')).toEqual([mail]);
+    expect(await plugins('mail/send')).toEqual([
+      { ...mail, profiles: [sender], sources: [] },
+    ]);
+    expect(await plugins('missing')).toEqual([]);
+  });
+
   it('shows authoring commands without node instructions or environment details', async () => {
     const { io, calls, output } = setup({ env });
     expect(await run(['help'], io)).toBe(0);
@@ -792,6 +917,18 @@ describe('workflow assistant discovery', () => {
     expect(output.stderr).not.toContain('context --map');
     expect(calls).toEqual([]);
   });
+
+  it.each(['ask', 'done'])(
+    'explains %s when designing a workflow without granting node commands',
+    async (command) => {
+      const { io, output, calls } = setup({ env });
+      expect(await run(['help', command], io)).toBe(0);
+      expect(output.stdout).toContain('a single agent node');
+      expect(output.stdout).toContain('only work inside a running node');
+      expect(await run([command], io)).toBe(1);
+      expect(calls).toEqual([]);
+    },
+  );
 
   it.each([
     ['workflow validate', 'without saving', 'permissions'],
@@ -902,7 +1039,11 @@ describe('workflow node commands', () => {
     ['context', 'workspace', 'done'],
     ['done', "yes-chef done <<'EOF'", '--map'],
     ['task', 'task --result <node>', '--events'],
-    ['ask', 'question', 'stdin'],
+    [
+      'ask',
+      'without arguments or stdin. Ask the question in your final reply.',
+      'yes-chef done',
+    ],
   ])(
     'shows focused usage for %s without contacting the host',
     async (topic, expected, absent) => {
@@ -952,6 +1093,7 @@ describe('workflow node commands', () => {
 
   it.each([
     'help workflow',
+    'help workflow review',
     'help context more',
     'help unknown',
     'context --map --output',
@@ -1003,6 +1145,8 @@ describe('shows help and version', () => {
       'review node needs one normal exit and one repeat edge',
     );
     expect(output.stdout).toContain('Use compose to build a new value');
+    expect(output.stdout).toContain('{{$workflow.shared}}');
+    expect(output.stdout).toContain('{{$task.workspace}}');
     expect(calls).toEqual([]);
   });
 

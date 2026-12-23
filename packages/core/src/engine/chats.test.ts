@@ -77,7 +77,7 @@ describe('creates conversation', () => {
     ]);
     expect(run.options).toMatchObject({
       cwd: join(t.paths.chats, 'chat_1', 'workspace'),
-      systemPrompt: prompts.chatSystem,
+      systemPrompt: expect.stringContaining(prompts.chatSystem),
       model: 'sonnet',
       denyMessage: prompts.toolDenied,
       allowCli: true,
@@ -173,6 +173,94 @@ describe('creates conversation', () => {
   });
 });
 
+describe('assistant instructions and replies', () => {
+  it('keeps the assistant prompt independent of model discovery and provider errors', async () => {
+    await open();
+    t.adapter.modelList = [{ id: 'fast-one', label: 'Private label' }];
+    await t.engine.listAgents();
+    const run = await start();
+    expect(run.options.systemPrompt).toBe(prompts.chatSystem);
+    expect(run.options.systemPrompt).not.toMatch(/fast-one|Private label/);
+    await finish(run);
+    t.adapter.modelList = new Error('Private error from the provider');
+    await t.engine.listAgents();
+    await t.engine.sendChatMessage('chat_1', { text: 'Refresh' });
+    expect(t.adapter.last.options.systemPrompt).not.toMatch(
+      /fast-one|Private error/,
+    );
+  });
+
+  it('preserves Markdown and uses the same instructions on resume', async () => {
+    await open();
+    const run = await start();
+    run.session('s1');
+    const text = '```mermaid\nflowchart LR\n A --> B\n```';
+    run.text(text);
+    await finish(run);
+    await t.engine.sendChatMessage('chat_1', { text: 'Continue' });
+    expect(t.adapter.last.options.systemPrompt).toBe(prompts.chatSystem);
+    expect(await eventsOf('text')).toMatchObject([{ text }]);
+  });
+
+  it('delivers a choice only once across windows', async () => {
+    await open();
+    const run = await start();
+    run.session('s1');
+    run.text('Which option?\n1. Accept\n2. Reject');
+    await finish(run);
+    const replyTo = (await eventsOf('text'))[0]!.seq;
+    const request = {
+      text: 'Accept',
+      replyTo,
+    };
+    const results = await Promise.allSettled([
+      t.engine.sendChatMessage('chat_1', request),
+      t.engine.sendChatMessage('chat_1', request),
+    ]);
+    expect(results[0]?.status).toBe('fulfilled');
+    expect(results[1]).toMatchObject({
+      status: 'rejected',
+      reason: { code: 'CONFLICT' },
+    });
+    expect(t.adapter.last.sent).toEqual([request.text]);
+    expect(t.adapter.last.options.resumeSessionId).toBe('s1');
+    expect((await eventsOf('user')).at(-1)).toMatchObject({
+      text: request.text,
+    });
+  });
+
+  it('keeps the question active across background tools until another message arrives', async () => {
+    await open();
+    const run = await start();
+    run.text('Select an output format?\n- Table\n- List');
+    run.emit({
+      type: 'tool',
+      name: 'yes_chef',
+      input: { args: ['help'] },
+      startsSubagent: false,
+    });
+    const replyTo = (await eventsOf('text'))[0]!.seq;
+    await t.engine.sendChatMessage('chat_1', { text: 'List', replyTo });
+    expect(run.sent.at(-1)).toBe('List');
+    run.text('Which list?\n- A\n- B');
+    await expect(
+      t.engine.sendChatMessage('chat_1', { text: 'Table', replyTo }),
+    ).rejects.toMatchObject({ code: 'CONFLICT' });
+  });
+
+  it('prevents a stale reply after an interrupt', async () => {
+    await open();
+    const run = await start();
+    run.text('Which option?\n1. Accept\n2. Reject');
+    const replyTo = (await eventsOf('text'))[0]!.seq;
+    const send = () =>
+      t.engine.sendChatMessage('chat_1', { text: 'Pick', replyTo });
+    await t.engine.interruptChat('chat_1');
+    await expect(send()).rejects.toMatchObject({ code: 'CONFLICT' });
+    expect(await eventsOf('user')).toHaveLength(1);
+  });
+});
+
 describe('handles turn and continuation', () => {
   it('records agent events with session and closes process upon turn end, then returns to idle', async () => {
     await open();
@@ -193,7 +281,7 @@ describe('handles turn and continuation', () => {
     expect(kinds(events)).toEqual(['user', 'text', 'tool', 'turn-end']);
     expect(events[1]).toMatchObject({
       session: 's1',
-      parts: [{ type: 'text', text: 'I will create a workflow.' }],
+      text: 'I will create a workflow.',
     });
     expect(events[3]).toMatchObject({ ok: true });
     expect(events[3]).not.toHaveProperty('run');
@@ -302,7 +390,7 @@ describe('target workflow', () => {
       { id: 'deploy', name: 'Deploy' },
     ];
     expect(t.adapter.last.sent).toEqual([
-      `Combine these two\n\n${prompts.chatTargets(targets)}`,
+      'Combine these two\n\nSelected workflows:\n- PR review (ID: review)\n- Deploy (ID: deploy)',
     ]);
     expect(await eventsOf('user')).toEqual([
       expect.objectContaining({
@@ -354,7 +442,7 @@ describe('target workflow', () => {
     await t.engine.idle();
 
     expect(run.sent.at(-1)).toBe(
-      `This too\n\n${prompts.chatTargets([{ id: 'deploy', name: 'Deploy' }])}`,
+      'This too\n\nSelected workflows:\n- Deploy (ID: deploy)',
     );
     expect((await eventsOf('user')).map((event) => event.text)).toEqual([
       'Create a review workflow',
@@ -403,7 +491,7 @@ describe('estimated cost from the session total', () => {
 
 describe('tool usage approval', () => {
   it('distinguishes query from general approval, validates per-query responses, and does not record secret answers', async () => {
-    const adapter = Object.assign(new FakeAdapter(), {
+    const adapter = new FakeAdapter({
       nodeDefaultPermission: 'bypassPermissions',
     });
     await open({ adapters: [adapter] });

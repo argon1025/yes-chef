@@ -10,7 +10,15 @@ import { WorkflowIcon } from '../../workflow/WorkflowIcon';
 import { Badge, Button, Icons } from '../../ui';
 import { workflowTitle } from '../../workflow';
 import { TargetChips, type Targets } from './Targets';
-import { ActionNote, AgentEventRow, EventCard, Note, UserRow, TimelineRows } from '../../conversation/Timeline';
+import {
+  ActionNote,
+  AgentEventRow,
+  EventCard,
+  Note,
+  UserRow,
+  TimelineRows,
+  type Reply,
+} from '../../conversation/Timeline';
 import type { Row } from '../../conversation';
 
 type ChatEventOf<K extends ChatEvent['kind']> = Extract<ChatEvent, { kind: K }>;
@@ -25,13 +33,22 @@ interface Catalog {
   profiles?: ReadonlyMap<string, ProfileInfo>;
 }
 
-export function ChatRows({ rows, workflows }: { rows: Row<ChatEvent>[]; workflows: Targets['items'] }) {
+export function ChatRows({
+  rows,
+  workflows,
+  onReply,
+}: {
+  rows: Row<ChatEvent>[];
+  workflows: Targets['items'];
+  onReply?: Reply;
+}) {
   const hasProfile = rows.some((row) => row.type === 'event' && row.event.kind === 'profile-saved');
   const profiles = useIndex(useProfiles(hasProfile).data);
   const plugins = useIndex(usePlugins(hasProfile).data);
   return (
     <TimelineRows
       rows={rows}
+      onReply={onReply}
       render={(event) => <ChatRow event={event} workflows={workflows} profiles={profiles} plugins={plugins} />}
     />
   );

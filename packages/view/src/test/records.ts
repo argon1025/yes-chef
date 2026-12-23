@@ -45,7 +45,6 @@ export function config(patch: Partial<AppConfig> = {}): AppConfig {
     theme: 'dark',
     workflowGroups: [],
     workflowOrder: [],
-    a2ui: true,
     maxConcurrentAgents: 3,
     ...patch,
   };

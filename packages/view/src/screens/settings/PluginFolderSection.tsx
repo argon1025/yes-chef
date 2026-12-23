@@ -20,7 +20,7 @@ export function PluginFolderSection({ focus }: { focus?: boolean }) {
           <code className="w-mono min-w-0 flex-1 rounded-w border border-w-line bg-w-sunken px-3 py-1 break-all">
             {folder.data.path}
           </code>
-          <CopyButton reportFailure key={folder.data.path} text={folder.data.path} />
+          <CopyButton key={folder.data.path} text={folder.data.path} />
         </div>
       ) : folder.isError ? (
         <Alert>{t('screen.settings.pluginFolderFailed', { error: errorText(t, folder.error) })}</Alert>

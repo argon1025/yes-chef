@@ -294,6 +294,58 @@ describe('start', () => {
 });
 
 describe('emits an event', () => {
+  it('reports cumulative model usage including cache reads and writes without counting thinking twice', async () => {
+    const t = setup();
+    t.start();
+    const usage = {
+      inputTokens: 10,
+      outputTokens: 20,
+      thinkingTokens: 5,
+      cacheReadInputTokens: 1_000,
+      cacheCreationInputTokens: 300,
+    };
+    t.output.push(
+      sdk({
+        type: 'result',
+        subtype: 'success',
+        is_error: false,
+        usage: { input_tokens: 7, output_tokens: 1 },
+        modelUsage: { main: usage, other: { ...usage, inputTokens: 50 } },
+      }),
+    );
+    t.output.push(
+      sdk({
+        type: 'result',
+        subtype: 'error_during_execution',
+        errors: ['Failed'],
+        modelUsage: { main: usage },
+      }),
+    );
+    await tick();
+    expect(t.events).toEqual([
+      { type: 'session-tokens', total: 2_700 },
+      { type: 'turn-end', ok: true },
+      { type: 'session-tokens', total: 1_330 },
+      { type: 'turn-end', ok: false, message: 'Failed' },
+    ]);
+  });
+
+  it('ignores missing or invalid totals without interrupting the result', async () => {
+    const t = setup();
+    t.start();
+    for (const modelUsage of [
+      {},
+      { main: { inputTokens: -1, outputTokens: 42 } },
+    ]) {
+      t.output.push(sdk({ type: 'result', subtype: 'success', modelUsage }));
+    }
+    await tick();
+    expect(t.events).toEqual([
+      { type: 'turn-end', ok: true },
+      { type: 'turn-end', ok: true },
+    ]);
+  });
+
   it('notifies session ID, converts message to event, and emits closed upon completion', async () => {
     const t = setup();
     t.start();

@@ -53,7 +53,6 @@ export type {
   ChatStatus,
   ChatRecord,
   ChatWorkflowRef,
-  TextPart,
   HumanAction,
   AgentEventBody,
   TaskEventBody,
@@ -206,13 +205,18 @@ export interface RunOutput {
 
 export type RunContext = RunSummary | RunMap | RunOutput;
 
-export interface CreateChatRequest extends ChatMessageRequest {
+export interface CreateChatRequest {
   agent: string;
   model: string;
+  text: string;
+  workflows?: string[];
+  permission?: string;
 }
 
 export interface ChatMessageRequest {
   text: string;
+  /** Sequence of the last assistant message seen when responding. Used to reject duplicate or stale replies. */
+  replyTo?: number;
   workflows?: string[];
   permission?: string;
 }

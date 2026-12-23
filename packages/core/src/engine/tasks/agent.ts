@@ -4,11 +4,12 @@ import { problems } from '../problems.js';
 import { prompts } from '../../prompts/index.js';
 import type { AgentAdapter, UserReply } from '../../agents/adapter.js';
 import { defined } from '../../json.js';
-import { isState, type StoredFile, type TaskEventBody, type TaskRecord } from '../../records.js';
+import { isState, type TaskEventBody, type TaskRecord } from '../../records.js';
 import {
   fail,
   type AgentProc,
   type CompleteRun,
+  persistTask,
   record,
   saveTask,
   setStatus,
@@ -63,12 +64,6 @@ function start(ctx: TaskContext, task: TaskRecord, spec: LaunchSpec, adapter: Ag
     ctx.slots.release();
     return fail(ctx, task, problems.nodeMissing(node));
   }
-  const systemPrompt = prompts.system({
-    a2uiSnippet: ctx.a2ui()?.promptSnippet,
-    contract: { workflow: definition.name, node: step.name, output: step.output, inLoop: !!current.round },
-  });
-  const errors: string[] = [];
-  let fixed = false;
   const remind = reminders(prompts.stopReminder, (count) => recordAgent(ctx, proc, { kind: 'stop-blocked', count }));
   function rememberSession(id: string) {
     const latest = ctx.tasks.get(taskId);
@@ -86,11 +81,22 @@ function start(ctx: TaskContext, task: TaskRecord, spec: LaunchSpec, adapter: Ag
       // An interrupted compaction must retry the unsent prompt, even if the adapter announced its session.
       if (!spec.resume) rememberSession(id);
     },
-    parse(text) {
-      const parts = ctx.a2ui()?.parse(text);
-      if (!parts) return [{ type: 'text', text }];
-      for (const part of parts) if (part.type === 'a2ui-error') errors.push(part.error);
-      return parts;
+    sessionTokens(total) {
+      const latest = ctx.tasks.get(taskId);
+      if (ctx.live.get(taskId) !== live || latest?.current?.run !== run) return;
+      const current = latest.current;
+      if (current.sessionTokens === total) return;
+      const base =
+        current.sessionTokens ??
+        (spec.resume
+          ? ctx.tasks.runs(taskId).findLast((r) => r.session === spec.resume && r.sessionTokens !== undefined)
+              ?.sessionTokens
+          : undefined) ??
+        0;
+      // A lower total means the provider reset its counter. Keep usage on retries and user stops.
+      latest.totalTokens = (latest.totalTokens ?? 0) + (total >= base ? total - base : total);
+      current.sessionTokens = total;
+      persistTask(ctx, latest);
     },
     record: (event) => recordAgent(ctx, proc, event),
     approval(request) {
@@ -104,15 +110,7 @@ function start(ctx: TaskContext, task: TaskRecord, spec: LaunchSpec, adapter: Ag
         setStatus(ctx, latest, { status: 'running' });
       }
     },
-    stop() {
-      if (errors.length && !fixed) {
-        fixed = true;
-        const text = prompts.a2uiFix(errors.join('\n'));
-        recordAgent(ctx, proc, { kind: 'prompt', text });
-        return text;
-      }
-      return proc.declaration ? null : remind();
-    },
+    stop: () => (proc.declaration ? null : remind()),
     finish(event) {
       // On resume, a new process is spawned with the same run ID. The result is only reflected if the process is
       // its own in the task queue.
@@ -124,15 +122,17 @@ function start(ctx: TaskContext, task: TaskRecord, spec: LaunchSpec, adapter: Ag
   const proc: AgentProc = { taskId, run, node, turn };
   const live: Live = { kind: 'agent', proc };
   ctx.live.set(taskId, live);
-  const reason = turn.start(adapter, () => ({
-    run,
-    runKind: 'task',
+  const reason = turn.start(adapter, {
+    scope: {
+      run,
+      runKind: 'task',
+      contract: { workflow: definition.name, node: step.name, output: step.output, inLoop: !!current.round },
+    },
     cwd: ctx.tasks.workspaceDir(taskId),
     model,
     permissionMode: current.permission,
     resumeSessionId: spec.resume,
-    systemPrompt,
-  }));
+  });
   if (reason !== undefined) {
     ctx.live.delete(taskId);
     return fail(ctx, task, reason);
@@ -215,8 +215,4 @@ export function answerApproval(ctx: TaskContext, task: TaskRecord, id: string, r
         approval: id,
       }),
     );
-}
-
-export function userMessage(text: string, display?: string, attachments?: StoredFile[]): TaskEventBody {
-  return defined({ kind: 'user', text, display, attachments });
 }

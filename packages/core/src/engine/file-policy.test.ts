@@ -104,13 +104,7 @@ async function done(result: JsonValue) {
 }
 
 async function send(text: string, uploads: Upload[]) {
-  await t.engine.sendMessage(
-    id,
-    t.task(id).current!.run,
-    text,
-    undefined,
-    uploads,
-  );
+  await t.engine.sendMessage(id, t.task(id).current!.run, text, uploads);
   await t.engine.idle();
 }
 
@@ -260,9 +254,7 @@ describe('files sent to a working agent', () => {
   it('are not stored when the node cannot receive a message', async () => {
     await start(two());
     await expect(
-      t.engine.sendMessage(id, 'gone', 'Late', undefined, [
-        upload('photo.png'),
-      ]),
+      t.engine.sendMessage(id, 'gone', 'Late', [upload('photo.png')]),
     ).rejects.toThrow();
     expect(await files(inWorkspace('attachments'))).toEqual([]);
   });

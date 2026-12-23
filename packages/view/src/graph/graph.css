@@ -13,15 +13,9 @@
 }
 
 .yc-graph .react-flow {
-  --xy-background-color: transparent;
-  --xy-background-pattern-color: var(--color-w-grid);
-  --xy-edge-stroke: var(--color-w-edge);
-  --xy-edge-stroke-width: 1.4;
   --xy-edge-stroke-selected: var(--color-w-blue);
   --xy-connectionline-stroke: var(--color-w-blue);
   --xy-connectionline-stroke-width: 1.4;
-  --xy-attribution-background-color: transparent;
-  color: var(--color-w-fg);
 }
 
 .yc-graph .react-flow__node {
@@ -45,10 +39,8 @@
 }
 
 /* Card top and bottom padding is 12px when border is included  */
-.yc-node-box {
-  @apply relative flex min-h-21.5 flex-col rounded-w-lg border border-w-line-2 bg-w-raised;
-  @apply px-3 py-[11px];
-  box-shadow: var(--w-shadow-card);
+.yc-graph .yc-node-box {
+  @apply min-h-21.5 px-3 py-[11px];
   transition:
     border-color var(--w-motion),
     box-shadow var(--w-motion);
@@ -137,12 +129,6 @@
     inset 4px 0 0 var(--tone);
 }
 
-.yc-node-icon {
-  @apply grid shrink-0 place-items-center rounded-w text-(--tone);
-  background: --alpha(var(--tone) / 15%);
-  box-shadow: inset 0 0 0 1px --alpha(var(--tone) / 24%);
-}
-
 /* Apply truncation only to the containing option or preview, never to individual reference names. */
 .yc-node-chip {
   @apply text-[12px] font-medium text-w-blue;
@@ -159,7 +145,7 @@
  * 1px border.
  */
 .yc-graph .react-flow__handle {
-  @apply top-7 z-1 size-[9px] rounded-full border-[1.5px] border-w-fg-3 bg-w-panel;
+  @apply top-7;
 }
 
 .yc-graph .react-flow__handle.connectionindicator:hover,
@@ -250,11 +236,6 @@
   border-color: --alpha(var(--tone) / 40%);
 }
 
-.yc-edge-label {
-  @apply pointer-events-none absolute rounded-[5px] border border-w-line-2 bg-w-panel px-[5px];
-  @apply text-w-xs font-medium text-w-fg-2 data-[branch=false]:text-w-red data-[branch=true]:text-w-green;
-}
-
 .yc-node-head .yc-node-icon {
   margin-top: 3px;
 }
@@ -331,6 +312,6 @@
     margin-top: 10px;
   }
 }
-.yc-edge-label {
+.yc-graph .yc-edge-label {
   @apply max-w-[112px] truncate;
 }

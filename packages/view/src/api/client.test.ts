@@ -138,9 +138,9 @@ describe('path', () => {
     ],
     [
       'POST /api/tasks/:id/message',
-      () => api.sendMessage('t', { run: 'r', text: 'Yes', display: 'OK' }),
+      () => api.sendMessage('t', { run: 'r', text: 'Yes' }),
       'POST /api/tasks/t/message',
-      { run: 'r', text: 'Yes', display: 'OK' },
+      { run: 'r', text: 'Yes' },
     ],
     [
       'POST /api/tasks/:id/approval',
@@ -245,12 +245,6 @@ describe('path', () => {
       'POST /api/cli-link',
       undefined,
     ],
-    [
-      'GET /api/a2ui/catalog',
-      () => api.getA2uiCatalog(),
-      'GET /api/a2ui/catalog',
-      undefined,
-    ],
   ])('%s', async (_route, call, key, body) => {
     const requests = stubFetch({ [key]: { ok: true } });
 
@@ -301,7 +295,7 @@ describe('path', () => {
   it('only requests with body get JSON header added', async () => {
     stubFetch({ 'PUT /api/config': {}, 'POST /api/tasks/t/rerun': {} });
 
-    await api.updateConfig({ a2ui: false });
+    await api.updateConfig({ theme: 'light' });
     await api.runTaskAction('t', 'rerun');
 
     const calls = vi.mocked(fetch).mock.calls;

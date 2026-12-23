@@ -1,4 +1,4 @@
-import type { NodeType, RunRecord, TaskDetail } from '@yes-chef/core/api';
+import type { NodeType, RunRecord, TaskDetail, TaskEvent } from '@yes-chef/core/api';
 import type { EventOf, Row, RunGroup } from '../../conversation';
 
 /**
@@ -56,11 +56,25 @@ export function taskSteps({ task, runs }: TaskDetail, groups: readonly RunGroup[
 
 /** User messages and tools are shown in order, while state transitions are displayed condensed. */
 export type StepInputEvent = EventOf<'prompt' | 'user' | 'switch' | 'compose' | 'review' | 'plugin-start'>;
+export interface HistoryItem {
+  event: TaskEvent;
+  changes?: { count: number; events: TaskEvent[] };
+}
+
+function routine(event: EventOf<'status'>) {
+  return (
+    !event.statusMemo &&
+    !event.error &&
+    (event.status === 'running' || event.status === 'queued' || event.status === 'action-required')
+  );
+}
 
 export function stepRows(step: Step) {
   let input: StepInputEvent | undefined;
-  const conversation: Row[] = [];
-  const history: Row[] = [];
+  // Routine status updates can occur between every two calls. Interruptions must still separate them.
+  const history: TaskEvent[] = [];
+  const batches: Row[][] = [];
+  let batch: Row[] | undefined;
   for (const row of step.rows) {
     if (row.type === 'event') {
       const event = row.event;
@@ -70,9 +84,10 @@ export function stepRows(step: Step) {
           event.kind === 'compose' ||
           event.kind === 'review' ||
           event.kind === 'plugin-start' ||
-          (step.type === 'agent' && (event.kind === 'prompt' || (event.kind === 'user' && conversation.length === 0))))
+          (step.type === 'agent' && (event.kind === 'prompt' || (event.kind === 'user' && !batches.length))))
       ) {
         input = event;
+        batch = undefined;
         continue;
       }
       if (
@@ -82,11 +97,40 @@ export function stepRows(step: Step) {
         event.kind === 'declared' ||
         (event.kind === 'plugin-end' && event.ok)
       ) {
-        history.push(row);
+        history.push(event);
+        if (event.kind !== 'status' || !routine(event)) batch = undefined;
         continue;
       }
     }
-    conversation.push(row);
+    if (!batch) {
+      batch = [];
+      batches.push(batch);
+    }
+    batch.push(row);
   }
-  return { input, conversation, history };
+  return { input, batches, history };
+}
+
+/** Show a single current state for routine transitions. Keep stops, failures and user notes visible. */
+export function statusHistory(history: TaskEvent[]) {
+  const items: HistoryItem[] = [];
+  let pending: TaskEvent[] = [];
+  function flush() {
+    if (!pending.length) return;
+    const states = pending.filter((event) => event.kind === 'status');
+    if (states.length > 1) items.push({ event: states.at(-1)!, changes: { count: states.length, events: pending } });
+    else for (const event of pending) items.push({ event });
+    pending = [];
+  }
+  for (const event of history) {
+    // Each new question can have a declaration between the running and waiting events.
+    if ((event.kind === 'status' && routine(event)) || (event.kind === 'declared' && event.state === 'ask')) {
+      pending.push(event);
+    } else {
+      flush();
+      items.push({ event });
+    }
+  }
+  flush();
+  return items;
 }

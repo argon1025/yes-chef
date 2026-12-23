@@ -56,7 +56,11 @@ const task = [
     detail:
       'Include failed outcomes in the result. Correct rejected values and retry. With yes_chef, pass raw stdin and args ["done"]. In Bash use a quoted heredoc, for example:\nyes-chef done <<\'EOF\'\n{"summary":"Finished"}\nEOF',
   },
-  { args: ['ask'], access: 'declare', summary: 'Write the question in your reply, then run and stop.' },
+  {
+    args: ['ask'],
+    access: 'declare',
+    summary: 'Run alone without arguments or stdin. Ask the question in your final reply.',
+  },
 ] as const;
 
 const list = [

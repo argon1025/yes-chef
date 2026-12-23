@@ -9,7 +9,7 @@ import { DeleteWorkflowDialog } from '../../tasks';
 import { Alert, ListStatus, Icons, Menu } from '../../ui';
 import { GroupDialog } from './GroupDialog';
 import { groupWorkflows, groupName, editGroups, orderedWorkflows, moveRelative, type GroupAction } from './groups';
-import { ATTENTION_VISIBLE, type TaskSummary } from './tasks';
+import { VISIBLE_PER_GROUP, type TaskSummary, type WorkflowTasks } from './tasks';
 import { folderColor, IconTile } from '../../workflow/WorkflowIcon';
 import { workflowTitle } from '../../workflow';
 import { useWorkflowDrag } from './useWorkflowDrag';
@@ -127,7 +127,7 @@ export function WorkflowSection({
             attention={compact ? tasks?.attention[0] : undefined}
             workflow={workflow}
             current={id === currentWorkflow || (compact && currentTask?.workflow === id)}
-            active={tasks?.active}
+            active={tasks?.active.length}
           />
           {!compact && (
             <Menu
@@ -151,7 +151,7 @@ export function WorkflowSection({
           <TaskLinks
             id={id}
             name={name}
-            items={tasks?.attention ?? []}
+            tasks={tasks}
             current={currentTask?.workflow === id ? currentTask : undefined}
           />
         )}
@@ -347,26 +347,26 @@ export function WorkflowSection({
 function TaskLinks({
   id,
   name,
-  items,
+  tasks,
   current,
 }: {
   id: string;
   name: string;
-  items: TaskRecord[];
+  tasks: WorkflowTasks | undefined;
   current: TaskRecord | undefined;
 }) {
   const t = useT();
-  if (!items.length && !current) return null;
-  const visible = items.slice(0, ATTENTION_VISIBLE);
+  if (!tasks && !current) return null;
+  const { attention = [], active = [] } = tasks ?? {};
+  const visible = [...attention.slice(0, VISIBLE_PER_GROUP), ...active.slice(0, VISIBLE_PER_GROUP)];
+  let rest = attention.length + active.length - visible.length;
   // Keep the open task visible when it advances, finishes or falls below the cutoff.
-  const index = current ? items.findIndex((item) => item.id === current.id) : -1;
-  if (current && (index < 0 || index >= ATTENTION_VISIBLE)) visible.push(current);
-  const rest = items.length - ATTENTION_VISIBLE - (index >= ATTENTION_VISIBLE ? 1 : 0);
+  if (current && !visible.some((item) => item.id === current.id)) {
+    visible.push(current);
+    if (current.status !== 'finished') rest--;
+  }
   return (
-    <ul
-      aria-label={current && index < 0 ? t('nav.tasks') : t('nav.attentionList', { name })}
-      className="flex flex-col gap-px"
-    >
+    <ul aria-label={t('nav.workflowTasks', { name })} className="flex flex-col gap-px">
       {visible.map((task) => (
         <li key={task.id}>
           <TaskLink task={task} current={task.id === current?.id} />

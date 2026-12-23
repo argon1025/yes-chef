@@ -3,6 +3,7 @@ import { validateFeedback } from './feedback.js';
 import type { Draft, ReviewDecision } from '@yes-chef/workflow';
 import { openPlan } from './plan.js';
 import { CoreError, diagnostic } from '../../errors.js';
+import { defined } from '../../json.js';
 import { problems } from '../problems.js';
 import { prompts } from '../../prompts/index.js';
 import {
@@ -14,7 +15,7 @@ import {
   type TaskRecord,
   type Upload,
 } from '../../records.js';
-import { clearDeclaration, launchAgent, liveProcess, recordAgent, userMessage } from './agent.js';
+import { clearDeclaration, launchAgent, liveProcess, recordAgent } from './agent.js';
 import { attachedPaths, stopLive, recordFor, setStatus, type TaskContext } from './state.js';
 import { advance, completeNodeRun, cancelCurrent, startNode } from './run.js';
 import { resumePolling } from './plugin.js';
@@ -53,7 +54,6 @@ export async function sendMessage(
   task: TaskRecord,
   run: string,
   text: string,
-  display?: string,
   uploads?: readonly Upload[],
 ): Promise<void> {
   let target = recipient(ctx, task, run);
@@ -68,8 +68,8 @@ export async function sendMessage(
       throw error;
     }
   }
-  const event = userMessage(text, display, attachments);
-  const message = prompts.message(text, attachedPaths(ctx, task.id, attachments));
+  const event = defined({ kind: 'user' as const, text, attachments });
+  const message = prompts.message({ text, attachments: attachedPaths(ctx, task.id, attachments) });
   if (target.proc) {
     // If sent during a turn, the agent reads it sequentially.
     clearDeclaration(ctx, task, target.proc);

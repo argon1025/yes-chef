@@ -28,8 +28,8 @@ export interface SaveWorkflowRequest {
 }
 
 export interface MessageRequest {
+  run: string;
   text: string;
-  display?: string;
 }
 
 export type ApprovalRequest = { id: string; allow: boolean } | { id: string; answers: string[][] };

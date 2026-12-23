@@ -5,8 +5,6 @@
 import { buildConfig } from './build-config.generated.js';
 import { configuredMarkets } from './plugins/market-config.js';
 import { mkdir } from 'node:fs/promises';
-import { createA2uiProcessor } from './a2ui/processor.js';
-import { a2uiCatalog } from './a2ui/catalog.js';
 import type { AgentAdapter } from './agents/adapter.js';
 import { createClaudeAdapter } from './agents/claude/adapter.js';
 import { createCodexAdapter } from './agents/codex/adapter.js';
@@ -51,11 +49,6 @@ export interface CoreOptions {
   runAsNode?: boolean;
   /** OS notification. If not available, only sends screen notifications. */
   osNotify?: OsNotify;
-  /**
-   * A2UI core component catalog file. If not provided, looks inside the `@a2ui/web_core` package. Used by
-   * standalone apps (desktop) that bundle dependencies and distribute the file separately.
-   */
-  a2uiBasicCatalog?: string;
   /** Replaces the whole adapter list. Defaults to the built-in Claude and Codex adapters. */
   adapters?: readonly AgentAdapter[];
   /** Fetch used for update checks. */
@@ -96,7 +89,7 @@ export async function startCore(options: CoreOptions): Promise<RunningCore> {
   let port = options.port ?? config.get().port;
   const url = () => `http://127.0.0.1:${port}`;
 
-  const system = createSystem({ version: options.version, binDir: paths.bin, a2uiCatalog, fetch: options.fetch });
+  const system = createSystem({ version: options.version, binDir: paths.bin, fetch: options.fetch });
   // Create the user plugin folder at startup so users can find it from Settings. Each plugin keeps its code in
   // `{plugin ID}/package/`. Profiles and `store.json` sit beside `package/`, so replacing the code keeps them.
   await mkdir(paths.plugins, { recursive: true });
@@ -127,7 +120,6 @@ export async function startCore(options: CoreOptions): Promise<RunningCore> {
     lists: createListStore(paths.workflows),
     pluginData: createPluginDataStore({ dir: paths.plugins }),
     adapters: options.adapters ?? createBuiltinAdapters(options),
-    a2ui: createA2uiProcessor({ basicCatalogPath: options.a2uiBasicCatalog }),
     osNotify: options.osNotify,
     cliBinDir: paths.bin,
     apiUrl: url,

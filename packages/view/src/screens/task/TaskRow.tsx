@@ -1,15 +1,15 @@
-import type { TaskEvent } from '@yes-chef/core/api';
 import { memo } from 'react';
-import { ActionNote, AgentEventRow, InputLine, Note, More, UserRow } from '../../conversation/Timeline';
+import { ActionNote, ActivityGroup, AgentEventRow, InputLine, Note, More, UserRow } from '../../conversation/Timeline';
 import type { EventOf } from '../../conversation';
 import { taskTriggerText } from '../../tasks/model';
 import { useT } from '../../i18n';
 import { StatusBadge, stateDetail } from '../../status';
 import { type Tone, Icons } from '../../ui';
+import type { HistoryItem } from './steps';
 
 const NODE_END_TONE: Record<EventOf<'node-end'>['status'], Tone> = { done: 'green', failed: 'red', cancelled: 'grey' };
 
-export const TaskRow = memo(function TaskRow({ event }: { event: TaskEvent }) {
+export const TaskRow = memo(function TaskRow({ event, changes }: HistoryItem) {
   const t = useT();
   const { at } = event;
   switch (event.kind) {
@@ -74,14 +74,21 @@ export const TaskRow = memo(function TaskRow({ event }: { event: TaskEvent }) {
         </Note>
       );
     case 'status': {
+      const badge = <StatusBadge status={event.status} reason={event.awaitingAnswer ? 'question' : event.reason} />;
+      if (changes) {
+        return (
+          <ActivityGroup kind="status" label={t('task.statusGroup', { count: changes.count })} at={at} detail={badge}>
+            {() => changes.events.map((item) => <TaskRow key={item.seq} event={item} />)}
+          </ActivityGroup>
+        );
+      }
       const detail =
         event.reason === 'interrupted' && event.error && event.statusMemo
           ? t('task.pauseWithReason', { message: t(event.error), memo: event.statusMemo })
           : stateDetail(t, event);
       return (
         <Note at={at}>
-          {t('task.statusChange')}{' '}
-          <StatusBadge status={event.status} reason={event.awaitingAnswer ? 'question' : event.reason} />
+          {t('task.statusChange')} {badge}
           {detail && <span className="ml-1.5 wrap-anywhere whitespace-pre-wrap text-w-fg-2">{detail}</span>}
         </Note>
       );

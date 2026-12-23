@@ -1,5 +1,4 @@
 /** Small mockups for workflow engine testing */
-import type { A2uiProcessor } from '../a2ui/types.js';
 import type { IdKind } from '../engine/ids.js';
 import type {
   Found,
@@ -13,7 +12,6 @@ import type {
   ProfileTypeDef,
 } from '../plugins/types.js';
 import { splitUse, type WorkflowDefinition } from '@yes-chef/workflow';
-import type { TextPart } from '../records.js';
 import type {
   CreateCronScheduler,
   CronEntry,
@@ -360,34 +358,6 @@ export class MemoryWorkflowRepo implements WorkflowRepo {
     this.#stored.delete(id);
     return Promise.resolve();
   }
-}
-
-export const A2UI_SNIPPET = '<<A2UI instructions>>';
-
-/**
- * Mock A2UI parser. `A2UI:` marks a surface, `BROKEN:` supplies an error reason and other content stays plain text.
- */
-export function stubA2ui(): A2uiProcessor {
-  return {
-    promptSnippet: A2UI_SNIPPET,
-    parse(text): TextPart[] {
-      if (text.startsWith('A2UI:')) {
-        return [
-          { type: 'a2ui', surfaceId: 's1', messages: [], hasAction: false },
-        ];
-      }
-      if (text.startsWith('BROKEN:')) {
-        return [
-          {
-            type: 'a2ui-error',
-            raw: text,
-            error: text.slice('BROKEN:'.length),
-          },
-        ];
-      }
-      return [{ type: 'text', text }];
-    },
-  };
 }
 
 /** A clock that schedules tests. */

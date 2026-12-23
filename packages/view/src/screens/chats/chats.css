@@ -1,20 +1,50 @@
 @reference '../../index.css';
 
 .ch-side {
-  @apply flex min-h-0 w-[clamp(188px,18vw,238px)] shrink-0 flex-col border-r border-r-w-line;
+  @apply flex min-h-0 w-[clamp(196px,17vw,232px)] shrink-0 flex-col border-r border-w-line;
   background: color-mix(
     in srgb,
-    var(--color-w-sunken) 55%,
+    var(--color-w-sunken) 70%,
     var(--color-w-panel)
   );
+}
+
+.ch-new {
+  @apply mx-3 mt-3 flex h-9 shrink-0 items-center gap-2 rounded-w-md border border-w-line bg-w-button px-2.5 text-[13px] font-medium text-w-fg;
+  @apply transition-colors hover:border-w-line-2 hover:bg-w-press;
+}
+
+.ch-history {
+  @apply mt-4 min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-3;
+}
+
+.ch-recent {
+  @apply mb-1 px-3 py-1 text-w-sm font-medium text-w-fg-3;
+}
+
+.ch-entry {
+  @apply flex min-h-8.5 min-w-0 flex-col justify-center gap-0.5 rounded-w-md py-1.5 pr-7 pl-3 text-[13px] leading-5 text-w-fg-2;
+  @apply transition-colors hover:bg-w-hover hover:text-w-fg;
+}
+
+.ch-entry[aria-current] {
+  @apply bg-w-press font-medium text-w-fg;
+}
+
+/* Only reserve space for the delete action while it is visible. */
+@media (hover: hover) {
+  .ch-history li:not(:hover, :focus-within) .ch-entry {
+    @apply pr-2;
+  }
 }
 
 .ch-column {
   @apply mx-auto w-full max-w-[800px];
 }
 
-/* A small dropdown shared between conversation and agent settings. */
+/* Size each dropdown to the selection so longer options don't push Send onto a new line. */
 .ch-select {
+  field-sizing: content;
   @apply h-7 w-auto max-w-[180px] appearance-none truncate border-transparent bg-transparent py-0 pr-6 pl-2 text-w-fg-2;
   @apply text-[12.5px] font-medium enabled:hover:bg-w-hover enabled:hover:text-w-fg disabled:opacity-45;
 }

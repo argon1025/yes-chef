@@ -1,8 +1,20 @@
-import type { SDKControlGetContextUsageResponse, SDKMessage } from '@anthropic-ai/claude-agent-sdk';
+import type { SDKControlGetContextUsageResponse, SDKMessage, SDKResultMessage } from '@anthropic-ai/claude-agent-sdk';
 import type { AgentEvent } from '../adapter.js';
 import { SUBAGENT_TOOLS, SYNTHETIC_MODEL } from './subagents.js';
 
 const CONTEXT_STEP_TOKENS = 1_000;
+
+/** modelUsage includes subagents and cache activity. Thinking tokens are already part of outputTokens. */
+export function sessionTokensOf(result: SDKResultMessage) {
+  let total = 0;
+  for (const usage of Object.values(result.modelUsage ?? {})) {
+    if (!usage) return;
+    const counts = [usage.inputTokens, usage.outputTokens, usage.cacheReadInputTokens, usage.cacheCreationInputTokens];
+    if (counts.some((count) => !Number.isSafeInteger(count) || count < 0)) return;
+    for (const count of counts) total += count;
+  }
+  if (total > 0) return total;
+}
 
 /**
  * Converts a single SDK message into an adapter event. Session ID, subagent, and context usage require inspecting

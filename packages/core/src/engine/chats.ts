@@ -134,13 +134,18 @@ export function createChats(ctx: ChatServices, store: EngineDeps['chats']): Chat
     else notify(chat, 'error', { error });
   }
 
-  function deliver(chat: ChatRecord, text: string, targets: ChatWorkflowRef[], attachments?: StoredFile[]) {
+  function deliver(
+    chat: ChatRecord,
+    { text }: ChatMessageRequest,
+    targets: ChatWorkflowRef[],
+    attachments?: StoredFile[],
+  ) {
     const { id, agent } = chat;
     const live = procs.get(id);
     const workflows = targets.length ? targets : undefined;
     record(id, defined({ kind: 'user' as const, text, workflows, attachments }), live?.session);
     const paths = attachments?.map((file) => join(store.workspaceDir(id), file.path));
-    const message = prompts.message(workflows ? `${text}\n\n${prompts.chatTargets(workflows)}` : text, paths);
+    const message = prompts.message({ text, workflows, attachments: paths });
     if (live) return live.send(message);
     if (ctx.signal.aborted) return;
 
@@ -170,15 +175,13 @@ export function createChats(ctx: ChatServices, store: EngineDeps['chats']): Chat
     const adapter = ctx.agents.get(agent);
     if (adapter) procs.set(id, turn);
     const reason = adapter
-      ? turn.start(adapter, () => ({
-          chat: id,
+      ? turn.start(adapter, {
+          scope: { chat: id },
           cwd: store.workspaceDir(id),
-          allowCli: true,
-          systemPrompt: prompts.chatSystem,
           model: chat.model,
           permissionMode: chat.permission,
           resumeSessionId: chat.sessionId,
-        }))
+        })
       : problems.unknownAgent(agent);
     if (reason !== undefined) {
       record(id, { kind: 'error', error: reason });
@@ -253,7 +256,7 @@ export function createChats(ctx: ChatServices, store: EngineDeps['chats']): Chat
             throw error;
           }
           ctx.emit({ type: 'chat', chat: structuredClone(chat) });
-          deliver(chat, request.text, targets, attachments);
+          deliver(chat, request, targets, attachments);
           return requireChat(id);
         });
       },
@@ -263,10 +266,25 @@ export function createChats(ctx: ChatServices, store: EngineDeps['chats']): Chat
         // message is not delivered prematurely.
         return act(id, async (chat) => {
           const targets = await prepareMessage(request);
+          // Two windows can submit the same choice. Check the log under the conversation lock before sending.
+          if (request.replyTo !== undefined) {
+            const events = await store.events(id, request.replyTo - 1);
+            // Background lookups may continue while the agent waits for a decision.
+            const latest = events.findLast(
+              (event) =>
+                event.kind !== 'tool' &&
+                event.kind !== 'compact' &&
+                event.kind !== 'subagent' &&
+                (event.kind !== 'turn-end' || !event.ok),
+            );
+            if (chat.status === 'approval' || latest?.kind !== 'text' || latest.seq !== request.replyTo) {
+              throw new CoreError('CONFLICT', diagnostic('CHAT_ACTION_EXPIRED', 'This question is no longer active.'));
+            }
+          }
           const attachments = uploads?.length ? await store.saveAttachments(id, uploads) : undefined;
           // The modified permission mode is applied starting from the next launched process.
           if (applyPermission(chat, request) && procs.has(id)) save(chat);
-          deliver(chat, request.text, targets, attachments);
+          deliver(chat, request, targets, attachments);
         });
       },
 

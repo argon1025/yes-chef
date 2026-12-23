@@ -35,33 +35,14 @@ function subagent(patch: Partial<SubagentSnapshot> = {}): TaskEventBody {
 }
 
 describe('summarizeEvent', () => {
-  it('agent text concatenates text fragments', () => {
+  it('uses the agent reply as the task summary', () => {
     expect(
-      summarize({
-        kind: 'text',
-        parts: [
-          { type: 'text', text: 'There are two options.' },
-          { type: 'a2ui', surfaceId: 's1', messages: [], hasAction: true },
-          { type: 'text', text: 'Which one?' },
-        ],
-      }),
+      summarize({ kind: 'text', text: 'There are two options.\nWhich one?' }),
     ).toEqual({
       kind: 'text',
       text: 'There are two options. Which one?',
       at: AT,
     });
-  });
-
-  it('text without fragments in A2UI screen is empty string', () => {
-    expect(
-      summarize({
-        kind: 'text',
-        parts: [
-          { type: 'a2ui', surfaceId: 's1', messages: [], hasAction: false },
-          { type: 'a2ui-error', raw: '{', error: 'Missing closing bracket' },
-        ],
-      }),
-    ).toEqual({ kind: 'text', text: '', at: AT });
   });
 
   it('tool call has tool name and one core argument, workspace path is omitted', () => {
@@ -177,10 +158,7 @@ describe('summarizeEvent', () => {
     ).toEqual({ kind: 'plugin', text: 'telegram/send-message', at: AT });
   });
 
-  it('returns screen text if user message has screen text', () => {
-    expect(
-      summarize({ kind: 'user', text: '{"pick":"a"}', display: 'Option A' }),
-    ).toEqual({ kind: 'user', text: 'Option A', at: AT });
+  it('uses the user reply as the summary', () => {
     expect(summarize({ kind: 'user', text: 'Proceed' })).toMatchObject({
       text: 'Proceed',
     });

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
-import type { ApiErrorCode, Failure, DoneRequest, JsonValue, ValidationResult } from '@yes-chef/core/api';
+import type { ApiErrorCode, Failure, DoneRequest, JsonValue, PluginInfo, ValidationResult } from '@yes-chef/core/api';
 import { buildConfig, nodeCli } from './build-config.generated.js';
 import { helpText } from './help.js';
 import { API_URL_ENV, CHAT_HEADER, CHAT_ID_ENV, RUN_ID_ENV } from './constants.js';
@@ -41,6 +41,7 @@ const options = {
   result: string,
   round: string,
   history: { type: 'boolean' },
+  summary: { type: 'boolean' },
 } as const;
 function parse(argv: string[]) {
   // Bind literal IDs to their options before parseArgs interprets a leading dash as another flag.
@@ -53,11 +54,16 @@ function parse(argv: string[]) {
   return parseArgs({ args, options, allowPositionals: true });
 }
 type Values = ReturnType<typeof parse>['values'];
+interface PluginQuery {
+  selector?: string;
+  summary?: boolean;
+}
 interface Request {
   path: string;
   method?: 'GET' | 'POST' | 'PUT';
   body?: unknown;
   validate?: boolean;
+  plugins?: PluginQuery;
 }
 interface Args {
   io: Io;
@@ -104,6 +110,31 @@ function context({ io, values, runId }: Args) {
 
 function list(path: string, ...flags: (keyof Values)[]): Command {
   return { flags, request: ({ values }) => ({ path: path + query(values, flags) }) };
+}
+
+function selectPlugins(items: PluginInfo[], { selector, summary }: PluginQuery) {
+  const parts = (list: { use: string; title: string; profile?: string }[]) =>
+    summary ? list.map(({ use, title, profile }) => ({ use, title, profile })) : list;
+  return items.flatMap((item) => {
+    const all = selector === undefined || item.id === selector;
+    const nodes = item.nodes.filter(({ use }) => all || use === selector);
+    const sources = item.sources.filter(({ use }) => all || use === selector);
+    if (!all && !nodes.length && !sources.length) return [];
+    const profiles = all
+      ? item.profiles
+      : item.profiles.filter(
+          ({ name }) => nodes.some((n) => n.profile === name) || sources.some((s) => s.profile === name),
+        );
+    const { id, name, error } = item;
+    return [
+      {
+        ...(summary ? { id, name, error } : item),
+        nodes: parts(nodes),
+        sources: parts(sources),
+        profiles: summary ? profiles.map((profile) => profile.name) : profiles,
+      },
+    ];
+  });
 }
 function query(values: Values, keys: (keyof Values)[]) {
   const params = new URLSearchParams();
@@ -225,7 +256,11 @@ const commands: Record<string, Command> = {
   context: { flags: contextFlags, request: context },
   workflows: list('workflows'),
   workflow: editor('workflow'),
-  plugins: list('plugins'),
+  plugins: {
+    max: 1,
+    flags: ['summary'],
+    request: ({ values, args: [selector] }) => ({ path: 'plugins', plugins: { selector, summary: values.summary } }),
+  },
   profiles: list('profiles'),
   profile: editor('profile'),
   tasks: list('tasks', 'workflow', 'status'),
@@ -262,7 +297,7 @@ export async function run(argv: string[], io: Io): Promise<number> {
   return typeof request === 'number' ? request : call(io, request);
 }
 
-async function call(io: Io, { method = 'GET', path, body, validate }: Request) {
+async function call(io: Io, { method = 'GET', path, body, validate, plugins }: Request) {
   const base = (io.env[API_URL_ENV] || `http://127.0.0.1:${io.readConfigPort() ?? buildConfig.apiPort}`).replace(
     /\/+$/,
     '',
@@ -301,6 +336,10 @@ async function call(io: Io, { method = 'GET', path, body, validate }: Request) {
   let result: unknown;
   try {
     result = JSON.parse(text);
+    if (response.ok && (plugins?.summary || plugins?.selector !== undefined)) {
+      if (!Array.isArray(result)) return invalidResponse();
+      result = selectPlugins(result, plugins);
+    }
   } catch {
     return invalidResponse();
   }

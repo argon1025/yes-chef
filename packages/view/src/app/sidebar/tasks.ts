@@ -6,26 +6,28 @@ import type { TaskRecord, WorkflowSummary } from '@yes-chef/core/api';
 import { byRecent, isActive, isFinished } from '../../tasks/model';
 import { workflowTitle, sortWorkflows } from '../../workflow';
 
-/** Count of tasks requiring confirmation displayed below the workflow. The rest are shown as "N others". */
-export const ATTENTION_VISIBLE = 3;
+/** Reserve space for active tasks even when several requests need attention. */
+export const VISIBLE_PER_GROUP = 3;
 
 /** Number of tasks visible in the search results. The rest are simply indicated by a count. */
 export const SEARCH_TASK_LIMIT = 20;
 
-type WorkflowTasks = { active: number; attention: TaskRecord[] };
+export type WorkflowTasks = { active: TaskRecord[]; attention: TaskRecord[] };
 export type TaskSummary = Map<string, WorkflowTasks>;
 
 export function summarizeTasks(tasks: readonly TaskRecord[]): TaskSummary {
   const byWorkflow = new Map<string, WorkflowTasks>();
   for (const task of tasks) {
     if (isFinished(task)) continue;
-    const group: WorkflowTasks = byWorkflow.get(task.workflow) ?? { active: 0, attention: [] };
-    if (isActive(task)) {
-      group.active++;
-    } else group.attention.push(task);
+    const group: WorkflowTasks = byWorkflow.get(task.workflow) ?? { active: [], attention: [] };
+    if (isActive(task)) group.active.push(task);
+    else group.attention.push(task);
     byWorkflow.set(task.workflow, group);
   }
-  for (const { attention } of byWorkflow.values()) attention.sort(byRecent);
+  for (const { attention, active } of byWorkflow.values()) {
+    attention.sort(byRecent);
+    active.sort((a, b) => Number(a.status === 'queued') - Number(b.status === 'queued') || byRecent(a, b));
+  }
   return byWorkflow;
 }
 

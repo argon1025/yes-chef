@@ -15,6 +15,7 @@ export interface FakeAdapterOptions {
   /** The value returned by `models()`. Rejects on error. */
   models?: Option[] | Error;
   permissionModes?: Option[];
+  nodeDefaultPermission?: string;
 }
 
 /**
@@ -32,6 +33,7 @@ export class FakeAdapter implements AgentAdapter {
   sendError: Error | null = null;
   modelList: Option[] | Error;
   readonly modes: Option[];
+  nodeDefaultPermission?: string;
 
   constructor(options: FakeAdapterOptions = {}) {
     this.id = options.id ?? 'claude';
@@ -40,6 +42,7 @@ export class FakeAdapter implements AgentAdapter {
     this.modelList = options.models ?? [
       { id: 'model-a', label: 'Model A', default: true },
     ];
+    this.nodeDefaultPermission = options.nodeDefaultPermission;
     this.modes = options.permissionModes ?? [
       { id: 'auto', label: 'Auto', default: true },
     ];

@@ -594,10 +594,10 @@ describe('connectStream', () => {
     stop = connectStream(client, useNotifications.getState().push);
     Source.last.open();
 
-    Source.last.send({ type: 'config', config: config({ a2ui: false }) });
+    Source.last.send({ type: 'config', config: config({ theme: 'light' }) });
 
     expect(client.getQueryData(queryKeys.config)).toEqual(
-      config({ a2ui: false }),
+      config({ theme: 'light' }),
     );
   });
 

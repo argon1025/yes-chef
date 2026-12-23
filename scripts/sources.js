@@ -4,7 +4,7 @@ import { posix as path } from 'node:path';
 const ignored =
   /(?:^|\/)(?:dist|release|coverage|\.vitest|node_modules|test|test-support)(?:\/|$)/;
 const testFile =
-  /\.test\.|\/vitest\.config\.ts$|\/graph\/(?:testing|fixtures)\.ts$|\/a2ui\/test-(?:dom|messages)\.ts$/;
+  /\.test\.|\/vitest\.config\.ts$|\/graph\/(?:testing|fixtures)\.ts$/;
 
 export function production(file) {
   return (

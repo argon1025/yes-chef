@@ -19,7 +19,7 @@ import {
 } from '../adapter.js';
 import { isCliCall, nodeAccess } from './declaration.js';
 import { requireExecutable, mergeEnv, type Env } from '../env.js';
-import { ContextMeter, toAgentEvents } from './events.js';
+import { ContextMeter, sessionTokensOf, toAgentEvents } from './events.js';
 import { InputQueue, type QueryFn } from './query.js';
 import { createModelList } from './models.js';
 import { readUsage } from './usage.js';
@@ -158,6 +158,8 @@ function start(query: QueryFn, baseEnv: Env, options: StartOptions, handlers: Ha
       for (const text of waiting.splice(0)) submit(text);
     }
     if (result.type !== 'result') return false;
+    const total = sessionTokensOf(result);
+    if (total !== undefined) handlers.onEvent({ type: 'session-tokens', total });
     const ids = result.user_message_uuids ?? (result.user_message_uuid ? [result.user_message_uuid] : []);
     if (compaction && (!ids.length || ids.includes(compaction.id))) {
       compaction.resolve();
