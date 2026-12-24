@@ -204,6 +204,12 @@ test('checks request targets and exposes prior rounds to an active agent', async
     (await post({ action: 'finish', input: { instruction: 'Unsaved' } }))
       .status,
   ).toBe(400);
+  for (const input of [
+    { data: { count: 1 } },
+    { instruction: 'Revise', data: 0 },
+  ]) {
+    expect((await post({ action: 'repeat', input })).status).toBe(400);
+  }
   expect(
     (await post({ action: 'repeat', input: { instruction: '   ' } })).status,
   ).toBe(422);

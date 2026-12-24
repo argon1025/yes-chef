@@ -12,7 +12,7 @@ const revision = { from: 'check', to: 'draft', repeat: { session: 'continue' } }
 const approved = { id: 'finish', type: 'end', name: 'Accepted', outcome: 'done', result: 'draft' } as const;
 const items = {
   id: 'items',
-  on: 'manual',
+  on: 'list',
   from: { values: ['Fix export', 'Update the setup guide'] },
 } satisfies WorkflowDefinition['triggers'][number];
 

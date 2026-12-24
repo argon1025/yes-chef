@@ -587,8 +587,12 @@ describe('TaskScreen: record', () => {
     expect(screen.getByText('플러그인 실행 성공')).toBeInTheDocument();
     // The type of the current node is also a plugin
     await userEvent.click(screen.getByRole('button', { name: 'PR 123' }));
-    const node = screen.getByText('Report', { selector: 'dd' });
-    expect(node.parentElement).toHaveTextContent('플러그인');
+    const summary = screen
+      .getByText('Report', { selector: 'dd' })
+      .closest('dl')!;
+    expect(
+      within(summary).getByText('플러그인', { selector: 'dd' }),
+    ).toBeVisible();
   });
 
   it('keeps node value and plugin profile ID when plugin or profile is not found', async () => {
@@ -723,7 +727,7 @@ describe('TaskScreen: record', () => {
   it('shows source and item count for bulk actions on selected list', async () => {
     const source = {
       id: 't4',
-      on: 'manual' as const,
+      on: 'list' as const,
       selection: { mode: 'batch' as const, ids: ['m-1', 'm-2'] },
     };
     setup({
@@ -736,6 +740,13 @@ describe('TaskScreen: record', () => {
     expect(
       screen.getByRole('button', { name: /작업 요청.*목록 선택 · 2건 일괄/ }),
     ).toBeInTheDocument();
+    const heading = screen.getByRole('heading', {
+      level: 2,
+      name: '작업 요청',
+    });
+    expect(heading.closest('header')).toHaveTextContent('목록 선택 · 2건 일괄');
+    expect(heading).toAppearBefore(await log());
+    expect(within(await log()).getByText('입력 내용')).toBeVisible();
   });
 
   it('shows created from list selection trigger', async () => {
@@ -743,7 +754,7 @@ describe('TaskScreen: record', () => {
       detail: taskDetail({
         trigger: {
           id: 't4',
-          on: 'manual',
+          on: 'list',
           selection: { mode: 'each', ids: ['m-1'] },
         },
         current: null,
@@ -753,7 +764,7 @@ describe('TaskScreen: record', () => {
           kind: 'task-created',
           trigger: {
             id: 't4',
-            on: 'manual',
+            on: 'list',
             selection: { mode: 'each', ids: ['m-1'] },
           },
         }),
@@ -1186,7 +1197,13 @@ describe('returns approval in TaskScreen', () => {
     const card = await screen.findByRole('region', { name: '도구 사용 승인' });
     expect(screen.getByRole('textbox', { name: '메시지' })).toBeEnabled();
     expect(card).toHaveTextContent('Bash');
+    expect(within(card).getByText('command', { selector: 'dt' })).toBeVisible();
+    await userEvent.click(
+      within(card).getByRole('button', { name: 'JSON 원문' }),
+    );
     expect(card).toHaveTextContent('"command": "rm -rf dist"');
+    expect(within(card).getByRole('button', { name: '거절' })).toBeVisible();
+    expect(posted('/api/tasks/t1/approval')).toHaveLength(0);
 
     await userEvent.click(within(card).getByRole('button', { name: '거절' }));
 
@@ -1594,9 +1611,65 @@ describe('TaskScreen: input and output per run', () => {
     taskEvent(6, { kind: 'node-end', status: 'done' }, second),
   ];
 
+  it('uses one JSON toggle and one copy action for a batch, preserving item order and zero values', async () => {
+    const input = [
+      { id: 2, priority: 0 },
+      { id: 1, priority: 1 },
+    ];
+    setup({
+      detail: { ...finished, task: { ...finished.task, input } },
+      events,
+    });
+    await chooseStep(/^작업 요청/);
+    const body = within(await log());
+    const labels = await body.findAllByText('id', { selector: 'dt' });
+    expect(
+      labels.map((label) => label.nextElementSibling?.textContent),
+    ).toEqual(['2', '1']);
+    expect(body.getByText('0')).toBeVisible();
+    expect(body.queryByRole('button', { name: '코드 복사' })).toBeNull();
+    expect(body.getByRole('button', { name: '입력 내용 복사' })).toBeVisible();
+    const raw = body.getByRole('button', { name: 'JSON 원문' });
+    await userEvent.click(raw);
+    expect(
+      document.getElementById(raw.getAttribute('aria-controls')!)?.textContent,
+    ).toBe(JSON.stringify(input, null, 2));
+  });
+
+  it('opens sent files in the task and restores the original item on Escape', async () => {
+    const attachments = ['first.png', 'second.png'].map((filename) => ({
+      filename,
+      path: 'input/' + filename,
+      mediaType: 'image/png',
+      size: 12,
+    }));
+    setup({
+      detail: { ...finished, task: { ...finished.task, attachments } },
+      events,
+    });
+    await chooseStep(/^작업 요청/);
+    const user = userEvent.setup();
+    const opener = await screen.findByRole('button', {
+      name: 'first.png 미리보기',
+    });
+    await user.click(opener);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByRole('heading', { name: '첨부 파일' })).toBeVisible();
+    const second = screen.getByRole('button', { name: 'second.png 열기' });
+    await user.click(second);
+    expect(second).toHaveAttribute('aria-current', 'true');
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(opener).toHaveFocus());
+    expect(screen.getByText('입력 내용')).toBeVisible();
+  });
+
   it("opens the last run first and displays the previous round's Markdown, new JSON output, and original task input separately", async () => {
     setup({ detail: finished, events });
     await screen.findByText('Score it too');
+    const heading = () =>
+      screen.getByRole('heading', { level: 2, name: 'Review' });
+    expect(heading()).toAppearBefore(await log());
+    expect(heading().closest('header')).toHaveTextContent('2회차');
     expect(await log()).toHaveTextContent('"score": 3');
     expect(screen.getByText('추가 요청')).toBeInTheDocument();
     expect(screen.queryByText('No issues')).toBeNull();
@@ -1606,6 +1679,7 @@ describe('TaskScreen: input and output per run', () => {
     expect(screen.queryByRole('textbox')).toBeNull();
 
     await chooseStep(/^Review 완료 · 1회차$/);
+    expect(heading().closest('header')).toHaveTextContent('1회차');
     expect(screen.getByText('No issues')).toContainHTML(
       '<strong>No issues</strong>',
     );
@@ -1967,7 +2041,7 @@ describe('TaskScreen: input and output per run', () => {
     await screen.findByText('Please revise');
     await chooseStep(/^Choose/);
     const decision = within(await log());
-    expect(decision.getByText('Get feedback · 최종 결과')).toBeVisible();
+    expect(decision.getByText('Get feedback · 결과 선택')).toBeVisible();
     expect(decision.getByText('"Shorter"')).toBeVisible();
     expect(decision.getByText('같음 (=) "Approve"')).toBeVisible();
     expect(decision.getByText('Publish')).toBeVisible();
@@ -2085,7 +2159,11 @@ describe('TaskScreen: input and output per run', () => {
 });
 
 describe('TaskScreen: user input', () => {
-  function question(composition: CompositionRequest) {
+  function question(
+    composition: CompositionRequest,
+    definition?: WorkflowDefinition,
+    runs: RunRecord[] = [],
+  ) {
     const current = {
       run: 'r1',
       node: 'ask',
@@ -2101,6 +2179,8 @@ describe('TaskScreen: user input', () => {
           reason: 'question',
           current,
         }),
+        runs,
+        definition,
       },
       events: [
         taskEvent(
@@ -2123,18 +2203,232 @@ describe('TaskScreen: user input', () => {
     });
   }
 
-  it('submits one selected value for the current run', async () => {
+  it('replaces the step body with previous results and returns to the same task without submitting', async () => {
+    question(
+      { question: 'Choose a headline', schema: { type: 'string' } },
+      undefined,
+      [
+        completed({
+          run: 'prior',
+          node: 'pick',
+          nodeName: 'Draft',
+          result: 'Headline',
+        }),
+      ],
+    );
+    const choose = await screen.findByRole('button', {
+      name: '선택하기',
+    });
+    expect(choose).not.toHaveAttribute('aria-haspopup');
+    const input = screen.getByRole('textbox', { name: '결과 선택' });
+    await userEvent.type(input, 'Edited');
+    await userEvent.click(choose);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(
+      screen.getByRole('heading', { name: '이전 결과에서 선택' }),
+    ).toBeVisible();
+    expect(screen.queryByRole('heading', { name: 'Review' })).toBeNull();
+    expect(screen.getByRole('button', { name: /^Draft 완료/ })).toBeVisible();
+    expect(screen.queryByRole('button', { name: '결과 확정' })).toBeNull();
+    await userEvent.click(
+      screen.getByRole('button', { name: '작업으로 돌아가기' }),
+    );
+    expect(screen.getByRole('heading', { name: 'Review' })).toBeVisible();
+    expect(input).toHaveValue('Edited');
+    expect(choose).toHaveFocus();
+    await userEvent.click(choose);
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Draft → 결과 선택' }),
+    );
+    expect(input).toHaveValue('Headline');
+    expect(posted('/api/tasks/t1/compose')).toHaveLength(0);
+  });
+
+  it('shows collapsible Markdown instructions before the editable result without loading remote images', async () => {
     question({
-      question: 'Proceed?',
+      question: [
+        '## Review this release?',
+        '',
+        '[Pull request](https://example.org/pr/39)',
+        '',
+        '```sh',
+        'pnpm test',
+        '```',
+        '',
+        '![Build status](https://example.org/status.png)',
+      ].join('\n'),
       schema: { type: 'string', enum: ['Yes', 'No'] },
     });
-    const submit = await screen.findByRole('button', { name: '결과 확정' });
+    const form = within(
+      await screen.findByRole('region', { name: '결과 선택' }),
+    );
+    const guide = screen.getByText('선택 안내');
+    expect(
+      screen.getByRole('heading', { level: 2, name: 'Review' }),
+    ).toAppearBefore(guide);
+    const title = screen.getByRole('heading', { name: 'Review this release?' });
+    expect(guide).toAppearBefore(title);
+    expect(title).toAppearBefore(
+      form.getByText('결과 선택', { selector: 'strong' }),
+    );
+    expect(screen.getByRole('link', { name: 'Pull request' })).toHaveAttribute(
+      'href',
+      'https://example.org/pr/39',
+    );
+    expect(screen.getByRole('button', { name: '코드 복사' })).toBeVisible();
+    const choice = form.getByRole('button', { name: 'Yes' });
+    expect(screen.getByText('Build status')).toAppearBefore(choice);
+    expect(screen.queryByRole('img')).toBeNull();
+    await userEvent.click(choice);
+    await userEvent.click(guide);
+    expect(title).not.toBeVisible();
+    expect(choice).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: '결과 확정' })).toBeEnabled();
+  });
+
+  it('renders recorded composition instructions as Markdown and copies the original source', async () => {
+    const step = { run: 'r1', node: 'ask' };
+    const source = 'Review **this release**?';
+    const record = completed({ ...step, type: 'compose', result: 'Yes' });
+    setup({
+      detail: {
+        ...taskDetail({ status: 'finished', reason: 'done', current: record }),
+        runs: [record],
+      },
+      events: [
+        taskEvent(
+          1,
+          { kind: 'node-start', type: 'compose', name: 'Review' },
+          step,
+        ),
+        taskEvent(2, { kind: 'compose', question: source }, step),
+      ],
+    });
+    const history = within(await log());
+    expect(
+      await history.findByText('this release', { selector: 'strong' }),
+    ).toBeVisible();
+    const user = userEvent.setup();
+    await user.click(history.getByRole('button', { name: '선택 안내 복사' }));
+    expect(await navigator.clipboard.readText()).toBe(source);
+  });
+
+  it('keeps field labels and file pointers in the result and switches to the original JSON from the header', async () => {
+    const user = userEvent.setup();
+    const step = { run: 'r1', node: 'pick' };
+    const file = {
+      id: 'f1',
+      name: 'Cover',
+      path: 'output/cover.jpg',
+      filename: 'cover.jpg',
+      mediaType: 'image/jpeg',
+      size: 13,
+      pointer: '/art~1main~0/0',
+    };
+    const result = {
+      'art/main~': [{ id: 'f1', name: 'Cover', path: 'output/cover.jpg' }],
+      caption: 'Morning',
+      extra: false,
+    };
+    const record = completed({
+      ...step,
+      type: 'compose',
+      result,
+      files: [file],
+    });
+    setup({
+      detail: {
+        ...taskDetail({ status: 'finished', reason: 'done', current: record }),
+        definition: workflowDefinition({
+          start: step.node,
+          nodes: [
+            {
+              id: step.node,
+              type: 'compose',
+              name: 'Select',
+              question: 'Pick one',
+              output: {
+                type: 'object',
+                properties: {
+                  caption: { type: 'string', title: 'Headline' },
+                  'art/main~': { type: 'array', title: 'Art' },
+                },
+              },
+            },
+          ],
+        }),
+        runs: [record],
+      },
+      events: [
+        taskEvent(
+          1,
+          { kind: 'node-start', type: 'compose', name: 'Select' },
+          step,
+        ),
+        taskEvent(2, { kind: 'compose', question: 'Pick one' }, step),
+      ],
+    });
+    const title = await screen.findByText('Headline', { selector: 'dt' });
+    const art = screen.getByText('Art', { selector: 'dt' });
+    expect(title).toAppearBefore(art);
+    expect(art).toAppearBefore(screen.getByText('extra', { selector: 'dt' }));
+    expect(
+      within(art.nextElementSibling as HTMLElement).getByRole('button', {
+        name: /Cover.*미리보기/,
+      }),
+    ).toBeVisible();
+    const raw = screen.getByRole('button', { name: 'JSON 원문' });
+    const copy = screen.getByRole('button', { name: '결과 선택 복사' });
+    expect(raw.nextElementSibling).toBe(copy);
+    expect(raw).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.queryByText('JSON 원문')).toBeNull();
+    await user.click(raw);
+    expect(raw).toHaveAttribute('aria-pressed', 'true');
+    const source = document.getElementById(raw.getAttribute('aria-controls')!)!;
+    expect(source).toBeVisible();
+    expect(source.textContent).toBe(JSON.stringify(result, null, 2));
+    expect(title).not.toBeVisible();
+    await user.click(copy);
+    expect(await navigator.clipboard.readText()).toBe(
+      JSON.stringify(result, null, 2),
+    );
+    await user.click(raw);
+    expect(title).toBeVisible();
+    expect(source).not.toBeVisible();
+    const details = title.closest('details')!;
+    await user.click(within(details).getByText('결과 선택'));
+    expect(details).not.toHaveAttribute('open');
+    await user.click(raw);
+    expect(source).toBeVisible();
+  });
+
+  it('names the next step from the pinned workflow and only submits on confirmation', async () => {
+    question(
+      {
+        question: 'Proceed?',
+        schema: { type: 'string', enum: ['Yes', 'No'] },
+      },
+      workflowDefinition({
+        start: 'ask',
+        nodes: [
+          { id: 'ask', type: 'compose', name: 'Review', question: 'Proceed?' },
+          {
+            id: 'finish',
+            type: 'end',
+            name: 'Prepare release',
+            outcome: 'done',
+            result: 'ask',
+          },
+        ],
+        edges: [{ from: 'ask', to: 'finish' }],
+      }),
+    );
+    const submit = await screen.findByRole('button', { name: '확정하고 전달' });
+    expect(screen.getByText('Prepare release')).toBeVisible();
     expect(submit).toBeDisabled();
     expect(screen.getAllByText('Proceed?')).toHaveLength(1);
-    await userEvent.selectOptions(
-      screen.getByRole('combobox', { name: '최종 결과' }),
-      'Yes',
-    );
+    await userEvent.click(screen.getByRole('button', { name: 'Yes' }));
+    expect(posted('/api/tasks/t1/compose')).toHaveLength(0);
     await userEvent.click(submit);
     await waitFor(() =>
       expect(posted('/api/tasks/t1/compose')[0]?.body).toEqual({
@@ -2143,6 +2437,68 @@ describe('TaskScreen: user input', () => {
       }),
     );
     expect(posted('/api/tasks/t1/message')).toHaveLength(0);
+  });
+
+  it('keeps the review guide and execution history separate from the persistent step heading', async () => {
+    const step = { run: 'v1', node: 'inspect' };
+    const round = { loop: 'inspect', number: 1 };
+    const source =
+      'Check **the cover**.\n\n![Cover](https://example.org/cover.jpg)';
+    const current = {
+      ...step,
+      nodeName: 'Review cover',
+      round,
+      startedAt: START.at,
+      type: 'review' as const,
+      review: { question: source, start: 'make' },
+    };
+    setup({
+      detail: {
+        ...taskDetail({
+          status: 'action-required',
+          reason: 'question',
+          current,
+        }),
+        runs: [
+          completed({ node: 'make', run: 'r1', round, result: 'Cover design' }),
+        ],
+      },
+      events: [
+        taskEvent(
+          1,
+          { kind: 'node-start', type: 'review', name: current.nodeName },
+          step,
+        ),
+        taskEvent(2, { kind: 'review', question: source }, step),
+        taskEvent(
+          3,
+          { kind: 'status', status: 'action-required', reason: 'question' },
+          step,
+        ),
+      ],
+    });
+    const title = await screen.findByRole('heading', {
+      name: current.nodeName,
+      level: 2,
+    });
+    const viewer = screen.getByRole('region', { name: '미리보기' });
+    const guide = screen.getByText('검토 안내');
+    const phrase = screen.getByText('the cover', { selector: 'strong' });
+    expect(title.closest('header')).toHaveTextContent('1회차');
+    expect(title.closest('header')).not.toContainElement(guide);
+    expect(title).toAppearBefore(guide);
+    expect(phrase).toAppearBefore(viewer);
+    expect(viewer).toAppearBefore(
+      await screen.findByText('상태 변경 및 실행 기록 1건'),
+    );
+    expect(screen.queryByRole('img')).toBeNull();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: '검토 안내 복사' }));
+    expect(await navigator.clipboard.readText()).toBe(source);
+    await user.click(guide);
+    expect(phrase).not.toBeVisible();
+    expect(viewer).toBeVisible();
+    expect(screen.getByRole('button', { name: '검토 완료' })).toBeEnabled();
   });
 
   it('reviews each round inside task details and keeps the live draft separate from the read-only history', async () => {
@@ -2222,6 +2578,9 @@ describe('TaskScreen: user input', () => {
     await whole();
     await userEvent.type(field(), 'Still writing');
     await chooseStep(/^Check 완료 · 1회차/);
+    const heading = screen.getByRole('heading', { name: 'Check', level: 2 });
+    expect(heading.closest('header')).toHaveTextContent('1회차');
+    expect(screen.queryByText('검토 안내')).toBeNull();
     const old = screen.getByText('Old', { selector: 'mark' });
     expect(old).toBeVisible();
     const preview = () =>
@@ -2263,7 +2622,7 @@ describe('TaskScreen: user input', () => {
 
   it('leaves the active field on Escape before leaving the unfinished composition', async () => {
     question({ question: 'Comments?', schema: { type: 'string' } });
-    const input = await screen.findByRole('textbox', { name: '최종 결과' });
+    const input = await screen.findByRole('textbox', { name: '결과 선택' });
     await userEvent.type(input, 'Keep this answer');
     fireEvent.keyDown(input, { key: 'Escape', keyCode: 229 });
     expect(input).toHaveFocus();

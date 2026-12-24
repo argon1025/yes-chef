@@ -71,6 +71,7 @@ describe('agent instructions', () => {
       'before saving unless delegated',
       'never in chat',
       'yes-chef workflow <id>',
+      'yes-chef workflow <id> --raw',
       'yes-chef workflow validate',
       'Fix errors and retry',
       'actual CLI results',
@@ -148,12 +149,24 @@ describe('agent instructions', () => {
     },
   );
 
-  it('gives a correction only to agents missing a declaration', () => {
-    expect(prompts.stopReminder).toContain('yes-chef done');
-    for (const text of [prompts.stopReminder, prompts.nodeSystem(node)]) {
+  it.each([
+    ['node system prompt', prompts.nodeSystem(node)],
+    ['stop reminder', prompts.stopReminder],
+  ])(
+    'requires done or ask as the only exception to a tool ban in the %s',
+    (_role, text) => {
+      expect(text).toContain('`yes-chef done` on stdin');
       expect(text).toContain('`yes-chef ask` alone with no arguments or stdin');
       expect(text).toContain('question in your final reply');
-    }
+      expect(text).toContain(
+        'Even when the node forbids tools, you must use `yes_chef` or Bash for one of these two declarations.',
+      );
+      expect(text).toContain('No other tool use is exempt.');
+      expect(text).toContain('A text reply alone does not count.');
+    },
+  );
+
+  it('requires a result instead of a question when collecting a list', () => {
     expect(prompts.listReminder).not.toContain('yes-chef ask');
     expect(prompts.listAsk).toContain('yes-chef done');
   });

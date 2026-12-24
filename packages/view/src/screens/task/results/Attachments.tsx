@@ -2,9 +2,8 @@ import type { JsonValue, ResultFile, RunRecord } from '@yes-chef/core/api';
 import { joinPointer } from '@yes-chef/workflow';
 import { useT } from '../../../i18n';
 import { useInspect } from './Inspect';
-import { Thumbnail } from './Preview';
-import { nameOf, sourceAt } from './source';
-import './results.css';
+import { FileTile } from './FileTile';
+import { nameOf, shortNameOf, sourceAt } from './source';
 
 /** Only hide the exact paths rendered by the gallery. The original JSON remains available for copying. */
 export function withoutFiles(value: JsonValue, files: ResultFile[]) {
@@ -22,29 +21,33 @@ export function withoutFiles(value: JsonValue, files: ResultFile[]) {
   return visit(value, '');
 }
 
-export function Attachments({ task, record }: { task: string; record: RunRecord }) {
+export function Attachments({
+  task,
+  record,
+  files = record.files,
+}: {
+  task: string;
+  record: RunRecord;
+  files?: ResultFile[];
+}) {
   const t = useT();
   const inspect = useInspect();
   return (
     <div className="cp-gallery" role="group" aria-label={t('task.files')}>
-      {record.files?.map((file) => {
+      {files?.map((file) => {
         const source = sourceAt(record, file.pointer);
         if (!source) return null;
         const name = nameOf(source);
         return (
-          <button
+          <FileTile
             key={file.pointer}
-            type="button"
-            className="cp-attachment"
+            task={task}
+            file={file}
+            name={shortNameOf(source)}
             title={name}
-            aria-label={t('task.preview', { name })}
+            label={t('task.preview', { name })}
             onClick={() => inspect(source)}
-          >
-            <span className="cp-thumbnail">
-              <Thumbnail source={source} task={task} />
-            </span>
-            <span className="block truncate">{name}</span>
-          </button>
+          />
         );
       })}
     </div>

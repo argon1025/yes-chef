@@ -27,6 +27,7 @@ function setup(
   renderWithClient(
     <ManualDialog
       workflowId="pr-review"
+      title="직접 입력"
       trigger={trigger}
       schema={schema}
       onClose={onClose}

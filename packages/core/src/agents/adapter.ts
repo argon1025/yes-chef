@@ -11,6 +11,20 @@ export interface Option {
   default?: boolean;
 }
 
+export interface ModelOption extends Option {
+  /** Explicit choices advertised by this model. The CLI default is always implicit. */
+  efforts?: string[];
+}
+
+export function modelOption(id: string, label: string, levels?: readonly unknown[]): ModelOption {
+  if (!Array.isArray(levels)) return { id, label };
+  const efforts = new Set<string>();
+  for (const level of levels) {
+    if (typeof level === 'string' && level && level.trim() === level && level !== 'default') efforts.add(level);
+  }
+  return efforts.size ? { id, label, efforts: [...efforts] } : { id, label };
+}
+
 /** Account limits are independent of a task's context window and estimated cost. */
 export interface UsageWindow {
   minutes: number | null;
@@ -62,7 +76,7 @@ export interface AgentAdapter {
    * Returns only models that the user can select directly. Agent unavailability due to missing installation or
    * login requirements is distinguished as AgentUnavailableError.
    */
-  models(): Promise<Option[]>;
+  models(): Promise<ModelOption[]>;
   /** Read account usage without starting a turn. Null means no plan limits were reported. */
   usage?(signal: AbortSignal): Promise<AgentUsage | null>;
   permissionModes(): Option[];
@@ -77,7 +91,7 @@ export interface AgentAdapter {
 
 export interface AgentInfo extends Pick<AgentAdapter, 'id' | 'name' | 'supports' | 'nodeDefaultPermission'> {
   status: 'available' | 'not-installed' | 'login-required' | 'no-models' | 'error';
-  models: Option[];
+  models: ModelOption[];
   permissionModes: Option[];
   error?: Diagnostic;
 }
@@ -88,6 +102,7 @@ export interface StartOptions {
   env: Record<string, string>;
   systemPrompt: string;
   model: string;
+  effort?: string;
   permissionMode?: string;
   resumeSessionId?: string;
   denyMessage?: string;

@@ -24,15 +24,17 @@ const nodeId = new RegExp(nodeCli.idPattern);
 const contextFlags = nodeCli.task.flatMap(({ args }) =>
   args[0] === 'context' ? args.slice(1).map((flag) => flag.slice(2)) : [],
 );
-const idFlags = new Set<string>(
-  nodeCli.task.flatMap(({ args: [, flag, parameter] }) => (flag && parameter === '<node>' ? [flag] : [])),
-);
+const idFlags = new Set<string>([
+  '--trigger',
+  ...nodeCli.task.flatMap(({ args: [, flag, parameter] }) => (flag && parameter === '<node>' ? [flag] : [])),
+]);
 const string = { type: 'string' } as const;
 const options = {
   ...Object.fromEntries(contextFlags.map((flag) => [flag, { type: 'boolean' }])),
   help: { type: 'boolean', short: 'h' },
   version: { type: 'boolean' },
   workflow: string,
+  trigger: string,
   status: string,
   input: string,
   events: { type: 'boolean' },
@@ -42,6 +44,7 @@ const options = {
   round: string,
   history: { type: 'boolean' },
   summary: { type: 'boolean' },
+  raw: { type: 'boolean' },
 } as const;
 function parse(argv: string[]) {
   // Bind literal IDs to their options before parseArgs interprets a leading dash as another flag.
@@ -181,9 +184,14 @@ function save(path: string, id: string | undefined, body: unknown): Request {
 function editor(command: 'workflow' | 'profile'): Command {
   return {
     max: 2,
-    async request({ io, args: [word, id] }) {
+    flags: command === 'workflow' ? ['raw'] : [],
+    async request({ io, args: [word, id], values }) {
       if (command === 'workflow') {
         if (word === undefined) return usage(io, 'workflow requires a workflow ID or a subcommand');
+        if (values.raw) {
+          if (id !== undefined) return usage(io, 'workflow --raw takes one workflow ID');
+          return { path: `workflows/${segment(word)}/source` };
+        }
         if (word !== 'save' && id !== undefined) return usage(io, `unexpected argument: ${id}`);
         if (word === 'schema') return { path: 'workflow-schema' };
         if (word !== 'save' && word !== 'validate') return { path: `workflows/${segment(word)}` };
@@ -232,7 +240,7 @@ async function trigger({ io, args: [id], values }: Args): Promise<Request | numb
   } catch {
     input = values.input === undefined && !raw.trim() ? null : raw;
   }
-  return { method: 'POST', path: `workflows/${segment(id)}/trigger`, body: { input } };
+  return { method: 'POST', path: `workflows/${segment(id)}/trigger`, body: { input, trigger: values.trigger } };
 }
 
 function declaration(command: 'ask' | 'done'): Command {
@@ -265,7 +273,7 @@ const commands: Record<string, Command> = {
   profile: editor('profile'),
   tasks: list('tasks', 'workflow', 'status'),
   task: { max: 1, flags: ['events', 'after', 'limit', 'result', 'round', 'history'], request: task },
-  trigger: { max: 1, flags: ['input'], request: trigger },
+  trigger: { max: 1, flags: ['input', 'trigger'], request: trigger },
   ask: declaration('ask'),
   done: declaration('done'),
 };

@@ -17,10 +17,10 @@ import {
 } from './input-form';
 import { AttachmentInput } from '../../conversation';
 import { DraftControl } from '../../forms';
-import { triggerTitle } from './triggers';
 
 interface ManualDialogProps {
   workflowId: string;
+  title: string;
   /** Direct trigger with no list */
   trigger: TriggerDefinition;
   /** Input schema of the workflow. Defaults to text if not specified */
@@ -32,7 +32,7 @@ interface ManualDialogProps {
  * Creates a task from typed input. The fields come from the workflow's input schema. If the workflow engine rejects
  * the input, the dialog stays open and shows the reason.
  */
-export function ManualDialog({ workflowId, trigger, schema, onClose }: ManualDialogProps) {
+export function ManualDialog({ workflowId, title: dialogTitle, trigger, schema, onClose }: ManualDialogProps) {
   const t = useT();
   const form = useMemo(() => inputForm(schema), [schema]);
   const [draft, setDraft] = useState(() => initialDraft(form));
@@ -111,7 +111,7 @@ export function ManualDialog({ workflowId, trigger, schema, onClose }: ManualDia
   return (
     <Dialog
       open
-      title={triggerTitle(t, trigger)}
+      title={dialogTitle}
       onClose={onClose}
       confirm={{ form: formId, label: t('screen.detail.create'), disabled: create.isPending }}
     >

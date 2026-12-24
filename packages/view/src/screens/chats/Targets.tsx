@@ -27,7 +27,8 @@ export function TargetChips({
       className={onRemove ? 'flex flex-wrap gap-1.5 px-3 pt-2.5 pb-0' : 'mt-2 flex flex-wrap gap-1.5'}
       aria-label={t('screen.chat.targets')}
     >
-      {targets.map(({ id, name }) => {
+      {targets.map(({ id, name: saved }) => {
+        const name = onRemove ? items?.get(id)?.name || saved : saved;
         const icon = <WorkflowIcon icon={items?.get(id)?.icon} size={13} plain />;
         const remove = t('screen.chat.removeTarget', { name });
         return (

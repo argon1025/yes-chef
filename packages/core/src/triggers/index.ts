@@ -3,11 +3,12 @@ import type { ValidateContext } from '../workflow/types.js';
 import { fieldIssues, listIssues } from './check.js';
 import { cliKind } from './cli.js';
 import { cronKind } from './cron.js';
-import { manualKind } from './manual.js';
+import { listKind, manualKind } from './manual.js';
 import type { TriggerKind } from './types.js';
 
 export const TRIGGER_KINDS: Readonly<Record<TriggerOn, TriggerKind>> = {
   manual: manualKind,
+  list: listKind,
   cron: cronKind,
   cli: cliKind,
 };

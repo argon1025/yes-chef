@@ -1,8 +1,9 @@
+import { diagnostic } from '../errors.js';
 import { isObject, type JsonSchema } from '../json.js';
 import { propertySchema } from '../json-schema.js';
 import { splitUse, type AgentSettings } from '@yes-chef/workflow';
 import { propertyKey } from '@yes-chef/workflow';
-import type { PluginNodeShape, PluginSourceShape, RuleIssue, ValidateContext } from './types.js';
+import type { AgentCatalog, PluginNodeShape, PluginSourceShape, RuleIssue, ValidateContext } from './types.js';
 
 export const error = (code: string, message: string, path?: string[], params?: RuleIssue['params']): RuleIssue => ({
   level: 'error',
@@ -57,7 +58,15 @@ export function inputIssues(schema: JsonSchema | undefined, inputs: object, plug
   return issues;
 }
 
-export function agentIssues({ agent, model }: AgentSettings, context: ValidateContext) {
+export function modelIssue(info: AgentCatalog, model: string, effort?: string) {
+  const selected = info.models.find((option) => option.id === model);
+  if (!selected)
+    return diagnostic('unknown-model', `${info.name} does not list model ${model}.`, { agent: info.name, model });
+  if (effort && !selected.efforts?.includes(effort))
+    return diagnostic('unsupported-effort', `Model ${model} does not support effort "${effort}".`, { model, effort });
+}
+
+export function agentIssues({ agent, model, effort }: AgentSettings, context: ValidateContext): RuleIssue[] {
   if (!context.agents.includes(agent))
     return [warning('unknown-agent', `Unregistered agent: ${agent}`, ['agent'], { agent })];
   const info = context.agentInfo?.get(agent);
@@ -66,11 +75,11 @@ export function agentIssues({ agent, model }: AgentSettings, context: ValidateCo
     return [
       warning('agent-unavailable', info.error?.message ?? `No models are available for ${info.name}.`, ['agent']),
     ];
-  if (!info.models.some((option) => option.id === model))
-    return [
-      warning('unknown-model', `${info.name} does not list model ${model}.`, ['model'], { agent: info.name, model }),
-    ];
-  return [];
+  const issue = modelIssue(info, model, effort);
+  if (!issue) return [];
+  return issue.code === 'unknown-model'
+    ? [{ ...issue, level: 'warning', path: ['model'] }]
+    : [{ ...issue, level: 'error', path: ['effort'] }];
 }
 
 export function profileIssues(

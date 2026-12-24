@@ -147,9 +147,8 @@ const nodeList = () => screen.getByRole('list', { name: '노드 목록' });
 const pickNode = (name: string) =>
   userEvent.click(within(nodeList()).getByRole('button', { name }));
 /** Select a trigger by name. Defaults to the first one. */
-const pickTrigger = (
-  name: string | RegExp = /^(직접 트리거|트리거 (?!추가))/,
-) => userEvent.click(screen.getAllByRole('button', { name })[0]!);
+const pickTrigger = (name: string | RegExp = /^트리거 (?!추가)/) =>
+  userEvent.click(screen.getAllByRole('button', { name })[0]!);
 const pickBlock = () =>
   userEvent.click(screen.getByRole('button', { name: /^시작 블록, 트리거/ }));
 /** New trigger ID: trigger_ followed by random 8-character string */
@@ -753,6 +752,46 @@ describe('WorkflowEditorScreen: node', () => {
     supports: { compact: false, stopHook: false },
     models: [{ id: 'gpt', label: 'GPT' }],
     permissionModes: [],
+  });
+
+  it('limits effort to the node model and omits it on reset and model change', async () => {
+    const requests = await editing({
+      detail: workflowDetail({ definition: chain }),
+      agents: [
+        agentInfo({
+          models: [
+            { id: 'sonnet', label: 'Sonnet', efforts: ['low', 'high'] },
+            { id: 'opus', label: 'Opus' },
+          ],
+        }),
+        codex,
+      ],
+    });
+    await pickNode('Development');
+    const form = within(panel());
+    const effort = await form.findByRole('combobox', { name: '추론 강도' });
+    expect(effort).toHaveDisplayValue('기본값');
+    await userEvent.selectOptions(effort, 'high');
+    await lastChecked(requests, (def) =>
+      expect(def.nodes[0]).toMatchObject({ model: 'sonnet', effort: 'high' }),
+    );
+    await userEvent.selectOptions(effort, '');
+    await lastChecked(requests, (def) =>
+      expect(def.nodes[0]).not.toHaveProperty('effort'),
+    );
+    await userEvent.selectOptions(effort, 'low');
+    await userEvent.selectOptions(
+      form.getByRole('combobox', { name: '모델' }),
+      'opus',
+    );
+    expect(
+      form.queryByRole('combobox', { name: '추론 강도' }),
+    ).not.toBeInTheDocument();
+    await lastChecked(requests, (def) => {
+      expect(def.nodes[0]).toMatchObject({ model: 'opus' });
+      expect(def.nodes[0]).not.toHaveProperty('effort');
+      expect(def.nodes[2]).toEqual(chain.nodes[2]);
+    });
   });
 
   it('keeps default permission in execution settings when node permission is omitted', async () => {
@@ -1735,25 +1774,31 @@ describe('WorkflowEditorScreen: workflow settings and triggers', () => {
     expect(
       form.getByRole('heading', { level: 3, name: '트리거 목록' }),
     ).toBeInTheDocument();
-    expect(form.queryByRole('region', { name: '직접 트리거' })).toBeNull();
-    await pickTrigger('직접 트리거');
-    const card = within(panel()).getByRole('region', { name: '직접 트리거' });
+    expect(form.queryByRole('region', { name: '트리거 직접 입력' })).toBeNull();
+    await pickTrigger('트리거 직접 입력');
+    const card = within(panel()).getByRole('region', {
+      name: '트리거 직접 입력',
+    });
     expect(
       within(card).queryByRole('textbox', { name: '트리거 ID' }),
     ).not.toBeInTheDocument();
     expect(
-      within(card).getByRole('button', { name: '직접 트리거 삭제' }),
+      within(card).getByRole('button', { name: '트리거 직접 입력 삭제' }),
     ).toBeInTheDocument();
     expect(
       form.queryByRole('textbox', { name: '이름' }),
     ).not.toBeInTheDocument();
     const title = within(card).getByRole('textbox', { name: '표시 이름' });
     expect(title.closest('header')).toBeInTheDocument();
-    expect(title).toHaveAttribute('placeholder', '직접 트리거');
+    expect(title).toHaveAttribute('placeholder', '직접 입력');
     await userEvent.type(title, 'My tasks');
-    const direct = within(card).getByRole('radio', { name: '직접 트리거' });
-    expect(direct).toHaveAccessibleDescription('앱에서 직접 시작');
+    const direct = within(card).getByRole('radio', { name: '직접 입력' });
+    expect(direct).toHaveAccessibleDescription('실행할 때 값 입력');
     direct.focus();
+    await userEvent.keyboard('{ArrowRight}');
+    expect(
+      within(card).getByRole('radio', { name: '목록 선택' }),
+    ).toBeChecked();
     await userEvent.keyboard('{ArrowRight}');
     expect(within(card).getByRole('radio', { name: 'Cron' })).toBeChecked();
     expect(title).toHaveValue('My tasks');
@@ -1811,9 +1856,9 @@ describe('WorkflowEditorScreen: workflow settings and triggers', () => {
       form.getByRole('region', { name: '트리거 CLI 호출' }),
     ).not.toHaveTextContent('처음 저장하면');
 
-    await pickTrigger('직접 트리거');
+    await pickTrigger('트리거 직접 입력');
     await userEvent.click(
-      form.getByRole('button', { name: '직접 트리거 삭제' }),
+      form.getByRole('button', { name: '트리거 직접 입력 삭제' }),
     );
 
     const checked = await lastChecked(requests, {
@@ -1945,7 +1990,9 @@ describe('WorkflowEditorScreen: workflow settings and triggers', () => {
   it('selects list: chooses a data source, enters a plugin profile and settings, and populates items in the input', async () => {
     const requests = await editing();
     await pickTrigger();
-    const card = within(screen.getByRole('region', { name: '직접 트리거' }));
+    const card = within(
+      screen.getByRole('region', { name: '트리거 직접 입력' }),
+    );
 
     expect(card.getByRole('radio', { name: '직접 입력' })).toBeChecked();
     await userEvent.click(card.getByRole('radio', { name: '목록 선택' }));
@@ -1981,7 +2028,7 @@ describe('WorkflowEditorScreen: workflow settings and triggers', () => {
     await lastChecked(requests, (definition) =>
       expect(definition.triggers[0]).toEqual({
         id: 'manual',
-        on: 'manual',
+        on: 'list',
         from: {
           use: 'telegram/new-messages',
           profile: 'p-1',
@@ -1997,7 +2044,7 @@ describe('WorkflowEditorScreen: workflow settings and triggers', () => {
     const requests = await editing({
       detail: workflowDetail({
         definition: workflowDefinition({
-          triggers: [{ id: 'one', on: 'manual', from: { values } }],
+          triggers: [{ id: 'one', on: 'list', from: { values } }],
         }),
       }),
     });
@@ -2025,7 +2072,7 @@ describe('WorkflowEditorScreen: workflow settings and triggers', () => {
           triggers: [
             {
               id: 'one',
-              on: 'manual',
+              on: 'list',
               from: { values: [1] },
               inputs: { x: { value: 0 }, y: { value: 'a' } },
             },
@@ -2060,7 +2107,7 @@ describe('WorkflowEditorScreen: workflow settings and triggers', () => {
           triggers: [
             {
               id: 'one',
-              on: 'manual',
+              on: 'list',
               from: { values: ['m\nn'] },
               input: { value: false },
             },
@@ -2169,8 +2216,8 @@ describe('WorkflowEditorScreen: workflow settings and triggers', () => {
       detail: workflowDetail({
         definition: workflowDefinition({
           triggers: [
-            { id: 'a', on: 'manual', from: { values: ['x'] } },
-            { id: 'b', on: 'manual', from: { values: ['y', 'z'] } },
+            { id: 'a', on: 'list', from: { values: ['x'] } },
+            { id: 'b', on: 'list', from: { values: ['y', 'z'] } },
           ],
         }),
       }),
@@ -2180,15 +2227,14 @@ describe('WorkflowEditorScreen: workflow settings and triggers', () => {
     // Anonymous direct triggers are distinguished by sequence number.
     await userEvent.click(
       within(panel()).getByRole('button', {
-        name: '직접 트리거 1 삭제',
+        name: '트리거 목록 선택 1 삭제',
       }),
     );
 
     expect(
-      within(screen.getByRole('region', { name: '직접 트리거' })).getByRole(
-        'textbox',
-        { name: '목록 항목' },
-      ),
+      within(
+        screen.getByRole('region', { name: '트리거 목록 선택' }),
+      ).getByRole('textbox', { name: '목록 항목' }),
     ).toHaveValue('y\nz');
   });
 
@@ -2200,7 +2246,7 @@ describe('WorkflowEditorScreen: workflow settings and triggers', () => {
             listTrigger(),
             {
               id: 'old',
-              on: 'manual',
+              on: 'list',
               from: {
                 agent: { agent: '', model: 'sonnet', prompt: 'Existing' },
               },
@@ -2249,7 +2295,7 @@ describe('WorkflowEditorScreen: workflow settings and triggers', () => {
     );
   });
 
-  it("keeps agent list with the adapter's model and permissions but retains only the prompt on replacement", async () => {
+  it('keeps list model, effort and permission but retains only the prompt on agent replacement', async () => {
     const trigger = {
       ...listTrigger(),
       from: { agent: { agent: 'local', model: 'sonnet', prompt: 'Open PRs' } },
@@ -2259,7 +2305,14 @@ describe('WorkflowEditorScreen: workflow settings and triggers', () => {
         definition: workflowDefinition({ triggers: [trigger] }),
       }),
       agents: [
-        agentInfo({ id: 'local', name: 'Local' }),
+        agentInfo({
+          id: 'local',
+          name: 'Local',
+          models: [
+            { id: 'sonnet', label: 'Sonnet' },
+            { id: 'opus', label: 'Opus', efforts: ['high'] },
+          ],
+        }),
         agentInfo({
           id: 'alt',
           name: 'Alternate',
@@ -2277,6 +2330,10 @@ describe('WorkflowEditorScreen: workflow settings and triggers', () => {
       'Opus',
     );
     await userEvent.selectOptions(
+      card.getByRole('combobox', { name: '추론 강도' }),
+      'high',
+    );
+    await userEvent.selectOptions(
       card.getByRole('combobox', { name: '권한 모드' }),
       'Auto',
     );
@@ -2286,6 +2343,7 @@ describe('WorkflowEditorScreen: workflow settings and triggers', () => {
           agent: 'local',
           prompt: 'Open PRs',
           model: 'opus',
+          effort: 'high',
           permission: 'auto',
         },
       }),
@@ -2344,7 +2402,7 @@ describe('WorkflowEditorScreen: workflow settings and triggers', () => {
       expect(definition.triggers[0]).toEqual({
         id: 't4',
         name: '새 메시지',
-        on: 'manual',
+        on: 'list',
         from: {
           agent: { agent: 'codex', model: 'sonnet', prompt: 'Find open PRs' },
         },
@@ -2363,7 +2421,7 @@ describe('WorkflowEditorScreen: workflow settings and triggers', () => {
             required: ['pr'],
           },
           triggers: [
-            { id: 'daily', on: 'manual', from: { values: [] }, inputs: {} },
+            { id: 'daily', on: 'list', from: { values: [] }, inputs: {} },
           ],
         }),
       }),
@@ -2388,7 +2446,9 @@ describe('WorkflowEditorScreen: workflow settings and triggers', () => {
       }),
     });
     await pickTrigger();
-    const card = within(screen.getByRole('region', { name: '직접 트리거' }));
+    const card = within(
+      screen.getByRole('region', { name: '트리거 목록 선택' }),
+    );
 
     await waitFor(() =>
       expect(

@@ -1,6 +1,6 @@
 import { indexPlugins } from '../../plugins/model';
 import type { QueryClient } from '@tanstack/react-query';
-import { fireEvent, screen, within } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { TriggerDefinition } from '@yes-chef/core/api';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -13,7 +13,24 @@ import {
   pluginList,
   workflowDefinition,
 } from '../../test/records';
-import { TriggerControl } from './TriggerControl';
+import { triggerNodes } from '../../workflow';
+import { useWorkflowTriggers } from './TriggerControl';
+
+function Cards(props: Parameters<typeof useWorkflowTriggers>[0]) {
+  const { renderTrigger, dialog, control } = useWorkflowTriggers(props);
+  return (
+    <>
+      {control}
+      {props.definition &&
+        triggerNodes(props.definition).map(({ id }) => (
+          <div key={id} role="group" aria-label={id}>
+            {renderTrigger(id)}
+          </div>
+        ))}
+      {dialog}
+    </>
+  );
+}
 
 let client: QueryClient;
 
@@ -24,7 +41,7 @@ beforeEach(() => {
 const manual: TriggerDefinition = { id: 'manual', on: 'manual' };
 const list: TriggerDefinition = {
   id: 'prs',
-  on: 'manual',
+  on: 'list',
   name: 'My PRs',
   from: { agent: { agent: 'claude', model: 'sonnet', prompt: 'Find PRs' } },
 };
@@ -44,41 +61,54 @@ const cronList: TriggerDefinition = {
 };
 
 function setup(triggers: TriggerDefinition[]) {
-  stubFetch({
+  const requests = stubFetch({
     'GET /api/tasks?workflow=pr-review': [],
+    'GET /api/workflows/pr-review/cron': [],
     'GET /api/workflows/pr-review/triggers/prs/list': listState(),
     'GET /api/workflows/pr-review/triggers/reviews/list': listState(),
     'GET /api/workflows/pr-review/triggers/t4/list': listState(),
   });
   renderWithClient(
-    <TriggerControl
+    <Cards
       plugins={indexPlugins(pluginList())}
       workflowId="pr-review"
       definition={workflowDefinition({ triggers })}
     />,
     client,
   );
-  return screen.getByRole('button', {
-    name: /^(트리거|직접 트리거|목록 선택)$/,
-  });
+  return requests;
 }
 
-describe('TriggerControl', () => {
+describe('trigger cards', () => {
+  it('renders a distinct CLI command for each named CLI entry', async () => {
+    setup([
+      { ...cli, id: 'review', name: 'Review' },
+      { ...cli, id: 'deploy', name: 'Deploy' },
+    ]);
+    for (const id of ['review', 'deploy'])
+      expect(
+        screen.getByText('yes-chef trigger pr-review --trigger ' + id),
+      ).toBeVisible();
+    expect(screen.getByRole('button', { name: '바로 실행' })).toBeDisabled();
+  });
+
   it("refreshes the open window's name and preserves input values when receiving workflow again", async () => {
     const control = (name: string) => (
-      <TriggerControl
+      <Cards
         plugins={indexPlugins(pluginList())}
         workflowId="pr-review"
         definition={workflowDefinition({ triggers: [{ ...manual, name }] })}
       />
     );
     const { rerender } = renderWithClient(control('Previous name'), client);
-    await userEvent.click(screen.getByRole('button', { name: '직접 트리거' }));
+    await userEvent.click(
+      screen.getByRole('button', { name: '입력해서 시작' }),
+    );
     const textbox = screen.getByRole('textbox');
     await userEvent.type(textbox, 'Keep this input');
     rerender(control('New name'));
     expect(screen.getByRole('dialog')).toHaveAccessibleName(
-      '직접 입력 · New name',
+      'New name · 직접 입력',
     );
     expect(screen.getByRole('textbox')).toHaveValue('Keep this input');
   });
@@ -89,10 +119,10 @@ describe('TriggerControl', () => {
     ['목록으로 변경', [{ ...list, id: manual.id }]],
     ['모든 트리거 삭제', []],
   ] as const)(
-    'keeps previous window open after %s of the running trigger',
+    'closes the active window after %s of the running trigger',
     async (_, next) => {
       const control = (triggers: readonly TriggerDefinition[]) => (
-        <TriggerControl
+        <Cards
           plugins={indexPlugins(pluginList())}
           workflowId="pr-review"
           definition={workflowDefinition({ triggers: [...triggers] })}
@@ -100,7 +130,7 @@ describe('TriggerControl', () => {
       );
       const { rerender } = renderWithClient(control([manual]), client);
       await userEvent.click(
-        screen.getByRole('button', { name: '직접 트리거' }),
+        screen.getByRole('button', { name: '입력해서 시작' }),
       );
       expect(screen.getByRole('dialog')).toHaveAccessibleName('직접 입력');
       rerender(control(next));
@@ -110,165 +140,109 @@ describe('TriggerControl', () => {
     },
   );
 
-  it('shows the trigger type and name and copies the command and cron expression', async () => {
+  it('renders exactly one action per trigger, no picker for scheduled sources, and a copyable command', async () => {
     const user = userEvent.setup();
-    const button = setup([cron, manual, cli, list]);
-    expect(button).toHaveAttribute('aria-expanded', 'false');
-
-    await user.click(button);
-
-    expect(button).toHaveAttribute('aria-expanded', 'true');
-    const panel = screen.getByRole('dialog', { name: '트리거' });
+    setup([cron, manual, list, cli, cronList]);
+    expect(screen.getByRole('button', { name: '바로 실행' })).toBeEnabled();
     expect(
-      within(panel)
-        .getAllByRole('button')
-        .map((item) => item.getAttribute('aria-label') ?? item.textContent),
-    ).toEqual(['직접 입력', '목록 선택 My PRs', 'cron 표현식 복사', '복사']);
-    // Focus on the initial selection
+      screen.getAllByRole('button', { name: '목록에서 시작' }),
+    ).toHaveLength(1);
     expect(
-      within(panel).getByRole('button', { name: '직접 입력' }),
-    ).toHaveFocus();
-    expect(panel).toHaveTextContent('Cron Nightly');
-    expect(within(panel).getByText('0 3 * * *')).toBeInTheDocument();
-    // A trigger without a name only sees the type instead of an ID
-    expect(panel).toHaveTextContent('CLI 호출');
-    expect(panel).not.toHaveTextContent('CLI 호출 cli');
-    expect(
-      within(panel).getByText('yes-chef trigger pr-review'),
-    ).toBeInTheDocument();
-
-    await user.click(
-      within(panel).getByRole('button', { name: 'cron 표현식 복사' }),
-    );
-    expect(await navigator.clipboard.readText()).toBe('0 3 * * *');
-    await user.click(within(panel).getByRole('button', { name: '복사' }));
-
+      within(
+        screen.getByRole('group', { name: '@trigger:reviews' }),
+      ).queryByRole('button', { name: '목록에서 시작' }),
+    ).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'CLI 명령어 복사' }));
     expect(await navigator.clipboard.readText()).toBe(
       'yes-chef trigger pr-review',
     );
-    expect(
-      within(panel).getByRole('button', { name: '복사했습니다' }),
-    ).toBeInTheDocument();
   });
 
-  it("closes the list and opens the trigger's window when selecting a trigger, returns focus to button on close", async () => {
-    const button = setup([manual, list]);
-    await userEvent.click(button);
-
-    await userEvent.click(
-      screen.getByRole('button', { name: '목록 선택 My PRs' }),
+  it('uses distinct titles and IDs when several lists and manual inputs are present', async () => {
+    const user = userEvent.setup();
+    const requests = setup([
+      manual,
+      { ...manual, id: 'two' },
+      list,
+      { ...list, id: 'reviews' },
+      listTrigger({ name: undefined }),
+    ]);
+    const buttons = screen.getAllByRole('button', { name: '목록에서 시작' });
+    expect(buttons).toHaveLength(3);
+    expect(buttons[1]).toHaveAccessibleDescription('My PRs 2 · 목록 선택');
+    await user.click(buttons[1]!);
+    expect(screen.getByRole('dialog')).toHaveAccessibleName(
+      'My PRs 2 · 목록 선택',
     );
+    expect(requests.map((r) => r.url)).toContain(
+      '/api/workflows/pr-review/triggers/reviews/list',
+    );
+    expect(requests.map((r) => r.url)).not.toContain(
+      '/api/workflows/pr-review/triggers/prs/list',
+    );
+    await user.keyboard('{Escape}');
+    expect(buttons[1]).toHaveFocus();
+    await user.click(buttons[2]!);
+    expect(screen.getByRole('dialog')).toHaveAccessibleName(
+      '새 메시지 · 목록 선택',
+    );
+    await user.keyboard('{Escape}');
+    await user.click(
+      screen.getAllByRole('button', { name: '입력해서 시작' })[1]!,
+    );
+    expect(screen.getByRole('dialog')).toHaveAccessibleName('직접 입력 2');
+    expect(requests.some((r) => r.url.endsWith('/cron'))).toBe(false);
+  });
 
-    expect(
-      screen.queryByRole('dialog', { name: '트리거' }),
-    ).not.toBeInTheDocument();
-    const dialog = screen.getByRole('dialog', {
-      name: '목록 선택 · My PRs',
-    });
-    await userEvent.click(within(dialog).getByRole('button', { name: '닫기' }));
-
-    expect(
-      screen.queryByRole('dialog', { name: /목록 선택/ }),
-    ).not.toBeInTheDocument();
+  it('shows names above their action and excludes scheduled lists and CLI from the header', async () => {
+    const user = userEvent.setup();
+    setup([
+      { ...manual, name: 'PR 번호' },
+      { ...manual, id: 'task', name: '이슈 번호' },
+      list,
+      listTrigger({ name: '팀 PR' }),
+      cronList,
+      cli,
+    ]);
+    const button = screen.getByRole('button', { name: '바로 실행' });
+    await user.click(button);
+    const menu = screen.getByRole('menu', { name: '바로 실행' });
+    const rows = within(menu).getAllByRole('menuitem');
+    expect(rows.map((row) => row.getAttribute('aria-label'))).toEqual([
+      'PR 번호',
+      '이슈 번호',
+      'My PRs',
+      '팀 PR',
+    ]);
+    expect(rows[0]).toHaveFocus();
+    expect(rows[0]).toHaveAccessibleDescription('직접 입력');
+    expect(rows[3]).toHaveAccessibleDescription('목록 선택');
+    expect(menu).not.toHaveTextContent(/CLI|Cron|Review request/);
+    await user.keyboard('{End}{Enter}');
+    expect(screen.getByRole('dialog')).toHaveAccessibleName(
+      '팀 PR · 목록 선택',
+    );
+    await user.keyboard('{Escape}');
     expect(button).toHaveFocus();
-  });
-
-  it('shows period for Cron list and allows selection to execute', async () => {
-    const button = setup([cronList]);
-
-    await userEvent.click(button);
-
-    const panel = screen.getByRole('dialog', { name: '트리거' });
-    expect(panel).toHaveTextContent('Cron Review request');
-    expect(within(panel).getByText('*/5 * * * *')).toBeInTheDocument();
-    await userEvent.click(
-      within(panel).getByRole('button', { name: '목록 선택 Review request' }),
-    );
-
-    expect(
-      screen.getByRole('dialog', { name: '목록 선택 · Review request' }),
-    ).toBeInTheDocument();
-  });
-
-  it('returns a display name and source list with the data source name and plugin icon', async () => {
-    const button = setup([manual, listTrigger({ name: undefined })]);
-
-    await userEvent.click(button);
-
-    const row = await screen.findByRole('button', {
-      name: '목록 선택 새 메시지',
-    });
-    expect(row.querySelector('img')).toHaveAttribute(
-      'src',
-      '/api/plugins/telegram/icon',
-    );
-    // Do not attach an icon if there is a separate name or the list source is not a data source
-    expect(
-      screen
-        .getByRole('button', { name: '직접 입력' })
-        .querySelector('img, svg'),
-    ).toBeNull();
-
-    await userEvent.click(row);
-
-    expect(
-      screen.getByRole('dialog', { name: '목록 선택 · 새 메시지' }),
-    ).toBeInTheDocument();
-  });
-
-  it('returns a single input trigger and opens the window immediately on click', async () => {
-    const button = setup([manual]);
-    expect(button).toHaveAccessibleName('직접 트리거');
-    expect(button).not.toHaveAttribute('aria-expanded');
-
-    await userEvent.click(button);
-
-    expect(
-      screen.getByRole('dialog', { name: '직접 입력' }),
-    ).toBeInTheDocument();
-  });
-
-  it('keeps only the reason and how to trigger visible when no trigger is present', async () => {
-    const button = setup([cli, cron]);
-
-    await userEvent.click(button);
-
-    const panel = screen.getByRole('dialog', { name: '트리거' });
-    expect(panel).toHaveTextContent(
-      '직접 입력이나 목록 선택으로 실행할 수 있는 트리거가 없습니다.',
-    );
-    expect(within(panel).getAllByRole('button')).toHaveLength(2); // Copy command and cron expression
-    expect(
-      within(panel).getByText('yes-chef trigger pr-review'),
-    ).toBeInTheDocument();
-    expect(within(panel).getByText('0 3 * * *')).toBeInTheDocument();
-  });
-
-  it('keeps the reason visible when no trigger is present and disables the button', () => {
-    const button = setup([]);
-
-    expect(button).toBeDisabled();
-    expect(button).toHaveAccessibleDescription(
-      '트리거가 없어 작업을 만들 수 없습니다.',
+    await user.click(button);
+    await user.keyboard('{ArrowDown}{Enter}');
+    expect(screen.getByRole('dialog')).toHaveAccessibleName(
+      '이슈 번호 · 직접 입력',
     );
   });
 
-  it('keeps the list closed on Escape and returns focus to the button, closes on outside click', async () => {
-    const button = setup([manual, cli]);
+  it('does not expose any manual entry for scheduled sources or CLI', () => {
+    setup([cli, cron, cronList]);
+    expect(screen.getByRole('button', { name: '바로 실행' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: '목록에서 시작' })).toBeNull();
+  });
 
+  it('opens the sole picker directly from the header', async () => {
+    setup([list, cli, cronList]);
+    const button = screen.getByRole('button', { name: '바로 실행' });
     await userEvent.click(button);
-    await userEvent.keyboard('{Escape}');
-
-    expect(
-      screen.queryByRole('dialog', { name: '트리거' }),
-    ).not.toBeInTheDocument();
-    expect(button).toHaveFocus();
-
-    await userEvent.click(button);
-    fireEvent.pointerDown(document.body);
-
-    expect(
-      screen.queryByRole('dialog', { name: '트리거' }),
-    ).not.toBeInTheDocument();
+    expect(screen.getByRole('dialog')).toHaveAccessibleName(
+      'My PRs · 목록 선택',
+    );
   });
 });

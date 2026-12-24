@@ -14,6 +14,8 @@ import { sessionGroups } from './session-groups';
 export interface CanvasProps {
   catalog: PluginIndex;
   definition: WorkflowDefinition;
+  /** Leave the interactive nodes clear of screen overlays, including when fitting manually. */
+  fitPadding?: { left: number; right: number; top: number; bottom: number };
   editable?: boolean;
   selected?: string | null;
   onSelect?(nodeId: string | null): void;
@@ -31,24 +33,25 @@ function useGraphViewport(
   selected: string | null,
   sizes: Record<string, Size>,
   shown: Record<string, Point>,
+  fitViewOptions: XY.FitViewOptions<FlowNode>,
 ) {
   const flow = XY.useReactFlow<FlowNode, FlowEdge>();
   const stores = XY.useReactFlowStoreApi();
   const [reveal, setReveal] = useState<{ id: string; focus: boolean } | null>(null);
   const [fitting, setFitting] = useState<'initial' | 'arrange' | null>('initial');
-  // Follow sidebar resizes while showing the whole graph. Task updates alone must not reset the viewport.
+  // Fit late measurements without remounting a focused entry card. Manual zoom and pan always win.
   const width = XY.useViewportStore((view) => view.width);
-  const followWidth = useRef(true);
+  const height = XY.useViewportStore((view) => view.height);
+  const measured = editable ? null : sizes;
+  const autoFit = useRef(true);
   const setAutoFit = (enabled: boolean) => {
-    followWidth.current = enabled;
+    autoFit.current = enabled;
     if (!enabled) setFitting(null);
   };
   const interact = () => setAutoFit(false);
   useEffect(() => {
-    if (width && followWidth.current) setFitting('initial');
-  }, [width]);
-  // Instructions arriving late can also change the editor height.
-  const height = XY.useViewportStore((view) => (editable && fitting === 'initial' ? view.height : 0));
+    if (width && autoFit.current) setFitting('initial');
+  }, [width, height, fitViewOptions, measured]);
   // Remember the known nodes so that a node added while editing can be scrolled into view.
   const known = useRef<ReadonlySet<string> | null>(null);
   useEffect(() => {
@@ -64,7 +67,7 @@ function useGraphViewport(
   // screen.
   useEffect(() => {
     if (!editable || !selected) return;
-    followWidth.current = false;
+    autoFit.current = false;
     setFitting(null);
     setReveal((current) => (current?.id === selected ? current : { id: selected, focus: false }));
   }, [editable, selected]);
@@ -94,15 +97,15 @@ function useGraphViewport(
     const arrange = fitting === 'arrange';
     if (!arrange && editable && (selected || !height)) return;
     if (arrange || !editable) setFitting(null);
-    void flow.fitView({ ...FIT_VIEW, duration: arrange ? flowDuration() : 0 });
-  }, [fitting, flow, editable, selected, width, height, shown, sizes]);
+    void flow.fitView({ ...fitViewOptions, duration: arrange ? flowDuration() : 0 });
+  }, [fitting, flow, editable, selected, width, height, shown, sizes, fitViewOptions]);
 
   return { setReveal, fit: () => setFitting('arrange'), interact, setAutoFit };
 }
 
 // Only update the position on the screen during drag. Only redefine the coordinates when the mouse is released.
 export function useCanvas(
-  { catalog, definition, editable = false, selected = null, onSelect, marks, onChange }: CanvasProps,
+  { catalog, definition, fitPadding, editable = false, selected = null, onSelect, marks, onChange }: CanvasProps,
   blockHint: string,
 ) {
   const root = useRef<HTMLDivElement>(null);
@@ -118,7 +121,16 @@ export function useCanvas(
   );
   const shown = useMemo(() => ({ ...placed, ...dragging }), [placed, dragging]);
   const lanes = useMemo(() => routeLanes(definition, placed, sizes), [definition, placed, sizes]);
-  const { setReveal, fit, interact, setAutoFit } = useGraphViewport(root, definition, editable, selected, sizes, shown);
+  const fitViewOptions = useMemo(() => (fitPadding ? { ...FIT_VIEW, padding: fitPadding } : FIT_VIEW), [fitPadding]);
+  const { setReveal, fit, interact, setAutoFit } = useGraphViewport(
+    root,
+    definition,
+    editable,
+    selected,
+    sizes,
+    shown,
+    fitViewOptions,
+  );
   const pin = (next = definition) => pinNodes(next, shown);
   function change(next: WorkflowDefinition) {
     if (editable && next !== definition) onChange?.(next);
@@ -226,6 +238,7 @@ export function useCanvas(
     change,
     arrange,
     setAutoFit,
+    fitViewOptions,
     setReveal,
     chosenEdges,
     setHovered,

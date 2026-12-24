@@ -65,6 +65,56 @@ function single(patch: Partial<AgentNode> = {}): WorkflowDefinition {
 }
 
 describe('agent and model', () => {
+  it('records the selected effort per node and reuses the session across different levels', async () => {
+    await open(
+      workflow([
+        agentNode('one', { effort: 'low' }),
+        agentNode('two', {
+          effort: 'high',
+          session: { mode: 'continue', from: 'one' },
+        }),
+        agentNode('three', { session: { mode: 'continue', from: 'two' } }),
+      ]),
+    );
+    t.adapter.modelList = [
+      { id: 'sonnet', label: 'Sonnet', efforts: ['low', 'high'] },
+    ];
+    const id = await trigger();
+    expect(t.task(id).current?.effort).toBe('low');
+    expect(t.adapter.last.options.effort).toBe('low');
+    t.adapter.last.session('same');
+    await finishTurn(t.adapter.last);
+    expect(t.adapter.last.options).toMatchObject({
+      resumeSessionId: 'same',
+      effort: 'high',
+    });
+    await finishTurn(t.adapter.last);
+    expect(t.adapter.last.options.resumeSessionId).toBe('same');
+    expect(t.adapter.last.options).not.toHaveProperty('effort');
+    await finishTurn(t.adapter.last);
+    expect(t.tasks.runs(id).map((r) => r.effort)).toEqual([
+      'low',
+      'high',
+      undefined,
+    ]);
+    expect(
+      (await t.events(id))
+        .filter((e) => e.kind === 'node-start')
+        .map((e) => e.effort),
+    ).toEqual(['low', 'high', undefined]);
+  });
+
+  it('checks an explicit effort on cold start before launching a saved task', async () => {
+    await open(single({ effort: 'max' }));
+    t.adapter.modelList = [{ id: 'sonnet', label: 'Sonnet', efforts: ['low'] }];
+    const id = await trigger();
+    expect(t.task(id)).toMatchObject({
+      status: 'stopped',
+      error: { code: 'unsupported-effort' },
+    });
+    expect(t.adapter.runs).toHaveLength(0);
+  });
+
   it('requires a fresh declaration after a follow-up, including when a prior turn finishes late', async () => {
     await open(single());
     const id = await trigger();

@@ -1,27 +1,27 @@
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it } from 'vitest';
-import { createQueryClient } from '../api';
-import { SentFiles } from '../conversation';
-import { stubFetch } from '../test/fetch';
-import { renderWithClient } from '../test/query';
-import { FileWorkspace } from './FileWorkspace';
+import { createQueryClient } from '../../api';
+import { SentFiles } from '../../conversation';
+import { stubFetch } from '../../test/fetch';
+import { renderWithClient } from '../../test/query';
+import { ChatFiles } from './ChatFiles';
 
-const stored = (filename: string, mediaType: string) => ({
+const stored = (filename: string, mediaType: string, size: number) => ({
   path: 'attachments/' + filename,
   filename,
   mediaType,
-  size: 6,
+  size,
 });
 const url = (name: string) =>
   '/api/chats/c1/workspace/file?path=attachments%2F' + name;
 
-async function open(filename: string, mediaType: string) {
+async function open(filename: string, mediaType: string, size = 6) {
   stubFetch({ ['GET ' + url('note.txt')]: new Response('Hello') });
   renderWithClient(
-    <FileWorkspace owner="chats" id="c1">
-      <SentFiles files={[stored(filename, mediaType)]} />
-    </FileWorkspace>,
+    <ChatFiles chat="c1">
+      <SentFiles files={[stored(filename, mediaType, size)]} />
+    </ChatFiles>,
     createQueryClient(),
   );
   await userEvent.click(
@@ -47,10 +47,18 @@ it('shows a sent image in a dialog and returns to it after closing', async () =>
   ).toHaveFocus();
 });
 
-it('shows text from the workspace of the conversation', async () => {
-  const dialog = await open('note.txt', 'text/plain');
-  expect(await dialog.findByText('Hello')).toBeInTheDocument();
-});
+it.each([65536, 65537])(
+  'marks a %i byte preview as partial only when the request omits bytes',
+  async (size) => {
+    const dialog = await open('note.txt', 'text/plain', size);
+    expect(await dialog.findByText('Hello')).toBeInTheDocument();
+    expect(fetch).toHaveBeenCalledWith(
+      url('note.txt'),
+      expect.objectContaining({ headers: { Range: 'bytes=0-65535' } }),
+    );
+    expect(!!dialog.queryByText(/일부만 표시/)).toBe(size > 65536);
+  },
+);
 
 it('offers a download for files the browser cannot show', async () => {
   const dialog = await open('data.bin', 'application/octet-stream');

@@ -118,16 +118,15 @@ export function triggerLabel(
 ): string {
   const name = trigger.name?.trim();
   if (name) return name;
-  const base = t(`triggerOn.${trigger.on}`);
+  const base = t(`triggerType.${trigger.on}`);
   const same = all.filter((each) => !each.name?.trim() && each.on === trigger.on);
   const order = same.indexOf(trigger);
   return same.length > 1 && order >= 0 ? `${base} ${order + 1}` : base;
 }
 
-/** Unnamed direct triggers have 'trigger' already included in the start pattern. */
 export function triggerCaption(trigger: TriggerDefinition, t: Translate, all: readonly TriggerDefinition[]) {
   const name = triggerLabel(trigger, t, all);
-  return trigger.on === 'manual' && !trigger.name?.trim() ? name : t('validation.trigger', { name });
+  return t('validation.trigger', { name });
 }
 
 export function schemaTypeLabel(schema: JsonSchema, t: Translate): string {

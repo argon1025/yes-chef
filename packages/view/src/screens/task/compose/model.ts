@@ -2,13 +2,13 @@ import type { Draft, JsonSchema, JsonValue, RunRecord } from '@yes-chef/core/api
 import { atPointer, fileValues, isFileSchema, joinPointer, resolveDraft } from '@yes-chef/workflow';
 import { isRecord, own, schemaProperties, requiredNames, inputTitle, setProperty, sameJson } from '../../../json';
 
-import { displayPath, sourceAt, findSource, type Source } from '../results/source';
+import { displayPath, sourceAt, findSource, matches, refKey, type Source } from '../results/source';
 
 export function materialize(runs: RunRecord[], draft: Draft | undefined) {
   return draft && resolveDraft(draft, (ref) => findSource(runs, ref)?.value ?? null);
 }
 
-export function childOf(draft: Draft | undefined, key: string | number): Draft | undefined {
+function childOf(draft: Draft | undefined, key: string | number): Draft | undefined {
   if (!draft) return;
   if ('fields' in draft) return own(draft.fields, String(key));
   if ('items' in draft) return draft.items[Number(key)];
@@ -17,7 +17,7 @@ export function childOf(draft: Draft | undefined, key: string | number): Draft |
   return value === undefined ? undefined : { value };
 }
 
-export function fieldsOf(draft: Draft | undefined, runs: RunRecord[]) {
+function fieldsOf(draft: Draft | undefined, runs: RunRecord[]) {
   if (draft && 'fields' in draft) return draft.fields;
   const value = materialize(runs, draft);
   if (!isRecord(value)) return {};
@@ -126,56 +126,52 @@ export function accepts(dest: Destination, s: Source) {
   );
 }
 
-export function sameSource(draft: Draft | undefined, s: Source) {
-  return !!draft && 'ref' in draft && draft.ref.runID === s.ref.runID && draft.ref.path === s.ref.path;
-}
+// Compute membership once for the visible choices. Only the clicked choice builds a new draft.
+export function selectionOptions({ schema, draft }: Destination, items: Draft[], sources: Source[]) {
+  const positions = new Map<string, number>();
+  items.forEach((item, i) => {
+    if (!('ref' in item)) return;
+    const key = refKey(item.ref);
+    if (!positions.has(key)) positions.set(key, i + 1);
+  });
 
-// A single item toggles its membership. Selecting a group fills only the missing entries.
-export function selection(runs: RunRecord[], dest: Destination, source: Source) {
-  const multiple = dest.schema.type === 'array';
-  if (!multiple)
-    return { draft: { ref: source.ref }, selected: sameSource(dest.draft, source), bulk: false, disabled: false };
-  const items = itemsOf(dest.draft, runs);
-  const bulk = Array.isArray(source.value) && !typeMatches(itemSchema(dest.schema), source);
-  const values =
-    bulk && Array.isArray(source.value)
-      ? source.value.map((_, i) => sourceAt(source.record, joinPointer(source.ref.path, i))!)
-      : [source];
-  const missing = values.filter((s) => !items.some((entry) => sameSource(entry, s)));
-  const selected = !missing.length;
-  const next = selected
-    ? items.filter((item) => !values.some((s) => sameSource(item, s)))
-    : [...items, ...missing.map((s) => ({ ref: s.ref }))];
-  const max = dest.schema.maxItems;
-  return {
-    draft: { items: next },
-    selected,
-    bulk,
-    disabled: !selected && typeof max === 'number' && next.length > max,
-  };
-}
-
-export function destinations(root: Destination, runs: RunRecord[]): Destination[] {
-  const children = fields(root, runs);
-  if (root.schema.type === 'array') {
-    itemsOf(root.draft, runs).forEach((draft, i) =>
-      children.push({
-        trail: [...root.trail, i],
-        schema: itemSchema(root.schema),
-        draft,
-        required: true,
-        label: root.label + ' [' + (i + 1) + ']',
-      }),
-    );
-  }
-  return [root, ...children.flatMap((f) => destinations(f, runs))];
+  return sources.map((source) => {
+    const { ref, value } = source;
+    if (schema.type !== 'array')
+      return {
+        source,
+        bulk: false,
+        selected: !!draft && 'ref' in draft && matches(ref, draft.ref),
+        disabled: false,
+        order: 0,
+        next: () => ({ ref }),
+      };
+    const group =
+      Array.isArray(value) && !typeMatches(itemSchema(schema), source)
+        ? value.map((_, i) => ({ runID: ref.runID, path: joinPointer(ref.path, i) }))
+        : undefined;
+    const refs = group ?? [ref];
+    const missing = refs.filter((ref) => !positions.has(refKey(ref)));
+    const selected = missing.length === 0;
+    return {
+      source,
+      bulk: !!group,
+      selected,
+      order: positions.get(refKey(ref)) ?? 0,
+      disabled: !selected && typeof schema.maxItems === 'number' && items.length + missing.length > schema.maxItems,
+      next(): Draft {
+        // Keep already selected items in their original order, including those hidden by a filter.
+        if (!selected) return { items: [...items, ...missing.map((ref) => ({ ref }))] };
+        const remove = new Set(refs.map(refKey));
+        return { items: items.filter((item) => !('ref' in item) || !remove.has(refKey(item.ref))) };
+      },
+    };
+  });
 }
 
 export function pathName(dest: Destination) {
   return displayPath(dest.trail) || dest.label;
 }
-
-export const equalTrail = (a: Trail | undefined, b: Trail) => a?.length === b.length && a.every((v, i) => v === b[i]);
 
 function archivedFile(runs: RunRecord[], value: JsonValue) {
   if (!isRecord(value) || typeof value.id !== 'string') return;

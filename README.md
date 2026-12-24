@@ -62,9 +62,15 @@ After Claude implements a fix and Codex reviews it, Claude can resume the origin
 </details>
 
 <details>
-<summary><strong>Triggers</strong> · Manual, scheduled, and CLI</summary>
+<summary><strong>Triggers</strong> · Direct input, list selection, Cron, and CLI</summary>
 
-Attach a change list to draft release notes now or schedule the workflow to run every Monday.
+A workflow can have multiple triggers. Each trigger uses one method. **Run now** lists manual input and list selection triggers by node name.
+
+Cron nodes show the last and next runs. Hover over a run to see how many tasks it created or why it failed. You can skip the next run, pause for a set period, or pause until you resume.
+
+By default, each scheduled list uses its first fetch as a baseline and processes only new items. Each trigger checks its own history for duplicates. A pause prevents new fetches and lets any fetch in progress finish.
+
+A validation error blocks new tasks and list fetches for the entire workflow. Warnings alone allow runs. The error panel can open an editable repair request in the workflow assistant.
 
 ![A release notes request with a Markdown change list attached](docs/assets/readme/attachments.gif)
 
@@ -105,11 +111,10 @@ A Telegram bot can ask a question and pass the reply to the next workflow step.
 
 > [!WARNING]
 > Beta releases do not guarantee backward compatibility. An update may drop support for workflows created in earlier versions.
-> Before updating, finish open tasks, quit Yes Chef, and back up your data folder (default `~/.yes-chef`).
 
 Install and sign in to your agent CLI (`claude` or `codex`).
 
-- **macOS** Download the DMG for your Mac from [v0.0.6 beta](https://github.com/argon1025/yes-chef/releases/tag/v0.0.6) and drag Yes Chef to Applications.
+- **macOS** Download the DMG for your Mac from [the latest release](https://github.com/argon1025/yes-chef/releases/latest) and drag Yes Chef to Applications.
 - **From source** Install Node.js 24+ and pnpm 10.16+, then run the commands below.
 
 ```sh
@@ -122,6 +127,10 @@ Open the app or the [development server](http://127.0.0.1:5173). Switch to Engli
 > Create a workflow for product updates. Draft release notes from my change list, then revise them until I approve. Use the approved draft as the final result.
 
 When the assistant or a task agent asks a question with numbered options, select an answer and send it. Expand a group of tool calls or status changes to see individual events. **Copy reply** copies the original Markdown.
+
+Select a **Reasoning effort** level supported by the model in assistant chats, workflow agent nodes, and agent-backed lists. **Default** omits `effort` and lets the agent CLI use its own settings. Changes during a chat take effect on the next run. In workflow JSON, use a value from that model’s `models[].efforts` in `yes-chef agents` or omit `effort`.
+
+When Codex requests approval for an MCP tool call, review the tool and its arguments in the chat or task and select **Allow** or **Deny**. Each decision applies only to that call. List refreshes run without an interactive prompt and decline requests that need approval.
 
 Mermaid code blocks appear as diagrams in conversations. Workflow diagrams with step types use the editor’s node cards and colors. Use **View source** or **View diagram** next to **Copy code** to switch views. Both views copy the same Mermaid source.
 

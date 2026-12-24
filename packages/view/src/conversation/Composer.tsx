@@ -67,14 +67,13 @@ export function Composer({
   );
   return (
     <form
-      className="td-composer"
-      data-compact={inline || undefined}
       onSubmit={(event) => {
         event.preventDefault();
         submit();
       }}
     >
       <AttachmentInput
+        compact={inline}
         files={files}
         onFiles={onFiles}
         disabled={disabled}

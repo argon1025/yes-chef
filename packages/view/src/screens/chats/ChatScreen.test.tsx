@@ -46,6 +46,15 @@ const CODEX = agentInfo({
   models: [{ id: 'gpt', label: 'GPT', default: true }],
   permissionModes: [{ id: 'safe', label: 'Safe', default: true }],
 });
+const WITH_EFFORT = {
+  ...CLAUDE,
+  models: [
+    { id: 'sonnet', label: 'Sonnet', efforts: ['low', 'high'] },
+    { id: 'opus', label: 'Opus', efforts: ['high', 'xhigh'] },
+    { id: 'fast', label: 'Fast' },
+  ],
+};
+const effortBox = () => screen.getByRole('combobox', { name: '추론 강도' });
 const BROKEN = agentInfo({
   id: 'gemini',
   name: 'Gemini',
@@ -81,7 +90,13 @@ beforeEach(() => {
 });
 
 const LAST_MODEL = 'yes-chef.assistant.last-model';
-afterEach(() => localStorage.removeItem(LAST_MODEL));
+afterEach(() => {
+  localStorage.removeItem(LAST_MODEL);
+  for (const key of Object.keys(localStorage)) {
+    if (key.startsWith('yes-chef.assistant.effort.'))
+      localStorage.removeItem(key);
+  }
+});
 
 function setup({
   hash = '#/chats',
@@ -236,6 +251,59 @@ describe('workflow assistant: screen', () => {
 });
 
 describe('workflow assistant: new conversation', () => {
+  it('keeps recovery as an unsent draft even without a readable workflow name', async () => {
+    setup({ hash: '#/chats?recover=broken', chats: [] });
+    await screen.findByRole('button', { name: 'broken 선택 해제' });
+    expect(box()).toHaveProperty(
+      'value',
+      expect.stringContaining('원본을 읽을 수 없거나'),
+    );
+    expect(await screen.findByRole('combobox', { name: '모델' })).toBeEnabled();
+    expect(sent('POST', '/api/chats')).toEqual([]);
+    await userEvent.clear(box());
+    expect(box()).toHaveValue('');
+  });
+
+  it('prefills a removable workflow and editable repair prompt, sending only after model selection and submit', async () => {
+    setup({
+      hash: '#/chats?repair=dev',
+      chats: [],
+      handlers: { 'POST /api/chats': chat({ model: 'opus' }) },
+    });
+    await screen.findByRole('button', { name: 'Development 선택 해제' });
+    expect(box()).toHaveProperty(
+      'value',
+      expect.stringContaining('오류와 경고'),
+    );
+    const model = await screen.findByRole('combobox', { name: '모델' });
+    await userEvent.selectOptions(model, 'opus');
+    await userEvent.clear(box());
+    await userEvent.type(box(), 'Only explain this issue');
+    expect(sent('POST', '/api/chats')).toEqual([]);
+    await userEvent.click(sendButton());
+    await waitFor(() => expect(sent('POST', '/api/chats')).toHaveLength(1));
+    expect(sent('POST', '/api/chats')[0]?.body).toMatchObject({
+      agent: 'claude',
+      model: 'opus',
+      text: 'Only explain this issue',
+      workflows: ['dev'],
+    });
+  });
+  it('does not restore deleted repair content or affect ordinary new conversations', async () => {
+    setup({ hash: '#/chats?repair=dev', chats: [] });
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Development 선택 해제' }),
+    );
+    await userEvent.clear(box());
+    await userEvent.type(box(), 'Draft note');
+    expect(
+      screen.queryByRole('list', { name: '대상 워크플로' }),
+    ).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('link', { name: '새 대화' }));
+    await waitFor(() => expect(box()).toHaveValue(''));
+    expect(sent('POST', '/api/chats')).toEqual([]);
+  });
+
   it('shows guidance and empty input field but does not create an empty conversation', async () => {
     setup();
 
@@ -321,7 +389,67 @@ describe('workflow assistant: new conversation', () => {
     expect(screen.getByRole('combobox', { name: '권한 모드' })).toHaveValue('');
   });
 
-  it('remembers only the user-selected agent and model for the next new conversation', async () => {
+  it('shows only the current model’s levels and remembers selections separately', async () => {
+    const first = setup({ agents: [WITH_EFFORT, CODEX] });
+    const model = await screen.findByRole('combobox', { name: '모델' });
+    expect(effortBox()).toHaveDisplayValue('기본값');
+    expect(
+      within(effortBox())
+        .getAllByRole('option')
+        .map((item) => item.textContent),
+    ).toEqual(['기본값', 'Low', 'High']);
+    await userEvent.selectOptions(effortBox(), 'low');
+    await userEvent.selectOptions(model, 'opus');
+    expect(effortBox()).toHaveValue('');
+    await userEvent.selectOptions(effortBox(), 'xhigh');
+    await userEvent.selectOptions(model, 'fast');
+    expect(
+      screen.queryByRole('combobox', { name: '추론 강도' }),
+    ).not.toBeInTheDocument();
+    await userEvent.selectOptions(model, 'sonnet');
+    expect(effortBox()).toHaveValue('low');
+    first.unmount();
+    setup({
+      agents: [WITH_EFFORT],
+      handlers: { 'POST /api/chats': chat({ model: 'opus', effort: 'xhigh' }) },
+    });
+    await screen.findByRole('option', { name: 'Low' });
+    expect(effortBox()).toHaveValue('low');
+    await userEvent.selectOptions(
+      screen.getByRole('combobox', { name: '모델' }),
+      'opus',
+    );
+    expect(effortBox()).toHaveValue('xhigh');
+    await send('Start');
+    await waitFor(() =>
+      expect(sent('POST', '/api/chats')[0]?.body).toEqual({
+        agent: 'claude',
+        model: 'opus',
+        effort: 'xhigh',
+        text: 'Start',
+      }),
+    );
+  });
+
+  it('ignores a cached level the current model no longer supports and omits the default', async () => {
+    localStorage.setItem(
+      'yes-chef.assistant.effort.["claude","sonnet"]',
+      'max',
+    );
+    setup({ agents: [WITH_EFFORT], handlers: { 'POST /api/chats': chat() } });
+    await screen.findByRole('option', { name: 'Low' });
+    expect(effortBox()).toHaveDisplayValue('기본값');
+    await send('Start');
+    await waitFor(() =>
+      expect(sent('POST', '/api/chats')[0]?.body).toEqual({
+        agent: 'claude',
+        model: 'sonnet',
+        text: 'Start',
+      }),
+    );
+  });
+
+  it('remembers the user-selected agent and model without carrying permissions into new chats', async () => {
     const first = setup({ agents: [CLAUDE, CODEX] });
     await screen.findByRole('option', { name: 'Codex' });
     await userEvent.selectOptions(
@@ -588,6 +716,43 @@ describe('workflow assistant: input field', () => {
     });
   });
 
+  it('clears an effort override independently of permission and omits unchanged settings', async () => {
+    const key = 'yes-chef.assistant.effort.["claude","sonnet"]';
+    localStorage.setItem(key, 'low');
+    setup({
+      hash: '#/chats/c-1',
+      agents: [WITH_EFFORT],
+      chats: [chat({ model: 'sonnet', effort: 'high' })],
+      handlers: {
+        'POST /api/chats/c-1/message': chat({
+          model: 'sonnet',
+          permission: 'plan',
+          updatedAt: '2026-12-11T00:00:05.000Z',
+        }),
+      },
+    });
+    await screen.findByRole('option', { name: 'High' });
+    expect(effortBox()).toHaveValue('high');
+    await userEvent.selectOptions(effortBox(), '');
+    await userEvent.selectOptions(
+      screen.getByRole('combobox', { name: '권한 모드' }),
+      'plan',
+    );
+    await send('First');
+    await waitFor(() => expect(box()).toHaveValue(''));
+    expect(localStorage.getItem(key)).toBeNull();
+    expect(effortBox()).toHaveDisplayValue('기본값');
+    await send('Second');
+    await waitFor(() =>
+      expect(
+        sent('POST', '/api/chats/c-1/message').map((request) => request.body),
+      ).toEqual([
+        { text: 'First', effort: '', permission: 'plan' },
+        { text: 'Second' },
+      ]),
+    );
+  });
+
   it('keeps the original model fixed and only sends updated permission mode', async () => {
     setup({
       hash: '#/chats/c-1',
@@ -816,6 +981,25 @@ describe('workflow assistant: record', () => {
       expect(sent('POST', messageUrl)[0]?.body).toEqual({
         text: 'Table',
         replyTo: 2,
+      }),
+    );
+  });
+
+  it('applies a pending effort when replying with a choice', async () => {
+    await openWith([ask, end], {
+      chats: [chat({ model: 'sonnet' })],
+      agents: [WITH_EFFORT],
+      handlers: answerRoute,
+    });
+    await screen.findByRole('option', { name: 'High' });
+    await userEvent.selectOptions(effortBox(), 'high');
+    await userEvent.click(screen.getByRole('radio', { name: 'Table' }));
+    await userEvent.click(screen.getByRole('button', { name: '답변 보내기' }));
+    await waitFor(() =>
+      expect(sent('POST', messageUrl)[0]?.body).toEqual({
+        text: 'Table',
+        replyTo: 2,
+        effort: 'high',
       }),
     );
   });

@@ -68,12 +68,10 @@ function open(records = runs, handlers: Parameters<typeof stubFetch>[0] = {}) {
       run: 'inspect',
       targets: [],
       instruction: '',
-      data: '',
     });
     return (
       <Review
         task="t1"
-        name="Quality"
         round={round}
         request={{ start: 'make', question: 'Try again?' }}
         runs={records}
@@ -312,6 +310,7 @@ describe('Review', () => {
         },
       }),
     );
+    expect(posted()).not.toHaveProperty('input.data');
   });
 
   it('allows IME input, multiline text and a final unsaved draft on an exact array pointer', async () => {
@@ -516,20 +515,25 @@ describe('Review', () => {
     );
   });
 
-  it('accepts structured instructions without results and blocks malformed JSON', async () => {
+  it('previews Markdown in the shared composer and submits the instruction alone', async () => {
     const posted = open([]);
-    await userEvent.click(button('추가 데이터 (JSON)'));
-    const extra = screen.getByRole('textbox', { name: '추가 데이터 (JSON)' });
-    fireEvent.change(extra, { target: { value: '{' } });
-    expect(button('피드백 보내고 다시 실행')).toBeDisabled();
-    expect(screen.queryByRole('button', { name: '검토 완료' })).toBeNull();
-    fireEvent.change(extra, { target: { value: '{"count":0}' } });
+    const tools = within(screen.getByRole('group', { name: '마크다운 서식' }));
+    const input = screen.getByRole('textbox', { name: '요청 내용' });
+    expect(screen.getAllByRole('textbox')).toEqual([input]);
+    expect(tools.queryByRole('button', { name: /JSON/ })).toBeNull();
+    fireEvent.change(input, { target: { value: 'Update **the title**' } });
+    await userEvent.click(tools.getByRole('button', { name: '미리보기' }));
+    expect(
+      await screen.findByText('the title', { selector: 'strong' }),
+    ).toBeVisible();
+    await userEvent.click(tools.getByRole('button', { name: '편집' }));
+    expect(input).toHaveValue('Update **the title**');
     await send();
     await waitFor(() =>
       expect(posted()).toEqual({
         run: 'inspect',
         action: 'repeat',
-        input: { data: { count: 0 } },
+        input: { instruction: 'Update **the title**' },
       }),
     );
   });

@@ -11,6 +11,7 @@ import type {
   ChatEventInput,
   TaskLast,
   StoredList,
+  StoredCron,
 } from '../records.js';
 import type { PluginStore } from '../plugins/contract.js';
 export interface JournalStore<R, Input> {
@@ -53,6 +54,12 @@ export interface TaskStore extends JournalStore<TaskRecord, TaskEventInput> {
 
 export interface ChatStore extends JournalStore<ChatRecord, ChatEventInput> {
   remove(id: string): Promise<void>;
+}
+
+export interface CronStore {
+  get(workflow: string, trigger: string): Promise<StoredCron>;
+  set(workflow: string, trigger: string, state: StoredCron): Promise<void>;
+  remove(workflow: string, trigger: string): Promise<void>;
 }
 
 export interface ListStore {

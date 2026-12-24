@@ -11,12 +11,17 @@ const app: Entry[] = [
   { usage: 'help [command] [subcommand]', summary: 'Show usage and details.' },
   {
     usage: 'agents',
-    summary: 'Available agents, model IDs, permissions and capabilities.',
+    summary: 'Available agents, model IDs, reasoning efforts, permissions and capabilities.',
     detail:
-      'Check status, models[].id and permissionModes[].id before choosing. Omitting permission on an agent node uses nodeDefaultPermission, which can allow tools without approval.',
+      'Check status, models[].id, models[].efforts and permissionModes[].id. Set effort only to a listed level for that model or omit it for the CLI default. Omitting permission on an agent node uses nodeDefaultPermission, which can allow tools without approval.',
   },
   { usage: 'workflows', summary: 'List workflows.' },
-  { usage: 'workflow <id>', summary: 'Read a definition, errors and warnings.' },
+  {
+    usage: 'workflow <id> [--raw]',
+    summary: 'Read a definition, errors and warnings.',
+    detail:
+      'Any validation error blocks all new tasks and list fetches for this workflow. Inspect errors[].node or errors[].trigger and the field path. Keep IDs to preserve history. Use one start mode per trigger. Use list for manual item selection and a separate cron for scheduled checks. Saving a corrected Cron trigger registers its schedule. If WORKFLOW_UNREADABLE prevents loading, --raw returns { id, source } with the original workflow.json text. Recover only clear intent, validate and save to the same ID when authorized.',
+  },
   {
     usage: 'workflow schema',
     summary: 'Show the workflow JSON Schema.',
@@ -52,10 +57,10 @@ const app: Entry[] = [
   { usage: 'task <id>', summary: 'Read task state, results and runs.' },
   { usage: 'task <id> --events [--after <seq>] [--limit <n>]', summary: 'Read conversation and progress events.' },
   {
-    usage: 'trigger <workflow id> [--input <text>]',
+    usage: 'trigger <workflow id> [--trigger <trigger id>] [--input <text>]',
     summary: 'Start a real task via a CLI trigger.',
     detail:
-      'Input is JSON or text via --input or stdin. This runs the workflow even for test input. To check a definition without side effects, use yes-chef workflow validate.',
+      'Use --trigger to select a CLI trigger by ID. It is required when multiple CLI triggers are available. Input is JSON or text via --input or stdin. This runs the workflow even for test input. To check a definition without side effects, use yes-chef workflow validate.',
   },
 ];
 

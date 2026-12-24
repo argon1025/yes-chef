@@ -218,7 +218,7 @@ export function UndoChange({ onUndo }: { onUndo(): void }) {
   );
 }
 
-// The model and permission mode IDs differ per adapter, so they are cleared together when switching agents.
+// Effort belongs to a model. Permissions belong to an agent.
 export function useAgentFields<T extends AgentSettings>(
   query: CatalogProps['agents'],
   value: T,
@@ -229,18 +229,23 @@ export function useAgentFields<T extends AgentSettings>(
   const [previous, setPrevious] = useState<AgentSettings>();
   const agents = query.data ?? [];
   const info = agents.find((item) => item.id === value.agent);
-  const option = (key: AgentOption) => (
-    <Choice
-      {...agentOption(t, info, key)}
-      value={value[key]}
-      note={note(key)}
-      disabled={!info || (key === 'model' && !isUsable(info))}
-      onChange={(id) => {
-        setPrevious(undefined);
-        update({ ...value, [key]: key === 'model' ? id : id || undefined });
-      }}
-    />
-  );
+  const option = (key: AgentOption) => {
+    const props = agentOption(t, info, key, value.model);
+    if (key === 'effort' && !props.options.length && !value.effort) return null;
+    return (
+      <Choice
+        {...props}
+        value={value[key]}
+        note={note(key)}
+        disabled={!info || (key === 'model' && !isUsable(info))}
+        onChange={(id) => {
+          setPrevious(undefined);
+          if (key === 'model') update({ ...value, model: id, effort: undefined });
+          else update({ ...value, [key]: id || undefined });
+        }}
+      />
+    );
+  };
   const options = agents.map((a) => ({
     value: a.id,
     title: a.name,
@@ -272,13 +277,14 @@ export function useAgentFields<T extends AgentSettings>(
         value={value.agent}
         {...feedback(note('agent'), hint)}
         onChange={(agent) => {
-          const { agent: current, model, permission } = value;
-          setPrevious(model || permission ? { agent: current, model, permission } : undefined);
-          update({ ...value, agent, model: '', permission: undefined });
+          const { agent: current, model, effort, permission } = value;
+          setPrevious(model || effort || permission ? { agent: current, model, effort, permission } : undefined);
+          update({ ...value, agent, model: '', effort: undefined, permission: undefined });
         }}
       />
       {!query.isPending && !agents.some(isUsable) && <AgentRefresh query={query} />}
       {option('model')}
+      {option('effort')}
       {previous && (
         <UndoChange
           onUndo={() => {

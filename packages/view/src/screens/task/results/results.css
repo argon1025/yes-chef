@@ -2,16 +2,29 @@
 
 .cp-gallery {
   @apply grid min-w-0 gap-2;
-  grid-template-columns: repeat(auto-fill, minmax(min(116px, 100%), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(150px, 100%), 1fr));
+}
+@container (width < 450px) {
+  .cp-gallery {
+    grid-template-columns: repeat(auto-fill, minmax(min(118px, 100%), 1fr));
+  }
+}
+@container (width >= 450px) {
+  .cp-gallery:has(> :nth-child(3):last-child) {
+    @apply grid-cols-3;
+  }
 }
 .cp-attachment {
-  @apply block min-w-0 overflow-hidden rounded-w border border-w-line bg-w-panel text-left transition-colors hover:border-w-line-2 hover:bg-w-hover;
+  @apply block w-full min-w-0 overflow-hidden rounded-w-md border border-w-line bg-w-panel text-left transition-colors hover:border-w-blue;
 }
-.cp-attachment > span:last-child {
-  @apply px-2 py-1.5 text-w-sm font-medium text-w-fg-2;
+.td-field-value > .cp-attachment {
+  @apply max-w-sm;
+}
+.cp-file-name {
+  @apply flex w-full min-w-0 items-center justify-between gap-1.5 px-2.5 py-1.5 text-[13px] leading-5 font-medium whitespace-normal text-w-fg-2;
 }
 .cp-thumbnail {
-  @apply flex aspect-[5/4] w-full items-center justify-center overflow-hidden bg-w-sunken text-w-fg-3;
+  @apply flex aspect-[3/2] w-full items-center justify-center overflow-hidden bg-w-sunken text-w-fg-3;
 }
 .cp-thumbnail img {
   @apply h-full w-full object-contain;

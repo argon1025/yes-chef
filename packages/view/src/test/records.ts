@@ -187,7 +187,7 @@ export function listTrigger(
   return {
     id: 't4',
     name: '새 메시지',
-    on: 'manual',
+    on: 'list',
     from: {
       use: 'telegram/new-messages',
       profile: 'p-1',

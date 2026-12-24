@@ -39,6 +39,7 @@ function append(
     endedAt: ctx.now(),
     agent: c.agent,
     model: c.model,
+    effort: c.effort,
     permission: c.permission,
     session: c.session,
     sessionTokens: c.sessionTokens,
@@ -80,6 +81,7 @@ function begin(ctx: TaskContext, task: TaskRecord, plan: Plan, node: NodeDefinit
       defined({
         agent: node.agent,
         model: node.model,
+        effort: node.effort,
         permission: node.permission ?? ctx.agents.get(node.agent)?.nodeDefaultPermission,
         sessionFrom: session.sessionFrom,
       }),
@@ -98,6 +100,7 @@ function begin(ctx: TaskContext, task: TaskRecord, plan: Plan, node: NodeDefinit
       name: node.name,
       agent: current.agent,
       model: current.model,
+      effort: current.effort,
       sessionMode,
     }),
     defined({ run, node: node.id, session: session.session }),

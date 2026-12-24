@@ -3,6 +3,7 @@ import type { InstalledPlugins } from './ports.js';
 import type { TaskContext } from './tasks/state.js';
 import type { createLists } from './lists.js';
 import type { createWorkflows } from './workflows.js';
+import type { createDefinitions } from './definitions.js';
 import type { createPlugins } from './plugins.js';
 import type { createChats } from './chats.js';
 
@@ -19,8 +20,11 @@ it('does not pass plugin manager API or profile store to the executor', () => {
     PluginAccess<Parameters<typeof createLists>[0]>
   >().toEqualTypeOf<'pluginSource'>();
   expectTypeOf<
-    PluginAccess<Parameters<typeof createWorkflows>[0]>
+    PluginAccess<Parameters<typeof createDefinitions>[0]>
   >().toEqualTypeOf<'pluginRules'>();
+  expectTypeOf<
+    PluginAccess<Parameters<typeof createWorkflows>[0]>
+  >().toBeNever();
   expectTypeOf<PluginAccess<Parameters<typeof createChats>[0]>>().toBeNever();
 });
 
@@ -34,12 +38,19 @@ it('cannot access other plugins or stores from selected items', () => {
 
 it('provides only agent ID and last query result for workflow validation, and only cleanup method for deletion', () => {
   type Workflow = Parameters<typeof createWorkflows>[0];
+  type Definition = Parameters<typeof createDefinitions>[0];
+  expectTypeOf<
+    Extract<
+      keyof Definition,
+      'agents' | 'agentIds' | 'agentInfo' | 'config' | 'getConfig'
+    >
+  >().toEqualTypeOf<'agentIds' | 'agentInfo'>();
   expectTypeOf<
     Extract<
       keyof Workflow,
       'agents' | 'agentIds' | 'agentInfo' | 'config' | 'getConfig'
     >
-  >().toEqualTypeOf<'agentIds' | 'agentInfo'>();
+  >().toBeNever();
   expectTypeOf<keyof Workflow['tasks']>().toEqualTypeOf<
     'get' | 'list' | 'removeWorkflow' | 'removeTask'
   >();

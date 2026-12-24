@@ -11,7 +11,8 @@ const SECTION_ICON = {
   inputs: Icons.LogIn,
   output: Icons.LogOut,
   trigger: Icons.Zap,
-  manual: Icons.User,
+  manual: Icons.Keyboard,
+  list: Icons.ListChecks,
   cron: Icons.Clock,
   cli: Icons.SquareTerminal,
   text: Icons.TextAlignStart,
@@ -38,7 +39,7 @@ function Section({ section, full }: { section: CardSection; full: boolean }) {
   const visible = full || kind === 'output' ? rows : rows.slice(0, MAX_ROWS);
   return (
     <div className="yc-node-section" data-kind={kind} data-stacked={grouped || framed || undefined}>
-      <dt className="yc-node-label" title={icon ? t(`triggerOn.${icon}`) : undefined}>
+      <dt className="yc-node-label" title={icon ? t(`triggerType.${icon}`) : undefined}>
         <Icon size={14} className="shrink-0" />
         {label}
       </dt>

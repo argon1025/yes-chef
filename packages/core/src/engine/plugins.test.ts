@@ -375,6 +375,46 @@ describe('listPlugins', () => {
 });
 
 describe('reloadPlugins', () => {
+  it('restores schedules after a plugin fix and removes them on a new schema error', async () => {
+    const plugin = (type: string) =>
+      testPlugin({
+        sources: {
+          issues: {
+            items: () => [],
+            params: { type: 'object', properties: { project: { type } } },
+          },
+        },
+      });
+    const repo = new FakePluginRepo([plugin('number')]);
+    const source = workflow([pluginNode('p1', 'test/echo')], {
+      triggers: [
+        {
+          id: 'watch',
+          on: 'cron',
+          cron: '0 9 * * *',
+          from: { use: 'test/issues', params: { project: 'A' } },
+        },
+      ],
+    });
+    t = await createTestEngine({
+      plugins: repo,
+      validate: validateWorkflow,
+      workflows: { w: source },
+    });
+    expect((await t.engine.getWorkflow('w')).errors).toMatchObject([
+      { code: 'trigger-params' },
+    ]);
+    expect(t.cron.entries).toEqual([]);
+    repo.replace([plugin('string')]);
+    await t.engine.reloadPlugins();
+    await t.engine.idle();
+    expect((await t.engine.getWorkflow('w')).errors).toEqual([]);
+    expect(t.cron.entries).toEqual([{ key: 'w/watch', cron: '0 9 * * *' }]);
+    repo.replace([plugin('number')]);
+    await t.engine.reloadPlugins();
+    await t.engine.idle();
+    expect(t.cron.entries).toEqual([]);
+  });
   it('re-reads plugin folder and notifies of plugin and workflow changes', async () => {
     const repo = new FakePluginRepo([testPlugin()]);
     t = await createTestEngine({ plugins: repo });

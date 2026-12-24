@@ -1,7 +1,6 @@
 import { MAX_ATTACHMENT_BYTES } from '@yes-chef/workflow';
 import type { StoredFile } from '@yes-chef/core/api';
 import {
-  createContext,
   useContext,
   useEffect,
   useEffectEvent,
@@ -12,15 +11,15 @@ import {
   type ReactNode,
 } from 'react';
 import { useT } from '../i18n';
-import { cx, IconButton, Icons, MarkdownEditor } from '../ui';
+import { IconButton, Icons, type MarkdownEditor } from '../ui';
+import { ComposerBox } from './ComposerBox';
+import { ConversationLayout } from './ConversationLayout';
 import { droppedFiles, pastedFiles } from './message';
 
 export type SetFiles = (update: (files: File[]) => File[]) => void;
 
-/** Reads files from the workspace of the surrounding task or conversation. */
-export const SentFileViewer = createContext<{ url(path: string): string; open(file: StoredFile): void } | null>(null);
-
 type AttachmentInputProps = {
+  compact?: boolean;
   files: readonly File[];
   onFiles: SetFiles;
   disabled?: boolean;
@@ -30,6 +29,7 @@ type AttachmentInputProps = {
 
 /** One file tray and one picker per submission, even when the input contains several fields. */
 export function AttachmentInput({
+  compact,
   files,
   onFiles,
   disabled = false,
@@ -117,7 +117,23 @@ export function AttachmentInput({
   );
 
   return (
-    <div className="w-composer-box relative" onPaste={onPaste}>
+    <ComposerBox
+      compact={compact}
+      onPaste={onPaste}
+      footer={footer}
+      editor={
+        editor && {
+          ...editor,
+          disabled,
+          toolbarEnd: (
+            <>
+              {picker}
+              {editor.toolbarEnd}
+            </>
+          ),
+        }
+      }
+    >
       {top}
       {dragging && (
         <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center gap-2 rounded-[inherit] border-2 border-dashed border-w-blue bg-w-raised text-w-blue">
@@ -156,26 +172,13 @@ export function AttachmentInput({
           {t(`attachment.${problem}`, { megabytes: MAX_ATTACHMENT_BYTES / 1024 / 1024 })}
         </p>
       )}
-      {editor ? (
-        <MarkdownEditor
-          {...editor}
-          className={cx('w-composer-input w-scroll overflow-auto', editor.className)}
-          disabled={disabled}
-          toolbarEnd={
-            <>
-              {picker}
-              {editor.toolbarEnd}
-            </>
-          }
-        />
-      ) : (
+      {!editor && (
         <>
           <div className="flex flex-col gap-3.5 p-3">{children}</div>
           <div className="flex justify-end border-t border-w-line px-1.5 py-1">{picker}</div>
         </>
       )}
-      {footer}
-    </div>
+    </ComposerBox>
   );
 }
 
@@ -192,34 +195,6 @@ function LocalImage({ file }: { file: File }) {
 
 /** Files the user already sent. */
 export function SentFiles({ files }: { files: readonly StoredFile[] | undefined }) {
-  const t = useT();
-  const viewer = useContext(SentFileViewer);
-  if (!files?.length || !viewer) return null;
-  return (
-    <ul aria-label={t('attachment.list')} className="mt-2 flex flex-wrap gap-2">
-      {files.map((file) => (
-        <li key={file.path} className="max-w-60 min-w-0">
-          <button
-            type="button"
-            aria-label={t('task.preview', { name: file.filename })}
-            title={file.filename}
-            onClick={() => viewer.open(file)}
-            className="flex h-full max-w-full min-w-0 items-center gap-1.5 rounded-w border border-w-line bg-w-panel p-1.5 text-[12.5px] text-w-fg-2 hover:border-w-line-2 hover:bg-w-hover"
-          >
-            {file.mediaType.startsWith('image/') ? (
-              <img
-                alt=""
-                loading="lazy"
-                src={viewer.url(file.path)}
-                className="size-12 shrink-0 rounded-w-sm object-cover"
-              />
-            ) : (
-              <Icons.FileText size={15} className="shrink-0" />
-            )}
-            <span className="truncate">{file.filename}</span>
-          </button>
-        </li>
-      ))}
-    </ul>
-  );
+  const { renderFiles } = useContext(ConversationLayout);
+  return files?.length && renderFiles ? renderFiles(files) : null;
 }

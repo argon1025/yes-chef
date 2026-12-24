@@ -2,203 +2,166 @@
 
 .cp-workspace {
   @apply flex min-h-0 min-w-0 flex-1 flex-col;
-  container-type: inline-size;
-}
-.cp-intro {
-  @apply flex max-h-[21%] shrink-0 items-center gap-2.5 overflow-auto border-b border-w-line px-5 py-3;
-}
-.cp-intro > svg,
-.cp-intro > :first-child {
-  @apply shrink-0;
-}
-.cp-intro h2 {
-  @apply max-w-[34%] shrink-0 text-[16px];
-}
-.cp-intro .md {
-  @apply text-[13px] leading-5 wrap-anywhere text-w-fg-2;
-}
-.cp-panes {
-  @apply grid min-h-0 flex-1 grid-cols-1 grid-rows-1;
-}
-.cp-workspace[data-picking='true'] .cp-panes {
-  grid-template-columns: minmax(0, 0.86fr) minmax(0, 1.14fr);
 }
 .cp-scroll {
   @apply min-h-0 min-w-0 flex-1 overflow-auto overscroll-contain;
 }
-.cp-form {
-  @apply bg-w-sunken px-5 pt-5 pb-7;
+.cp-next {
+  @apply flex min-w-0 flex-1 items-center gap-2 text-[13px] whitespace-nowrap text-w-fg-3;
 }
-.cp-sheet {
-  @apply mx-auto grid max-w-[790px] grid-cols-1 gap-3;
-}
-.cp-heading {
-  @apply mb-1 flex min-w-0 flex-wrap items-center gap-2;
-}
-.cp-heading h3 {
-  @apply text-[17px] font-semibold tracking-tight;
-}
-.cp-heading span {
-  @apply text-w-sm font-medium text-w-fg-3 tabular-nums;
-}
-.cp-heading .w-btn {
-  @apply text-w-sm text-w-fg-2;
-}
-.cp-fields {
-  @apply grid min-w-0 grid-cols-1 gap-2;
-}
-.cp-field {
-  container: field / inline-size;
-  @apply flex min-w-0 flex-col gap-2;
-}
-.cp-field:not([data-item='true']) {
-  @apply gap-3 rounded-w-lg border border-w-line bg-w-panel p-4 shadow-sm;
-}
-.cp-field[data-current='true'] {
-  @apply border-w-blue/70 ring-2 ring-w-blue/10;
-}
-.cp-field-head {
-  @apply flex min-w-0 items-center gap-2;
-}
-.cp-field-head > :is(.cp-field-icon, .cp-length, .w-btn) {
+.cp-next svg {
   @apply shrink-0;
 }
-.cp-field-head > .w-btn {
-  @apply ml-auto;
-}
-.cp-field-head > .cp-choose + .w-btn-icon {
-  @apply ml-0;
-}
-.cp-choice-short {
-  @apply hidden;
-}
-@container field (width < 360px) {
-  .cp-field-head {
-    @apply gap-1.5;
-  }
-  .cp-choose .cp-choice-label {
-    @apply hidden;
-  }
-  .cp-choose .cp-choice-short {
-    @apply inline;
-  }
-}
-@container field (width < 220px) {
-  .cp-field-head .cp-field-icon,
-  .cp-field-head .cp-length {
-    @apply hidden;
-  }
-}
-.cp-field-icon {
-  @apply grid size-7 shrink-0 place-items-center rounded-w bg-w-press text-w-fg-2;
-}
-.cp-field-icon[data-filled='true'] {
-  @apply bg-w-green/10 text-w-green;
-}
-.cp-label {
-  @apply min-w-0 truncate font-semibold;
-}
-.cp-label > span {
-  @apply text-w-blue;
-}
 .cp-length {
-  @apply text-w-sm text-w-fg-3 tabular-nums;
+  @apply text-w-sm leading-4 text-w-fg-3 tabular-nums;
 }
-.cp-field .w-btn-icon {
-  @apply size-6;
-}
-.cp-field .w-hint {
-  @apply text-w-sm text-w-fg-3;
+.cp-field-head {
+  @apply flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1;
 }
 .cp-choose.w-btn {
-  @apply h-7 gap-1.5 rounded-w border-w-line-2 bg-transparent px-2.5 text-w-sm font-medium text-w-fg-2 hover:border-w-blue/60 hover:text-w-blue;
+  @apply text-w-blue hover:bg-w-blue/8;
 }
-.cp-choose.w-btn[aria-expanded='true'] {
-  @apply border-w-blue/40 bg-w-blue/10 text-w-blue;
+.cp-empty {
+  @apply py-1.5 text-[13px] text-w-fg-3;
 }
-.cp-placeholder.w-btn,
-.cp-placeholder {
-  @apply flex min-h-16 w-full items-center justify-center gap-2 rounded-w-md border border-dashed border-w-line-2 bg-w-sunken/60 px-3 py-2 font-medium text-w-blue hover:border-w-blue/60 hover:bg-w-blue/6;
-}
-.cp-placeholder[aria-expanded='true'] {
-  @apply border-w-blue/65 bg-w-blue/5;
+.cp-text textarea {
+  @apply max-h-60 min-h-8 py-1.5;
+  field-sizing: content;
 }
 .cp-origin {
-  @apply flex min-w-0 items-center gap-1.5 text-left text-w-sm text-w-fg-3 hover:text-w-blue;
-}
-.cp-item {
-  @apply flex min-w-0 items-center gap-1.5 rounded-w-md border border-w-line p-1.5;
-}
-.cp-item > .cp-field {
-  container: field / inline-size;
-  @apply flex-1;
-}
-.cp-item > span {
-  @apply px-1 text-w-sm font-medium text-w-fg-3 tabular-nums;
-}
-.cp-file-line {
-  @apply flex min-w-0 items-center gap-2.5 rounded-w text-left text-w-sm hover:bg-w-hover;
-}
-.cp-file-line .cp-thumbnail {
-  @apply h-16 w-14 shrink-0 rounded-w-sm;
-}
-.cp-item .cp-thumbnail {
-  @apply h-12 w-10;
-}
-.cp-footer,
-.cp-picker-bar {
-  @apply flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-w-line bg-w-panel px-5 py-3;
-}
-.cp-footer .w-btn,
-.cp-picker-bar .w-btn {
-  @apply rounded-full px-4;
+  @apply flex max-w-full min-w-0 items-center gap-1 self-start text-left text-w-sm text-w-fg-3 hover:text-w-blue;
 }
 
+.cp-list {
+  @apply grid min-w-0 grid-cols-1 gap-3;
+}
+.cp-item {
+  @apply relative flex min-w-0 items-center gap-2;
+}
+.cp-item > .td-field-value {
+  @apply flex-1;
+}
+.cp-index {
+  @apply text-w-sm font-medium text-w-fg-3 tabular-nums;
+}
+.cp-item-actions {
+  @apply flex items-center;
+}
+.cp-item-actions .w-btn {
+  @apply size-6;
+}
+.cp-chosen .cp-index,
+.cp-option .cp-index {
+  @apply pointer-events-none absolute top-2 left-2 z-1 grid size-5 place-items-center rounded-full bg-w-blue text-w-sm font-semibold text-w-on-accent shadow-sm;
+}
+/* Swap the round for quiet actions in the existing caption. Keep the photo unobstructed. */
+.cp-item-actions svg {
+  @apply size-3.5;
+  stroke-width: 1.8;
+}
+.cp-chosen .cp-item-actions {
+  @apply absolute right-1 bottom-[5px];
+}
+.cp-chosen .cp-item-actions .w-btn {
+  @apply rounded-w-sm text-w-fg-2 enabled:hover:text-w-fg;
+}
+.cp-item-actions .w-btn:last-child:enabled:hover {
+  @apply bg-w-red/10 text-w-red;
+}
+.cp-chosen .cp-item:is(:hover, :focus-within) .cp-file-name {
+  @apply pr-20;
+}
+.cp-chosen
+  .cp-item:is(:hover, :focus-within)
+  .cp-file-name
+  > :last-child:not(:first-child) {
+  display: none;
+}
+.cp-chosen
+  .cp-item:not(:has(.cp-item-actions > :nth-child(2))):is(:hover, :focus-within)
+  .cp-file-name {
+  @apply pr-8;
+}
+@media (hover: none) {
+  .cp-chosen .cp-item {
+    @apply flex-col items-stretch gap-0;
+  }
+  .cp-chosen .cp-item-actions {
+    @apply static justify-end;
+  }
+  .cp-chosen .cp-item:is(:hover, :focus-within) .cp-file-name {
+    padding-right: 10px;
+  }
+}
+
+/* The filters and selection count remain available while browsing long lists. */
 .cp-picker {
-  @apply flex min-h-0 min-w-0 flex-col border-l border-w-line bg-w-panel;
+  @apply flex min-h-0 min-w-0 flex-1 flex-col;
 }
-.cp-picker-head {
-  @apply grid shrink-0 grid-cols-1 gap-3 border-b border-w-line px-5 py-4;
+.cp-browser:not([hidden]) {
+  @apply flex min-h-0 flex-1 flex-col;
 }
-.cp-picker-head h3 {
-  @apply text-[16px];
+.cp-filter.w-btn {
+  @apply h-7 shrink-0 gap-1.5 px-1.5 text-w-sm text-w-fg-3;
 }
-.cp-picker-head .w-input {
-  @apply h-8 py-0 text-w-sm;
+.cp-filter[aria-expanded='true'],
+.cp-filter[data-filtered] {
+  @apply bg-w-blue/10 text-w-blue;
 }
-.cp-rounds {
-  @apply flex min-w-0 gap-1.5 overflow-x-auto overscroll-contain pb-0.5;
+.cp-filter > span {
+  @apply max-w-[24cqw] truncate;
 }
-.cp-rounds .w-btn {
-  @apply h-8 shrink-0 rounded-full border border-w-line-2 px-3.5 text-[13px] font-medium text-w-fg-2;
+.cp-filters {
+  @apply flex min-w-0 shrink-0 items-center gap-1 border-b border-w-line px-4 py-1;
 }
-.cp-rounds .w-btn[aria-pressed='true'] {
-  @apply border-w-primary bg-w-primary text-w-on-primary;
+.cp-filters .w-btn {
+  @apply h-[26px] shrink-0 px-2 text-w-sm text-w-blue;
 }
 .cp-picker .cp-scroll {
-  @apply px-5 pb-6;
+  @apply px-5 pb-4 outline-none;
 }
 .cp-run {
-  @apply grid min-w-0 grid-cols-1 gap-2 pt-4;
+  @apply grid min-w-0 grid-cols-1 gap-2 pt-3;
 }
 .cp-run + .cp-run {
-  @apply mt-5 border-t border-w-line;
+  @apply mt-4 border-t border-w-line;
 }
 .cp-run-head {
-  @apply mb-0.5 flex min-h-7 min-w-0 flex-wrap items-center gap-2;
+  @apply flex min-h-6 min-w-0 flex-wrap items-center gap-2;
 }
 .cp-run-head h4 {
-  @apply mr-auto text-[13px] font-medium text-w-fg-2;
+  @apply mr-auto min-w-0 text-[13px] font-medium text-w-fg-2;
 }
 .cp-badge {
-  @apply shrink-0 rounded-full bg-w-blue/10 px-2 py-0.5 text-w-sm font-semibold text-w-blue;
+  @apply text-[13px] font-semibold text-w-blue;
 }
 .cp-bulk.w-btn {
-  @apply h-7 max-w-full gap-1 truncate px-1.5 text-w-sm text-w-blue;
+  @apply h-6 max-w-full truncate px-1.5 text-w-sm text-w-blue;
 }
 .cp-grid {
-  @apply grid min-w-0 gap-2.5;
-  grid-template-columns: repeat(auto-fill, minmax(min(138px, 100%), 1fr));
+  @apply grid min-w-0 gap-3;
+  grid-template-columns: repeat(auto-fill, minmax(min(165px, 100%), 1fr));
+}
+@container (width >= 410px) {
+  .cp-grid[data-count='6'] {
+    @apply grid-cols-3;
+  }
+}
+@container (width >= 590px) {
+  .cp-grid[data-count='3'] {
+    @apply grid-cols-3;
+  }
+  .cp-grid[data-count='2'] {
+    @apply max-w-[680px] grid-cols-2;
+  }
+  .cp-grid[data-count='1'] {
+    @apply max-w-[360px] grid-cols-1;
+  }
+}
+@container (width >= 840px) {
+  .cp-grid[data-count='6'] {
+    @apply grid-cols-6;
+  }
 }
 .cp-option {
   @apply relative min-w-0 overflow-hidden rounded-w-md border border-w-line-2 transition-colors hover:border-w-blue/70;
@@ -206,92 +169,68 @@
 .cp-option[data-selected='true'] {
   @apply border-w-blue bg-w-blue/10 ring-1 ring-w-blue;
 }
-.cp-option .cp-pick {
-  @apply flex h-full w-full min-w-0 flex-col gap-2 p-3 pr-12 pl-10 text-left hover:bg-w-hover disabled:opacity-45;
+.cp-pick {
+  @apply flex h-full w-full min-w-0 flex-col gap-1.5 p-3 pr-12 text-left enabled:hover:bg-w-hover disabled:opacity-60;
+}
+.cp-pick:has(.cp-index) {
+  @apply pl-11;
 }
 .cp-option[data-file='true'] .cp-pick {
   @apply gap-0 p-0;
 }
-.cp-option .cp-pick:focus-visible {
+.cp-pick:focus-visible {
   @apply -outline-offset-2;
 }
-.cp-option .cp-thumbnail {
-  @apply aspect-[4/5];
-}
-.cp-option .cp-option-name {
+.cp-option-name {
   @apply block w-full truncate text-w-sm text-w-fg-3;
 }
-.cp-option[data-file='true'] .cp-option-name {
-  @apply px-2.5 py-2 font-medium text-w-fg-2;
-}
 .cp-option-text {
-  @apply line-clamp-5 max-w-full leading-5 wrap-anywhere whitespace-pre-wrap;
+  @apply line-clamp-5 max-w-full text-[14px] leading-6 wrap-anywhere whitespace-pre-wrap;
 }
-.cp-option .cp-expand,
-.cp-tick {
-  @apply absolute grid shrink-0 place-items-center rounded-full border border-w-line-2 bg-w-panel/95 shadow-sm;
+.cp-set {
+  @apply flex w-full items-center gap-1.5 text-w-sm text-w-fg-3;
+}
+.cp-set .cp-thumbnail {
+  @apply max-w-[110px] min-w-0 rounded-w-sm;
 }
 .cp-option .cp-expand {
-  @apply top-2 right-2 size-7 hover:bg-w-panel;
+  @apply absolute top-2 right-2 grid size-7 place-items-center rounded-full border border-w-line-2 bg-w-panel/95 shadow-sm hover:bg-w-panel;
 }
-.cp-tick {
-  @apply top-3 left-2.5 size-[21px] text-w-on-accent;
-}
-.cp-option[data-file='true'] .cp-tick {
-  @apply top-auto bottom-[7px] left-2 size-[19px];
-}
-.cp-option[data-file='true'] .cp-option-name {
-  @apply pl-[34px];
+.cp-count {
+  @apply flex items-center gap-2 text-[13px] font-medium whitespace-nowrap text-w-fg-2 tabular-nums;
 }
 @media (hover: hover) {
-  .cp-option:not(:hover, :focus-within) .cp-expand {
-    @apply opacity-0;
+  .cp-option:not(:hover, :focus-within) .cp-expand,
+  .cp-chosen .cp-item:not(:hover, :focus-within) .cp-item-actions {
+    @apply pointer-events-none opacity-0;
   }
 }
-.cp-option[data-selected='true'] .cp-tick {
-  @apply border-w-blue bg-w-blue;
+@container task (width < 590px) {
+  .cp-list > .cp-item {
+    @apply grid grid-cols-[auto_minmax(0,1fr)];
+  }
+  .cp-list > .cp-item > .cp-item-actions {
+    @apply col-start-2 justify-end;
+  }
 }
-.cp-picker-bar {
-  @apply text-[13px] font-medium text-w-fg-2 tabular-nums;
-}
-
-@container (width < 940px) {
-  .cp-form,
-  .cp-picker-head,
+@container (width < 590px) {
+  .cp-filters {
+    @apply px-2;
+  }
+  .cp-filter > span {
+    @apply hidden;
+  }
+  .cp-filter[data-filtered][aria-expanded='false']::after {
+    content: attr(data-filtered);
+  }
   .cp-picker .cp-scroll {
     @apply px-3;
   }
-  .cp-field:not([data-item='true']) {
-    @apply gap-2.5 p-3;
+  .cp-count {
+    @apply flex-col items-end gap-0 text-w-sm leading-4;
   }
   .cp-grid {
-    grid-template-columns: repeat(auto-fill, minmax(min(108px, 100%), 1fr));
-  }
-}
-@container (width < 740px) {
-  .cp-workspace[data-picking='true'] .cp-panes {
-    @apply grid-cols-1;
-  }
-  .cp-workspace[data-picking='true'] .cp-form {
-    @apply hidden;
-  }
-  .cp-picker {
-    @apply border-0;
-  }
-  .cp-intro {
-    @apply flex-wrap gap-2 px-3 py-2;
-  }
-  .cp-intro h2 {
-    @apply max-w-[76%] text-[14px];
-  }
-  .cp-question {
-    @apply basis-full;
-  }
-  .cp-footer,
-  .cp-picker-bar {
-    @apply px-3 py-2;
-  }
-  .cp-form {
-    @apply py-3;
+    @apply gap-2;
+    grid-template-columns: repeat(auto-fill, minmax(min(118px, 100%), 1fr));
   }
 }

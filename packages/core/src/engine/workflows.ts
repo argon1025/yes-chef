@@ -8,22 +8,20 @@ import { problems } from './problems.js';
 import { ID_PATTERN } from '@yes-chef/workflow';
 import type { WorkflowDetail, WorkflowSummary } from './contracts.js';
 import { TASK_GROUP, canInterrupt } from '../records.js';
-import { checkTrigger, kindOf } from '../triggers/index.js';
+import { kindOf } from '../triggers/index.js';
 import type { CronEntry } from '../triggers/types.js';
 import { definitionSchema } from '../workflow/schema.js';
-import type { ValidateContext, ValidationResult } from '../workflow/types.js';
+import type { Definitions } from './definitions.js';
 import { defined } from '../json.js';
 import { triggerKey, workflowLock, type Execution, type Runtime } from './runtime.js';
 import { type WorkflowApi, type RequestOrigin } from './types.js';
-import type { EngineDeps, InstalledPlugins, OnSave } from './ports.js';
+import type { EngineDeps, OnSave } from './ports.js';
 
 type WorkflowServices = Pick<Execution, 'emit' | 'lock' | 'newId' | 'signal'> &
   Pick<Runtime, 'getWorkflow'> &
-  Pick<InstalledPlugins, 'pluginRules'> &
-  Pick<EngineDeps, 'validate' | 'checkCron'> & {
-    agentIds: string[];
-    agentInfo: ValidateContext['agentInfo'];
+  Pick<Definitions, 'validateWorkflow' | 'requireValid'> & {
     onRemoved(id: string): Promise<void>;
+    removeCron(workflow: string, trigger: string): Promise<void>;
     workflows: Omit<EngineDeps['workflows'], 'get'>;
     tasks: Pick<EngineDeps['tasks'], 'get' | 'list' | 'removeWorkflow' | 'removeTask'>;
     lists: Pick<EngineDeps['lists'], 'removeWorkflow'>;
@@ -42,26 +40,9 @@ function notFound(id: string): CoreError {
 const NEW_ID_TRIES = 100;
 
 export function createWorkflows(ctx: WorkflowServices, lists: WorkflowLists, onSaved: OnSave<WorkflowDetail>) {
-  async function validateWorkflow(definition: unknown): Promise<ValidationResult> {
-    return ctx.validate(definition, {
-      agents: ctx.agentIds,
-      agentInfo: ctx.agentInfo,
-      ...ctx.pluginRules(),
-      checkCron: ctx.checkCron,
-      checkTrigger,
-    });
-  }
-
   async function save(id: string, input: unknown, created: boolean, origin?: RequestOrigin): Promise<WorkflowDetail> {
     const { definition, warnings } = await ctx.lock('plugins:write', async () => {
-      const { definition, errors, warnings } = await validateWorkflow(input);
-      if (errors.length > 0 || !definition) {
-        throw new CoreError(
-          'INVALID',
-          diagnostic('WORKFLOW_INVALID', 'The workflow definition contains errors.'),
-          errors,
-        );
-      }
+      const { definition, warnings } = ctx.requireValid(input);
       await ctx.workflows.save(id, definition);
       return { definition, warnings };
     });
@@ -84,7 +65,10 @@ export function createWorkflows(ctx: WorkflowServices, lists: WorkflowLists, onS
       const stored = await ctx.workflows.list();
       const entries: CronEntry[] = [];
       for (const { id, definition } of stored) {
-        for (const trigger of definition?.triggers ?? []) {
+        if (!definition?.triggers.some((trigger) => trigger.on === 'cron')) continue;
+        const checked = ctx.validateWorkflow(definition);
+        if (!checked.definition || checked.errors.length) continue;
+        for (const trigger of checked.definition.triggers) {
           const cron = kindOf(trigger).schedule?.(trigger);
           if (cron !== undefined) entries.push({ key: triggerKey(id, trigger.id), cron });
         }
@@ -96,7 +80,9 @@ export function createWorkflows(ctx: WorkflowServices, lists: WorkflowLists, onS
 
   const api: WorkflowApi = {
     getWorkflowSchema: () => structuredClone(definitionSchema),
-    validateWorkflow,
+    async validateWorkflow(input) {
+      return ctx.validateWorkflow(input);
+    },
     async listWorkflows() {
       const counts = new Map<string, WorkflowSummary['counts']>();
       const empty = () => ({ active: 0, attention: 0, finished: 0 });
@@ -126,8 +112,13 @@ export function createWorkflows(ctx: WorkflowServices, lists: WorkflowLists, onS
       }
       // After saving, it's possible that plugins, plugin profiles, or adapters have changed, so we reevaluate the
       // current issue.
-      const { errors, warnings } = await validateWorkflow(stored.definition);
+      const { errors, warnings } = ctx.validateWorkflow(stored.definition);
       return { id, definition: stored.definition, errors, warnings };
+    },
+    async getWorkflowSource(id) {
+      const source = await ctx.workflows.getSource(id);
+      if (source === null) throw notFound(id);
+      return { id, source };
     },
     async createWorkflow(id, definition, origin) {
       if (id !== undefined && !ID_PATTERN.test(id)) {
@@ -155,8 +146,14 @@ export function createWorkflows(ctx: WorkflowServices, lists: WorkflowLists, onS
     },
     updateWorkflow(id, definition, origin) {
       return ctx.lock(workflowLock(id), async () => {
-        if (!(await ctx.getWorkflow(id))) throw notFound(id);
-        return save(id, definition, false, origin);
+        const previous = await ctx.getWorkflow(id);
+        if (!previous) throw notFound(id);
+        const detail = await save(id, definition, false, origin);
+        const kept = new Set(detail.definition.triggers.filter((t) => t.on === 'cron').map((t) => t.id));
+        for (const trigger of previous.definition?.triggers ?? []) {
+          if (trigger.on === 'cron' && !kept.has(trigger.id)) await ctx.removeCron(id, trigger.id);
+        }
+        return detail;
       });
     },
     async deleteTaskHistory(workflow, taskIds) {

@@ -81,6 +81,7 @@ interface Run extends Cost {
   type: NodeType;
   agent?: string;
   model?: string;
+  effort?: string;
   permission?: string;
   session?: string;
   /** Last session total included in the task, used to count only the increase on resume. */
@@ -181,6 +182,7 @@ export type TaskEventBody =
       name: string;
       agent?: string;
       model?: string;
+      effort?: string;
       sessionMode?: 'new' | 'continue';
     }
   | { kind: 'prompt'; text: string }
@@ -223,6 +225,24 @@ export type TaskEventInput = TaskEventBody & { run?: string; node?: string; sess
 export type TaskEvent = TaskEventInput & EventStamp;
 export type ChatEventInput = ChatEventBody & { session?: string };
 export type ChatEvent = ChatEventInput & EventStamp;
+
+export interface CronPause {
+  /** Inclusive start and exclusive end, in UTC. A null end requires manual resumption. */
+  startAt: string;
+  endAt: string | null;
+}
+
+export type CronResult =
+  | { kind: 'completed'; created: number }
+  | { kind: 'failed'; created: number; failed: number; error: Diagnostic }
+  | { kind: 'skipped'; reason: 'paused' | 'busy' };
+
+export interface StoredCron {
+  pause: CronPause | null;
+  /** Kept separately because skips can fill the entire history. */
+  lastRunAt: string | null;
+  recent: { scheduledAt: string; result: CronResult }[];
+}
 
 export interface StoredList {
   items: ListItem[];

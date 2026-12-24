@@ -6,7 +6,7 @@ import type { WorkflowDefinition } from '@yes-chef/workflow';
 import type { Issue, ValidateWorkflow } from '../workflow/types.js';
 import { AgentUnavailableError } from '../agents/adapter.js';
 import { FakeAdapter } from '../test-support/fake-adapter.js';
-import { MemoryWorkflowRepo } from '../test-support/fakes.js';
+import { MemoryWorkflowRepo, testPlugin } from '../test-support/fakes.js';
 import {
   createTestEngine,
   type TestEngine,
@@ -47,6 +47,268 @@ const daily = (name = 'Daily') =>
   });
 
 describe('validateWorkflow', () => {
+  it('does not run disabled schedules or list mappings even when a file bypasses validation', async () => {
+    const source = workflow([agentNode('n1')], {
+      triggers: [
+        { id: 'direct', on: 'manual' },
+        {
+          id: 'ids',
+          on: 'cron',
+          cron: '*/5 * * * *',
+          each: 'all',
+          from: { values: ['A', 'A'] },
+        },
+        {
+          id: 'badMap',
+          on: 'cron',
+          cron: '*/5 * * * *',
+          each: 'all',
+          from: { use: 'test/issues' },
+          input: 'other.name',
+        },
+        { id: 'empty', on: 'list', from: { values: [] } },
+        { id: 'schedule', on: 'cron', cron: 'bad' },
+      ],
+    });
+    const fetch = vi.fn(() => []);
+    t = await createTestEngine({
+      validate: validateWorkflow,
+      workflows: { w: source },
+      plugins: [testPlugin({ sources: { issues: { items: fetch } } })],
+    });
+    const detail = await t.engine.getWorkflow('w');
+    expect(detail.errors.map((issue) => issue.trigger)).toEqual([
+      'ids',
+      'badMap',
+      'empty',
+      'schedule',
+    ]);
+    expect(t.cron.entries).toEqual([]);
+    await expect(t.engine.getCron('w')).rejects.toMatchObject({
+      code: 'INVALID',
+      issues: detail.errors,
+    });
+    t.cron.fire('w/ids');
+    t.cron.fire('w/badMap');
+    await t.engine.idle();
+    expect(fetch).not.toHaveBeenCalled();
+    expect(t.tasks.list()).toEqual([]);
+    await expect(t.engine.getList('w', 'empty')).rejects.toMatchObject({
+      code: 'INVALID',
+    });
+    await expect(
+      t.engine.createTask('w', { trigger: 'direct', input: 'A' }),
+    ).rejects.toMatchObject({ code: 'INVALID', issues: detail.errors });
+  });
+
+  it('blocks every new entry on a node error, including stale scheduled callbacks, and keeps prior tasks intact', async () => {
+    const from = { use: 'test/issues' };
+    const source: WorkflowDefinition = {
+      version: 1,
+      name: 'Review',
+      triggers: [
+        { id: 'direct', on: 'manual' },
+        { id: 'select', on: 'list', from },
+        { id: 'watch', on: 'cron', from, cron: '0 9 * * *', each: 'all' },
+        { id: 'terminal', on: 'cli' },
+      ],
+      start: 'done',
+      nodes: [
+        {
+          id: 'done',
+          name: 'End',
+          type: 'end',
+          result: 'input',
+          outcome: 'done',
+        },
+      ],
+      edges: [],
+    };
+    const fetch = vi.fn(() => [{ id: 'A', title: 'A', data: 'A' }]);
+    t = await createTestEngine({
+      validate: validateWorkflow,
+      workflows: { w: source },
+      plugins: [testPlugin({ sources: { issues: { items: fetch } } })],
+    });
+    const existing = await t.engine.createTask('w', {
+      trigger: 'direct',
+      input: 'before',
+    });
+    await t.engine.idle();
+    t.workflows.edit('w', (definition) => {
+      const node = definition.nodes[0]!;
+      if (node.type === 'end') node.result = 'missing';
+    });
+    const { errors } = await t.engine.getWorkflow('w');
+    expect(errors).toMatchObject([{ code: 'ref-unknown-node', node: 'done' }]);
+    const blocked = {
+      code: 'INVALID',
+      diagnostic: { code: 'WORKFLOW_INVALID' },
+      issues: errors,
+    };
+    await expect(
+      t.engine.createTask('w', { trigger: 'direct', input: 'B' }),
+    ).rejects.toMatchObject(blocked);
+    await expect(t.engine.refreshList('w', 'select')).rejects.toMatchObject(
+      blocked,
+    );
+    await expect(
+      t.engine.createTask('w', { trigger: 'select', items: ['A'] }),
+    ).rejects.toMatchObject(blocked);
+    await expect(t.engine.triggerByCli('w', 'C')).rejects.toMatchObject(
+      blocked,
+    );
+    t.cron.fire('w/watch');
+    await t.engine.idle();
+    expect(fetch).not.toHaveBeenCalled();
+    expect(t.tasks.list()).toHaveLength(1);
+    expect(t.engine.getTask(existing.id).definition).toEqual(source);
+    await t.engine.updateWorkflow('w', source);
+    t.cron.fire('w/watch');
+    await t.engine.idle();
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(t.tasks.list()).toHaveLength(2);
+  });
+
+  it('keeps warnings visible without blocking a valid entry point', async () => {
+    const source = workflow([agentNode('n1')], {
+      triggers: [
+        { id: 'old', on: 'list', from: { use: 'missing/tools' } },
+        { id: 'direct', on: 'manual' },
+      ],
+    });
+    t = await createTestEngine({
+      validate: validateWorkflow,
+      workflows: { w: source },
+    });
+    expect(await t.engine.getWorkflow('w')).toMatchObject({
+      errors: [],
+      warnings: [{ code: 'unknown-plugin' }],
+    });
+    await expect(
+      t.engine.createTask('w', { trigger: 'direct', input: 'B' }),
+    ).resolves.toMatchObject({ input: 'B' });
+  });
+
+  it('exposes invalid trigger fields to the assistant and stops the entire workflow until a valid save', async () => {
+    const old = {
+      id: 'old',
+      on: 'cron' as const,
+      cron: '0 9 * * *',
+      paused: true,
+      from: { values: ['A'] },
+      each: 'all' as const,
+    };
+    const pick = { id: 'pick', on: 'manual' as const, from: { values: ['A'] } };
+    const valid = daily();
+    const source = { ...valid, triggers: [old, pick, ...valid.triggers] };
+    t = await createTestEngine({
+      validate: validateWorkflow,
+      workflows: { w: source },
+    });
+    const detail = await t.engine.getWorkflow('w');
+    expect(detail.definition).toEqual(source);
+    expect(detail.errors).toMatchObject([
+      { code: 'field-unknown', trigger: 'old', path: ['paused'] },
+      { code: 'trigger-fields', trigger: 'pick', path: ['from'] },
+    ]);
+    expect(await t.engine.validateWorkflow(source)).toMatchObject({
+      definition: null,
+      errors: detail.errors,
+    });
+    await expect(t.engine.updateWorkflow('w', source)).rejects.toMatchObject({
+      code: 'INVALID',
+    });
+    expect(t.cron.entries).toEqual([]);
+    await expect(t.engine.getCron('w')).rejects.toMatchObject({
+      code: 'INVALID',
+      issues: detail.errors,
+    });
+    await expect(
+      t.engine.previewCron('w', 'old', 'once'),
+    ).rejects.toMatchObject({ code: 'INVALID' });
+    t.cron.fire('w/old');
+    t.cron.fire('w/cron');
+    await t.engine.idle();
+    expect(await t.deps.lists.get('w', 'old')).toBeNull();
+    expect(t.tasks.list()).toEqual([]);
+    expect((await t.engine.getWorkflow('w')).definition).toEqual(source);
+    const corrected = {
+      ...valid,
+      triggers: [
+        { ...valid.triggers[0]!, id: 'old' },
+        { ...pick, on: 'list' },
+        ...valid.triggers,
+      ],
+    };
+    expect((await t.engine.updateWorkflow('w', corrected)).errors).toEqual([]);
+    expect(t.cron.entries.map((entry) => entry.key)).toEqual([
+      'w/old',
+      'w/cron',
+    ]);
+    t.cron.fire('w/cron');
+    await t.engine.idle();
+    expect(t.tasks.list().map((task) => task.trigger.id)).toEqual(['cron']);
+  });
+
+  it('validates effort against the selected model for both nodes and list sources', async () => {
+    const adapter = new FakeAdapter({
+      models: [
+        { id: 'sonnet', label: 'Sonnet', efforts: ['low', 'high'] },
+        { id: 'fast', label: 'Fast', efforts: ['low'] },
+      ],
+    });
+    t = await createTestEngine({
+      adapters: [adapter],
+      validate: validateWorkflow,
+    });
+    await t.engine.listAgents();
+    const definition = (effort: string) =>
+      workflow([agentNode('work', { effort })], {
+        triggers: [
+          {
+            id: 'pick',
+            on: 'list',
+            from: {
+              agent: { agent: 'claude', model: 'fast', prompt: 'List', effort },
+            },
+          },
+        ],
+      });
+    expect((await t.engine.validateWorkflow(definition('low'))).errors).toEqual(
+      [],
+    );
+    expect(
+      (await t.engine.validateWorkflow(definition('high'))).errors,
+    ).toMatchObject([
+      {
+        code: 'unsupported-effort',
+        trigger: 'pick',
+        path: ['from', 'agent', 'effort'],
+      },
+    ]);
+    expect(
+      (await t.engine.validateWorkflow(definition('max'))).errors,
+    ).toContainEqual(
+      expect.objectContaining({
+        code: 'unsupported-effort',
+        node: 'work',
+        path: ['effort'],
+      }),
+    );
+    for (const invalid of ['default', '', ' high ']) {
+      const { errors } = await t.engine.validateWorkflow(definition(invalid));
+      expect(errors).toMatchObject([
+        {
+          code: 'select-effort',
+          trigger: 'pick',
+          path: ['from', 'agent', 'effort'],
+        },
+        { code: 'select-effort', node: 'work', path: ['effort'] },
+      ]);
+    }
+  });
+
   it('keeps definition intact without agent but halts only when path is actually executed', async () => {
     t = await createTestEngine({ adapters: [], validate: validateWorkflow });
     const definition = workflow(
@@ -147,7 +409,7 @@ describe('validateWorkflow', () => {
       triggers: [
         {
           id: 't',
-          on: 'manual',
+          on: 'list',
           from: { agent: { agent: 'login', model: 'opus', prompt: 'List' } },
         },
       ],
@@ -659,6 +921,30 @@ describe('workflow and task history deletion', () => {
 });
 
 describe('getWorkflow, listWorkflows', () => {
+  it('can inspect a broken definition before saving a validated replacement to the same ID', async () => {
+    t = await createTestEngine({ validate });
+    t.workflows.breakFile('broken');
+    await expect(t.engine.getWorkflowSource('missing')).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+    });
+    expect(await t.engine.getWorkflowSource('broken')).toEqual({
+      id: 'broken',
+      source: '{"version":',
+    });
+    await expect(t.engine.getWorkflow('broken')).rejects.toMatchObject({
+      code: 'INVALID',
+    });
+    const fixed = daily('Restored');
+    await t.engine.updateWorkflow('broken', fixed);
+    expect(await t.engine.getWorkflow('broken')).toMatchObject({
+      id: 'broken',
+      definition: fixed,
+    });
+    expect(
+      JSON.parse((await t.engine.getWorkflowSource('broken')).source),
+    ).toEqual(fixed);
+  });
+
   it('returns the definition and current issue', async () => {
     t = await createTestEngine({
       validate,

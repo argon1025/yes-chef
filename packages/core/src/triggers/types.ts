@@ -13,7 +13,8 @@ export interface ScheduledSelection {
 
 export interface TriggerKind {
   readonly on: TriggerOn;
-  accepts(trigger: TriggerDefinition, caller: TriggerCaller): boolean;
+  /** One entry point per trigger. Fetching items never changes its caller. */
+  readonly caller: TriggerCaller;
   /** Value to use when no list is present. List items are mapped to itemInput regardless of start method. */
   resolveInput(trigger: TriggerDefinition, input?: JsonValue): JsonValue | undefined;
   check?(trigger: TriggerDefinition, definition: WorkflowDefinition, context: ValidateContext): RuleIssue[];
@@ -26,8 +27,14 @@ export interface CronEntry {
 }
 
 export interface CronScheduler {
+  calendar(expression: string): CronCalendar | null;
   sync(entries: CronEntry[]): void;
   stop(): void;
+}
+
+export interface CronCalendar {
+  nextRun(after: Date): Date | null;
+  enumerate(after: Date): Iterable<Date>;
 }
 
 export type CreateCronScheduler = (onFire: (key: string) => void) => CronScheduler;

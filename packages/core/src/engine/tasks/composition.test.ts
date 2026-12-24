@@ -468,7 +468,7 @@ describe('compose from the task journal', () => {
     await expect(send(draft)).rejects.toMatchObject({ code: 'CONFLICT' });
     await t.engine.submitReview(id, current().run, {
       action: 'repeat',
-      input: { data: { count: 0 } },
+      input: { instruction: 'Remove the artwork' },
     });
     await t.engine.idle();
     const b = await finish({ art: [] });

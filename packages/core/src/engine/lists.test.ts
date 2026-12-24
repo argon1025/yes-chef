@@ -43,7 +43,7 @@ function withList(
     name: 'PR review',
     triggers: [
       { id: 'manual', on: 'manual' },
-      { id: 'prs', on: 'manual', name: 'My PR', from, ...trigger },
+      { id: 'prs', on: 'list', name: 'My PR', from, ...trigger },
     ],
     ...patch,
   });
@@ -566,6 +566,10 @@ describe('fetches via cron', () => {
         use: 'test/issues',
         params: { project: 'new' },
       };
+      if (request === 'UI')
+        next.triggers = [
+          { id: 'daily', on: 'list', from: next.triggers[0]!.from },
+        ];
       const write = t.engine.updateWorkflow('w', next);
       await saving.promise;
       const pending =
@@ -705,8 +709,9 @@ describe('fetches via cron', () => {
     });
     await tick();
     await tick();
-    // Even if re-fetched from the screen, it is merged with ongoing fetches.
-    await t.engine.refreshList('w', 'daily');
+    await expect(t.engine.refreshList('w', 'daily')).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+    });
     expect(fn).toHaveBeenCalledOnce();
     first.resolve([item('a')]);
     await t.engine.idle();
@@ -715,11 +720,17 @@ describe('fetches via cron', () => {
     ).toEqual(['a']);
   });
 
-  it('creates Cron task with new list when cycle returns during fetch', async () => {
+  it('allows only the scheduler to request a Cron source and create its tasks', async () => {
     const pending = deferred<ListItem[]>();
     const fn = vi.fn<Items>(() => pending.promise);
     await openCron('all', fn);
-    await t.engine.refreshList('w', 'daily');
+    await expect(t.engine.refreshList('w', 'daily')).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+    });
+    await expect(
+      t.engine.createTask('w', { trigger: 'daily', items: ['a'] }),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    expect(fn).not.toHaveBeenCalled();
     await tick();
     pending.resolve([item('a')]);
     await t.engine.idle();
@@ -935,6 +946,26 @@ describe('fetches via agent', () => {
     await t.engine.idle();
     return t.adapter.last;
   }
+
+  it('uses the list model’s own effort and blocks an unsupported level before launch', async () => {
+    await open({ agent: { ...source.agent, effort: 'low' } });
+    t.adapter.modelList = [{ id: 'fast', label: 'Fast', efforts: ['low'] }];
+    const run = await refresh();
+    expect(run.options.effort).toBe('low');
+    await t.engine.declareDone(run.runId, '[]');
+    run.tryStop();
+    await t.engine.idle();
+    t.workflows.put(
+      'w',
+      withList({ agent: { ...source.agent, effort: 'high' } }),
+    );
+    await refresh();
+    expect(t.adapter.runs).toHaveLength(1);
+    expect(await t.engine.getList('w', 'prs')).toMatchObject({
+      status: 'error',
+      error: { code: 'unsupported-effort' },
+    });
+  });
 
   it('does not request retry from previous execution after list validation ends', async () => {
     await open(source, { input: inputSchema });

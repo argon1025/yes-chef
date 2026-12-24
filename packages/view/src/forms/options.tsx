@@ -2,7 +2,7 @@ import type { AgentInfo, Option } from '@yes-chef/core/api';
 import { useT, type Translate } from '../i18n';
 import { Button, Icons } from '../ui';
 
-export type AgentOption = 'model' | 'permission';
+export type AgentOption = 'model' | 'effort' | 'permission';
 
 export function isUsable(agent: AgentInfo) {
   return agent.status === 'available' && agent.models.length > 0;
@@ -24,7 +24,16 @@ export function agentStatus(t: Translate, agent: AgentInfo) {
   return t(`agent.status.${agent.status}`);
 }
 
-export function agentOption(t: Translate, agent: AgentInfo | undefined, key: AgentOption) {
+export function agentOption(t: Translate, agent: AgentInfo | undefined, key: AgentOption, model: string) {
+  if (key === 'effort') {
+    const levels = agent?.models.find((item) => item.id === model)?.efforts ?? [];
+    return {
+      label: t('agent.effort'),
+      placeholder: t('agent.effort.default'),
+      required: false,
+      options: levels.map((id) => ({ id, label: id === 'xhigh' ? 'XHigh' : id.charAt(0).toUpperCase() + id.slice(1) })),
+    };
+  }
   return {
     label: t(`agent.${key}`),
     placeholder: t(key === 'model' ? 'agent.model.select' : 'agent.permission.default'),

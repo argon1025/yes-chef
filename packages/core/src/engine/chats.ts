@@ -102,11 +102,22 @@ export function createChats(ctx: ChatServices, store: EngineDeps['chats']): Chat
     return targets;
   }
 
-  function applyPermission(chat: ChatRecord, { permission }: ChatMessageRequest) {
-    if (permission === undefined || permission === (chat.permission ?? '')) return false;
-    if (permission) chat.permission = permission;
-    else delete chat.permission;
-    return true;
+  async function checkEffort(agent: string, model: string, effort?: string) {
+    if (!effort) return;
+    const issue = await ctx.agents.checkEffort(agent, model, effort);
+    if (issue) throw new CoreError('INVALID', issue);
+  }
+
+  function applyOptions(chat: ChatRecord, request: ChatMessageRequest) {
+    let changed = false;
+    for (const key of ['permission', 'effort'] as const) {
+      const value = request[key];
+      if (value === undefined || value === (chat[key] ?? '')) continue;
+      if (value) chat[key] = value;
+      else delete chat[key];
+      changed = true;
+    }
+    return changed;
   }
 
   function release(chat: ChatRecord) {
@@ -179,6 +190,7 @@ export function createChats(ctx: ChatServices, store: EngineDeps['chats']): Chat
           scope: { chat: id },
           cwd: store.workspaceDir(id),
           model: chat.model,
+          effort: chat.effort,
           permissionMode: chat.permission,
           resumeSessionId: chat.sessionId,
         })
@@ -234,6 +246,7 @@ export function createChats(ctx: ChatServices, store: EngineDeps['chats']): Chat
           throw new CoreError('INVALID', problems.modelRequired());
         }
         const targets = await prepareMessage(request);
+        await checkEffort(request.agent, request.model, request.effort);
         const id = ctx.newId('chat');
         const at = ctx.now();
         const chat: ChatRecord = {
@@ -245,7 +258,7 @@ export function createChats(ctx: ChatServices, store: EngineDeps['chats']): Chat
           createdAt: at,
           updatedAt: at,
         };
-        applyPermission(chat, request);
+        applyOptions(chat, request);
         return ctx.lock(chatLock(id), async () => {
           await store.create(chat);
           let attachments: StoredFile[] | undefined;
@@ -266,6 +279,7 @@ export function createChats(ctx: ChatServices, store: EngineDeps['chats']): Chat
         // message is not delivered prematurely.
         return act(id, async (chat) => {
           const targets = await prepareMessage(request);
+          await checkEffort(chat.agent, chat.model, request.effort ?? chat.effort);
           // Two windows can submit the same choice. Check the log under the conversation lock before sending.
           if (request.replyTo !== undefined) {
             const events = await store.events(id, request.replyTo - 1);
@@ -282,8 +296,8 @@ export function createChats(ctx: ChatServices, store: EngineDeps['chats']): Chat
             }
           }
           const attachments = uploads?.length ? await store.saveAttachments(id, uploads) : undefined;
-          // The modified permission mode is applied starting from the next launched process.
-          if (applyPermission(chat, request) && procs.has(id)) save(chat);
+          // A running turn keeps its launch options. Apply changes on the next process.
+          if (applyOptions(chat, request) && procs.has(id)) save(chat);
           deliver(chat, request, targets, attachments);
         });
       },

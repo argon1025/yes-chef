@@ -1,5 +1,4 @@
 import { useRef, useState } from 'react';
-import type { PluginIndex } from '../../plugins/model';
 import type { TriggerDefinition } from '@yes-chef/core/api';
 import { useCreateTask, useList, useRefreshList, useTasks } from '../../api';
 import { errorText, useLanguage, useT } from '../../i18n';
@@ -7,20 +6,18 @@ import { formatDateTime } from '../../tasks/model';
 import { Alert, Badge, Button, Spinner, QueryStatus, Icons } from '../../ui';
 import { Dialog } from '../../ui/Dialog';
 import { filterRows, listRows } from './list';
-import { triggerTitle } from './triggers';
 import './list-dialog.css';
 
 interface ListDialogProps {
-  plugins: PluginIndex;
   batch?: boolean;
   workflowId: string;
-  /** A manual or Cron trigger with a list source (`from`) */
+  title: string;
   trigger: TriggerDefinition;
   onClose(): void;
 }
 
 /** A single pick starts a task immediately. In batch mode, only the footer submits the selection. */
-export function ListDialog({ workflowId, trigger, plugins, onClose, batch = false }: ListDialogProps) {
+export function ListDialog({ workflowId, title: dialogTitle, trigger, onClose, batch = false }: ListDialogProps) {
   const t = useT();
   const language = useLanguage();
   const list = useList(workflowId, trigger.id);
@@ -65,7 +62,7 @@ export function ListDialog({ workflowId, trigger, plugins, onClose, batch = fals
       open
       size="xl"
       bodyLayout="fit"
-      title={triggerTitle(t, trigger, plugins)}
+      title={dialogTitle}
       onClose={onClose}
       footer={
         rows.length > 0 && (

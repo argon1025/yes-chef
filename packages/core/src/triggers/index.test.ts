@@ -6,20 +6,16 @@ import type {
 } from '@yes-chef/workflow';
 import type { ValidateContext } from '../workflow/types.js';
 import { checkTrigger, kindOf, TRIGGER_KINDS } from './index.js';
-import type { TriggerCaller } from './types.js';
 
 const manual: TriggerDefinition = { id: 'm', on: 'manual' };
 const cli: TriggerDefinition = { id: 'c', on: 'cli' };
 const cron: TriggerDefinition = { id: 'daily', on: 'cron', cron: '0 9 * * *' };
 const from = { use: 'jira/my-issues' };
 
-const CALLERS: TriggerCaller[] = ['ui', 'cli', 'schedule'];
-const callersOf = (trigger: TriggerDefinition) =>
-  CALLERS.filter((caller) => kindOf(trigger).accepts(trigger, caller));
-
+const list: TriggerDefinition = { id: 'l', on: 'list', from };
 describe('TRIGGER_KINDS', () => {
   it('keeps one module per start mode', () => {
-    const ons: TriggerOn[] = ['manual', 'cron', 'cli'];
+    const ons: TriggerOn[] = ['manual', 'list', 'cron', 'cli'];
 
     expect(Object.keys(TRIGGER_KINDS).toSorted()).toEqual(ons.toSorted());
     for (const on of ons) expect(TRIGGER_KINDS[on].on).toBe(on);
@@ -27,18 +23,12 @@ describe('TRIGGER_KINDS', () => {
 
   it('returns the start mode module for kindOf', () => {
     expect(kindOf(cron)).toBe(TRIGGER_KINDS.cron);
-    expect(kindOf({ ...manual, from })).toBe(TRIGGER_KINDS.manual);
+    expect(kindOf(list)).toBe(TRIGGER_KINDS.list);
   });
 
   it('can be called only by periodic start modes', () => {
-    for (const trigger of [
-      manual,
-      cli,
-      cron,
-      { ...manual, from },
-      { ...cron, from },
-    ]) {
-      expect(kindOf(trigger).accepts(trigger, 'schedule')).toBe(
+    for (const trigger of [manual, cli, cron, list, { ...cron, from }]) {
+      expect(kindOf(trigger).caller === 'schedule').toBe(
         kindOf(trigger).schedule !== undefined,
       );
     }
@@ -47,17 +37,17 @@ describe('TRIGGER_KINDS', () => {
 
 describe('can be called', () => {
   it('directly triggered tasks only show the screen regardless of list presence', () => {
-    expect(callersOf(manual)).toEqual(['ui']);
-    expect(callersOf({ ...manual, from })).toEqual(['ui']);
+    expect(kindOf(manual).caller).toBe('ui');
+    expect(kindOf(list).caller).toBe('ui');
   });
 
   it('CLI calls only access CLI', () => {
-    expect(callersOf(cli)).toEqual(['cli']);
+    expect(kindOf(cli).caller).toBe('cli');
   });
 
-  it('Cron is called by app and can select from list in screen if available', () => {
-    expect(callersOf(cron)).toEqual(['schedule']);
-    expect(callersOf({ ...cron, from })).toEqual(['ui', 'schedule']);
+  it('Cron only accepts scheduled runs with or without a list', () => {
+    expect(kindOf(cron).caller).toBe('schedule');
+    expect(kindOf({ ...cron, from }).caller).toBe('schedule');
   });
 });
 

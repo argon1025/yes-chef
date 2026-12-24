@@ -164,7 +164,7 @@ it('keeps node and list source from deletion and immediately runs a new version 
   await engine.createWorkflow(
     's',
     workflow([pluginNode('n', 'other/echo')], {
-      triggers: [{ id: 't', on: 'manual', from: { use: 'demo/items' } }],
+      triggers: [{ id: 't', on: 'list', from: { use: 'demo/items' } }],
     }),
   );
   const blocked = engine.changePlugin(remove);
@@ -197,7 +197,7 @@ it('retains the original version on spec changes, load errors, index mismatches,
   await engine.createWorkflow(
     'w',
     workflow([pluginNode('n', 'demo/echo')], {
-      triggers: [{ id: 't', on: 'manual', from: { use: 'demo/items' } }],
+      triggers: [{ id: 't', on: 'list', from: { use: 'demo/items' } }],
     }),
   );
   const profile = await engine.createProfile({

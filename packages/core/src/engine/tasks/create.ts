@@ -5,7 +5,7 @@ import type { TaskRecord } from '../../records.js';
 import { kindOf } from '../../triggers/index.js';
 import { inputProblems } from '../../triggers/input.js';
 import { fixedItems, itemInput, selectItems, sourceKey } from '../../triggers/items.js';
-import type { TriggerCaller, ScheduledSelection } from '../../triggers/types.js';
+import type { ScheduledSelection } from '../../triggers/types.js';
 import type { TriggerDefinition, WorkflowDefinition } from '@yes-chef/workflow';
 import { record, type TaskContext } from './state.js';
 import { workflowLock, type WorkflowExecution } from '../runtime.js';
@@ -19,49 +19,24 @@ type TriggerContext = TaskContext & WorkflowExecution & { lists: Pick<EngineDeps
 
 type TriggerRequest =
   | ({ caller: 'ui'; uploads?: readonly Upload[] } & CreateTaskRequest)
-  | { caller: 'cli'; input: JsonValue }
+  | { caller: 'cli'; input: JsonValue; trigger?: string }
   | { caller: 'schedule'; trigger: string; selection?: ScheduledSelection };
-
-const accepts = (trigger: TriggerDefinition, caller: TriggerCaller) => kindOf(trigger).accepts(trigger, caller);
-
-type PrepareList = (
-  workflow: string,
-  definition: WorkflowDefinition,
-  trigger: TriggerDefinition,
-) => (() => Promise<void>) | undefined;
-
-export async function fireSchedule(ctx: TriggerContext, prepare: PrepareList, key: string) {
-  const [workflow, id] = key.split('/');
-  if (!workflow || !id) return;
-  // If a save operation overlaps, it starts with the saved definition. Task creation and external calls are
-  // performed after releasing the lock.
-  const start = await ctx.lock(workflowLock(workflow), async () => {
-    const read = await ctx.readDefinition(workflow);
-    if (!read.ok || ctx.signal.aborted) return;
-    const trigger = read.definition.triggers.find((t) => t.id === id);
-    if (!trigger || !accepts(trigger, 'schedule')) return;
-    if (trigger.from) return prepare(workflow, read.definition, trigger);
-    return async () => {
-      try {
-        await callTrigger(ctx, workflow, { caller: 'schedule', trigger: id });
-      } catch (error) {
-        ctx.log(`Cron job ${key} could not create a task.`, error);
-      }
-    };
-  });
-  await start?.();
-}
 
 function pickTrigger(workflow: string, definition: WorkflowDefinition, request: TriggerRequest): TriggerDefinition {
   const { caller } = request;
-  if (caller === 'cli') {
-    const first = definition.triggers.find((item) => accepts(item, caller));
+  if (request.trigger === undefined) {
+    const [first, second] = definition.triggers.filter((item) => kindOf(item).caller === caller);
     if (!first) {
       throw new CoreError(
         'FORBIDDEN',
         diagnostic('CLI_TRIGGER_MISSING', `Workflow ${workflow} has no CLI trigger.`, { workflow }),
       );
     }
+    if (second)
+      throw new CoreError(
+        'INVALID',
+        diagnostic('CLI_TRIGGER_REQUIRED', 'This workflow has multiple CLI triggers. Specify --trigger <trigger id>.'),
+      );
     return first;
   }
   const trigger = definition.triggers.find((item) => item.id === request.trigger);
@@ -71,12 +46,12 @@ function pickTrigger(workflow: string, definition: WorkflowDefinition, request: 
       diagnostic('TRIGGER_NOT_FOUND', `Trigger not found: ${request.trigger}`, { trigger: request.trigger }),
     );
   }
-  if (!accepts(trigger, caller)) {
+  if (kindOf(trigger).caller !== caller) {
     throw new CoreError(
       'FORBIDDEN',
       diagnostic(
         'TRIGGER_FORBIDDEN',
-        `Cannot invoke trigger ${trigger.id} (${trigger.on}) from ${caller === 'ui' ? 'the UI' : 'Cron'}.`,
+        `Cannot invoke trigger ${trigger.id} (${trigger.on}) from ${caller === 'ui' ? 'the UI' : caller === 'cli' ? 'the CLI' : 'Cron'}.`,
         { trigger: trigger.id, on: trigger.on, caller },
       ),
     );

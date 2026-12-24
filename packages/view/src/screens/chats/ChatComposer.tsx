@@ -10,6 +10,7 @@ import { workflowTitle } from '../../workflow';
 
 type Selection = Record<AgentOption, string>;
 interface ChatComposerProps {
+  initial?: { text: string; workflow: string };
   questionPending?: boolean;
   workflows: Targets;
   renderPreview(text: string): ReactNode;
@@ -28,6 +29,7 @@ interface ChatComposerProps {
 }
 
 export function ChatComposer({
+  initial,
   questionPending,
   workflows,
   suggest,
@@ -42,7 +44,7 @@ export function ChatComposer({
   ...status
 }: ChatComposerProps) {
   const t = useT();
-  const [draft, setDraft] = useState('');
+  const [draft, setDraft] = useState(initial?.text ?? '');
   const [files, setFiles] = useState<File[]>([]);
   const input = useRef<HTMLTextAreaElement>(null);
   useImperativeHandle(
@@ -53,7 +55,9 @@ export function ChatComposer({
     },
     [],
   );
-  const [targets, setTargets] = useState<ChatWorkflowRef[]>([]);
+  const [targets, setTargets] = useState<ChatWorkflowRef[]>(() =>
+    initial ? [{ id: initial.workflow, name: initial.workflow }] : [],
+  );
 
   // Keep the draft and workflow references while the card replaces the input.
   if (questionPending) {
@@ -97,11 +101,12 @@ export function ChatComposer({
     });
   const option = (key: AgentOption) => {
     if (!agent && !fixedModel) return null;
-    const { label, ...options } = agentOption(t, agent, key);
+    const { label, ...options } = agentOption(t, agent, key, selection.model);
     const value = selection[key];
+    if (key === 'effort' && !options.options.length && !value) return null;
     return (
       <OptionSelect
-        disabled={!agent || (key === 'model' && (fixedModel || !isUsable(agent)))}
+        disabled={status.sending || !agent || (key === 'model' && (fixedModel || !isUsable(agent)))}
         label={label}
         hint={optionHint}
         value={value}
@@ -124,10 +129,11 @@ export function ChatComposer({
       )}
       {agentField}
       {option('model')}
+      {option('effort')}
       {option('permission')}
     </>
   );
-  const top = !unavailableMessage && targets.length > 0 && (
+  const top = (!unavailableMessage || initial) && targets.length > 0 && (
     <TargetChips
       items={workflows.items}
       targets={targets}
@@ -138,7 +144,7 @@ export function ChatComposer({
     <Composer
       {...status}
       inputRef={input}
-      draft={unavailableMessage ? '' : draft}
+      draft={unavailableMessage && !initial ? '' : draft}
       onDraft={setDraft}
       files={files}
       onFiles={setFiles}

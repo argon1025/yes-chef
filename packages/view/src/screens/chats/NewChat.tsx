@@ -2,33 +2,21 @@ import type { ChatMessageRequest, AgentInfo } from '@yes-chef/core/api';
 import { useId, useState, useRef } from 'react';
 import { useAgents, useCreateChat } from '../../api';
 import { useT } from '../../i18n';
-import { isRecord } from '../../json';
-import { navigate } from '../../router';
+import { navigate, type WorkflowDraft } from '../../router';
 import { Icons } from '../../ui';
 import { renderMarkdownPreview } from '../../ui/MarkdownText';
 import { AgentSelect, ChatComposer } from './ChatComposer';
 import { useTargets } from './Targets';
 import { AgentRefresh, isUsable } from '../../forms';
-
-const LAST_MODEL = 'yes-chef.assistant.last-model';
-
-function lastSelection() {
-  try {
-    const saved: unknown = JSON.parse(localStorage.getItem(LAST_MODEL) ?? 'null');
-    if (isRecord(saved) && typeof saved.agent === 'string' && typeof saved.model === 'string') {
-      return { agent: saved.agent, model: saved.model, permission: '' };
-    }
-  } catch {
-    // A malformed or unavailable browser cache should not block a new chat.
-  }
-}
+import { lastEffort, lastSelection, rememberEffort, rememberModel } from './preferences';
 
 function initialSelection(agent?: AgentInfo) {
   const model = agent?.models.find((item) => item.default) ?? agent?.models[0];
-  return { agent: agent?.id ?? '', model: model?.id ?? '', permission: '' };
+  const effort = agent && model?.efforts?.length ? lastEffort(agent.id, model.id) : '';
+  return { agent: agent?.id ?? '', model: model?.id ?? '', effort, permission: '' };
 }
 
-export function NewChat() {
+export function NewChat({ draft }: { draft?: WorkflowDraft }) {
   const t = useT();
   const agents = useAgents();
   const suggest = useRef<(example: string) => void>(null);
@@ -40,25 +28,23 @@ export function NewChat() {
   const agent =
     available.find((item) => item.id === picked?.agent) ??
     available.find((item) => item.id === 'claude' || item.id === 'codex');
-  const options =
-    picked && agent?.id === picked.agent && agent.models.some((model) => model.id === picked.model)
-      ? picked
-      : initialSelection(agent);
+  const selected = picked && agent?.id === picked.agent && agent.models.some((model) => model.id === picked.model);
+  const choice = selected ? picked : initialSelection(agent);
+  const levels = agent?.models.find((model) => model.id === choice.model)?.efforts;
+  const options = { ...choice, effort: levels?.includes(choice.effort) ? choice.effort : '' };
   const ready = !!options.model;
   function choose(next: typeof options) {
-    setPicked(next);
-    if (!next.model || (next.agent === options.agent && next.model === options.model)) return;
-    try {
-      localStorage.setItem(LAST_MODEL, JSON.stringify({ agent: next.agent, model: next.model }));
-    } catch {
-      // Keep the selection in this conversation when storage is disabled.
-    }
+    const changedModel = next.agent !== options.agent || next.model !== options.model;
+    setPicked(changedModel ? { ...next, effort: lastEffort(next.agent, next.model) } : next);
+    if (!next.model || (!changedModel && next.effort === options.effort)) return;
+    rememberModel(next.agent, next.model);
+    if (!changedModel) rememberEffort(next.agent, next.model, next.effort);
   }
 
   function send(message: ChatMessageRequest & { files: readonly File[] }, onSent: () => void) {
     if (!ready) return;
-    const { agent, model, permission } = options;
-    const request = { ...message, agent, model, permission: permission || undefined };
+    const { agent, model, effort, permission } = options;
+    const request = { ...message, agent, model, effort: effort || undefined, permission: permission || undefined };
     create.mutate(request, {
       onSuccess: (chat) => {
         onSent();
@@ -76,6 +62,14 @@ export function NewChat() {
       </div>
       <div className="ch-column flex shrink-0 flex-col gap-2.5 px-5 pb-3.5">
         <ChatComposer
+          initial={
+            draft
+              ? {
+                  text: t(draft.mode === 'recover' ? 'screen.chat.recoverPrompt' : 'screen.chat.repairPrompt'),
+                  workflow: draft.workflow,
+                }
+              : undefined
+          }
           renderPreview={renderMarkdownPreview}
           workflows={workflows}
           suggest={suggest}

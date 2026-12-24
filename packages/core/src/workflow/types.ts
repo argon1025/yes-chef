@@ -36,10 +36,16 @@ export interface ProfileRef {
   problem?: Diagnostic;
 }
 
+export interface AgentCatalog {
+  name: string;
+  models: readonly { id: string; efforts?: readonly string[] }[];
+  error?: Diagnostic;
+}
+
 export interface ValidateContext {
   agents: string[];
   /** Validate against the last query result without calling the adapter on save. */
-  agentInfo?: ReadonlyMap<string, { name: string; models: readonly { id: string }[]; error?: Diagnostic }>;
+  agentInfo?: ReadonlyMap<string, AgentCatalog>;
   pluginNodes: PluginNodeShape[];
   pluginSources: PluginSourceShape[];
   profiles: ProfileRef[];
@@ -64,6 +70,8 @@ export interface StoredWorkflow {
 export interface WorkflowRepo {
   list(): Promise<StoredWorkflow[]>;
   get(id: string): Promise<StoredWorkflow | null>;
+  /** Explicit recovery read, even if JSON parsing or schema validation fails. */
+  getSource(id: string): Promise<string | null>;
   save(id: string, definition: WorkflowDefinition): Promise<void>;
   remove(id: string): Promise<void>;
 }

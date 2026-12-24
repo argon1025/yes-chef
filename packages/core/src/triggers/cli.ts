@@ -5,8 +5,4 @@ import type { TriggerKind } from './types.js';
  * can be started this way, and a CLI trigger has no list. Integrations such as Telegram do not use this path. They
  * provide a data source that Cron checks.
  */
-export const cliKind: TriggerKind = {
-  on: 'cli',
-  accepts: (_trigger, caller) => caller === 'cli',
-  resolveInput: (_trigger, input) => input,
-};
+export const cliKind: TriggerKind = { on: 'cli', caller: 'cli', resolveInput: (_trigger, input) => input };

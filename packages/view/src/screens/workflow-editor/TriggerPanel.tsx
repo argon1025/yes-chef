@@ -4,6 +4,7 @@ import type * as Api from '@yes-chef/core/api';
 import { useState } from 'react';
 import {
   triggerNodes,
+  cliCommand,
   schemaTypeLabel,
   TRIGGER_KINDS,
   triggerCaption,
@@ -21,7 +22,7 @@ import { fitsKind, valueKind } from './value';
 import { ScheduleField } from './ScheduleField';
 import { SchemaEditor, schemaExample } from './SchemaEditor';
 
-const modeIcons = { manual: Icons.MousePointerClick, cron: Icons.Clock3, cli: Icons.Terminal };
+const modeIcons = { manual: Icons.Keyboard, list: Icons.ListChecks, cron: Icons.CalendarClock, cli: Icons.Terminal };
 
 export const triggerDomId = (id: string) => `editor-trigger-${id}`;
 export const blockFieldDomId = (field: 'title' | 'input' | 'triggers') => `editor-start-${field}`;
@@ -34,7 +35,7 @@ export function AddTriggerButton({ onAdd }: { onAdd(on: Api.TriggerOn): void }) 
       labelIcon={<Icons.Plus size={14} />}
       items={TRIGGER_KINDS.map((on) => {
         const Icon = modeIcons[on];
-        return { label: t(`triggerOn.${on}`), icon: <Icon size={15} />, onSelect: () => onAdd(on) };
+        return { label: t(`triggerType.${on}`), icon: <Icon size={15} />, onSelect: () => onAdd(on) };
       })}
     />
   );
@@ -253,7 +254,7 @@ function TriggerCard({ domId, workflowId, problems, onClose, ...fields }: CardPr
               const Icon = modeIcons[on];
               return {
                 value: on,
-                title: t(`triggerOn.${on}`),
+                title: t(`triggerType.${on}`),
                 description: t(`trigger.mode.${on}`),
                 icon: <Icon size={18} />,
               };
@@ -266,44 +267,46 @@ function TriggerCard({ domId, workflowId, problems, onClose, ...fields }: CardPr
           {trigger.on === 'cli' ? (
             <p className="w-hint">
               {t('screen.editor.trigger.cliHint')}{' '}
-              <code className="w-mono">yes-chef trigger {workflowId ?? 'ID'} &lt; input.json</code>
+              <code className="w-mono">
+                {cliCommand(
+                  workflowId ?? 'ID',
+                  definition.triggers.filter((t) => t.on === 'cli').length > 1 ? trigger.id : undefined,
+                )}{' '}
+                &lt; input.json
+              </code>
               {workflowId === undefined ? <span className="block">{t('screen.editor.trigger.cliIdLater')}</span> : null}
             </p>
-          ) : (
+          ) : cron ? (
             <>
-              {cron ? (
-                <ScheduleField
-                  value={trigger.cron ?? ''}
-                  onChange={(cron) => edit({ ...trigger, cron })}
-                  note={note('cron')}
-                />
-              ) : null}
+              <ScheduleField
+                value={trigger.cron ?? ''}
+                onChange={(cron) => edit({ ...trigger, cron })}
+                note={note('cron')}
+              />
               <ChoiceCardGroup
                 label={t('screen.editor.trigger.inputFrom')}
                 options={[
                   {
                     value: 'single',
-                    title: t(cron ? 'trigger.inputFrom.fixed' : 'trigger.inputFrom.field'),
-                    description: t(cron ? 'screen.editor.trigger.fixedHint' : 'screen.editor.trigger.manualHint'),
-                    icon: cron ? <Icons.Pin size={18} /> : <Icons.SquarePen size={18} />,
+                    title: t('trigger.inputFrom.fixed'),
+                    description: t('screen.editor.trigger.fixedHint'),
+                    icon: <Icons.Pin size={18} />,
                   },
                   {
                     value: 'list',
-                    title: t(cron ? 'screen.editor.trigger.inputFrom.each' : 'trigger.inputFrom.pick'),
-                    description: t(cron ? 'screen.editor.trigger.listHint' : 'screen.editor.trigger.pickHint'),
+                    title: t('screen.editor.trigger.inputFrom.each'),
+                    description: t('screen.editor.trigger.listHint'),
                     icon: <Icons.ListChecks size={18} />,
                   },
                 ]}
                 value={from === undefined ? 'single' : 'list'}
                 onChange={(value) => changeMode(ops.setTriggerListed(trigger, value === 'list'))}
               />
-              {from !== undefined ? (
-                <ListFields {...fields} update={edit} from={from} />
-              ) : cron ? (
-                <FixedInput {...fields} update={edit} />
-              ) : null}
+              {from ? <ListFields {...fields} update={edit} from={from} /> : <FixedInput {...fields} update={edit} />}
             </>
-          )}
+          ) : trigger.on === 'list' ? (
+            <ListFields {...fields} update={edit} from={from ?? ops.newSource('values')} />
+          ) : null}
         </div>
       </div>
     </section>

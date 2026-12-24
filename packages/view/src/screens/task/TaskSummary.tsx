@@ -5,6 +5,7 @@ import { stateCaption, stateDetail, stateLabel, stateTone } from '../../status';
 import { TaskStateIcon } from '../../tasks';
 import { formatDateTime, formatDuration, taskTriggerText } from '../../tasks/model';
 import { Badge, Icons } from '../../ui';
+import { StepField, StepFields } from './StepCard';
 import type { Step } from './steps';
 
 interface TaskSummaryProps {
@@ -22,7 +23,7 @@ export function TaskSummary({ task, children, close, step, live }: TaskSummaryPr
   const detail = stateDetail(t, task);
   const agent =
     step.type === 'agent' &&
-    [step.agent, step.model, step.continued && t('task.sessionContinue')].filter(Boolean).join(' · ');
+    [step.agent, step.model, step.effort, step.continued && t('task.sessionContinue')].filter(Boolean).join(' · ');
   const duration = step.record && Date.parse(step.record.endedAt) - Date.parse(step.record.startedAt);
   return (
     <>
@@ -54,44 +55,27 @@ export function TaskSummary({ task, children, close, step, live }: TaskSummaryPr
             </p>
           )}
           {expanded && (
-            <dl>
-              <dt>{t('task.statusChange')}</dt>
-              <dd>
+            <StepFields>
+              <StepField label={t('task.statusChange')}>
                 <Badge tone={stateTone(task)} title={stateLabel(t, task)}>
                   <TaskStateIcon task={task} />
                   {stateCaption(t, task)}
                 </Badge>
-              </dd>
-              <dt>{t(live && task.status !== 'finished' ? 'task.currentStep' : 'task.selectedStep')}</dt>
-              <dd>
+              </StepField>
+              <StepField label={t(live && task.status !== 'finished' ? 'task.currentStep' : 'task.selectedStep')}>
                 {step.name || t('task.taskStart')}
                 {step.round ? ' · ' + t('results.round', { number: step.round }) : ''}
-              </dd>
-              {agent && (
-                <>
-                  <dt>{t('nodeType.agent')}</dt>
-                  <dd className="text-balance break-keep">{agent}</dd>
-                </>
-              )}
-              {step.type && !agent && (
-                <>
-                  <dt>{t('task.node')}</dt>
-                  <dd>{t(`nodeType.${step.type}`)}</dd>
-                </>
-              )}
+              </StepField>
+              {agent && <StepField label={t('nodeType.agent')}>{agent}</StepField>}
+              {step.type && !agent && <StepField label={t('task.node')}>{t(`nodeType.${step.type}`)}</StepField>}
               {duration !== undefined && duration >= 1000 && (
-                <>
-                  <dt>{t('task.stepDuration')}</dt>
-                  <dd>{formatDuration(duration, t)}</dd>
-                </>
+                <StepField label={t('task.stepDuration')}>{formatDuration(duration, t)}</StepField>
               )}
-              <dt>{t('trigger.on')}</dt>
-              <dd>{taskTriggerText(task.trigger, t)}</dd>
-              <dt>{t('task.createdAt')}</dt>
-              <dd>
+              <StepField label={t('trigger.on')}>{taskTriggerText(task.trigger, t)}</StepField>
+              <StepField label={t('task.createdAt')}>
                 <time dateTime={task.createdAt}>{formatDateTime(task.createdAt, language)}</time>
-              </dd>
-            </dl>
+              </StepField>
+            </StepFields>
           )}
         </div>
       )}

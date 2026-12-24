@@ -19,7 +19,7 @@ export type Location =
 
 /** A location identifies the part being discussed. The producer still submits its complete result. */
 export type FeedbackTarget = { ref: ValueRef; location?: Location; message: string };
-export type RoundInput = { instruction?: string; targets?: FeedbackTarget[]; data?: JsonValue };
+export type RoundInput = { instruction?: string; targets?: FeedbackTarget[] };
 
 /** Neither action can supply a result or override a producer's schema. */
 export type ReviewDecision = { action: 'finish' } | { action: 'repeat'; input: RoundInput };

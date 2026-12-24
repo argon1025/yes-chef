@@ -12,7 +12,8 @@ import { NodeIcon } from './NodeIcon';
 
 /** To be drawn beneath the node. Pass context down instead of injecting a function into node data. */
 export type RenderBelow = (block: { id: string; name: string }) => ReactNode;
-export const BelowContext = createContext<RenderBelow | undefined>(undefined);
+export type RenderTrigger = (id: string) => ReactNode;
+export const ContentContext = createContext<{ renderBelow?: RenderBelow; renderTrigger?: RenderTrigger }>({});
 
 interface AddControl {
   /** `trigger` is the pressed `+` button. Opens a selection panel beside it, and returns focus upon closing. */
@@ -57,10 +58,20 @@ function AddButton({ output, slot, label, top }: { top?: number; output: Output;
 
 export function GraphNode({ id, type: flowType, data, selected, isConnectable, draggable }: NodeProps<FlowNode>) {
   const t = useT();
-  const renderBelow = useContext(BelowContext);
+  const { renderBelow, renderTrigger } = useContext(ContentContext);
   const { node, mark, card, free, session } = data;
   const name = node ? nodeName(node) : data.title;
   const [details, setDetails] = useState(false);
+  if (flowType === 'trigger' && !draggable && renderTrigger) {
+    return (
+      <div className="yc-node" style={{ width: NODE_WIDTH }} data-type="trigger" data-mark={mark}>
+        <div className="yc-node-box">
+          {renderTrigger(id)}
+          <Handle type="source" position={Position.Right} isConnectable={false} />
+        </div>
+      </div>
+    );
+  }
   // Editable nodes use the entire card for selection and dragging. This includes non-connectable triggers.
   const showDetails = !draggable;
   const start = flowType === 'start';

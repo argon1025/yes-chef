@@ -159,7 +159,21 @@ describe('retrieves Codex list', () => {
     await setImmediate();
     respond('model/list', {
       data: [
-        { id: 'id', model: 'small', displayName: 'Small', isDefault: true },
+        {
+          id: 'id',
+          model: 'small',
+          displayName: 'Small',
+          isDefault: true,
+          defaultReasoningEffort: 'low',
+          supportedReasoningEfforts: [
+            { reasoningEffort: 'low' },
+            { reasoningEffort: 'persistent' },
+            { reasoningEffort: 'low' },
+            { reasoningEffort: ' ' },
+            { reasoningEffort: 'default' },
+            null,
+          ],
+        },
         { model: 'hidden', hidden: true },
         { model: 'default' },
       ],
@@ -169,7 +183,7 @@ describe('retrieves Codex list', () => {
     expect(messages.at(-1)?.params).toMatchObject({ cursor: 'next' });
     respond('model/list', { data: [{ model: 'large' }] });
     expect(await list).toEqual([
-      { id: 'small', label: 'Small' },
+      { id: 'small', label: 'Small', efforts: ['low', 'persistent'] },
       { id: 'large', label: 'large' },
     ]);
     expect(messages.map((x) => x.method)).toEqual([
@@ -670,6 +684,111 @@ describe('runs Codex', () => {
         },
       ]);
     }
+  });
+
+  it.each([undefined, 'high'])(
+    'sends only explicit effort on fresh and resumed turns (%s)',
+    async (effort) => {
+      for (const resumeSessionId of [undefined, 't']) {
+        const t = setup();
+        const run = await t.turn({ effort, resumeSessionId });
+        const turn = t.messages.find((m) => m.method === 'turn/start')!;
+        if (effort) expect(turn.params).toMatchObject({ effort });
+        else expect(turn.params).not.toHaveProperty('effort');
+        run.send('follow up');
+        await setImmediate();
+        expect(t.messages.at(-1)?.method).toBe('turn/steer');
+        expect(t.messages.at(-1)?.params).not.toHaveProperty('effort');
+        t.respond('turn/steer');
+        run.close();
+      }
+    },
+  );
+
+  const toolRequest = {
+    mode: 'form',
+    serverName: 'tracker',
+    message: 'Run search?',
+    requestedSchema: { type: 'object', properties: {} },
+    _meta: {
+      codex_approval_kind: 'mcp_tool_call',
+      tool_name: 'search',
+      tool_params: { project: 'demo' },
+      persist: ['session', 'always'],
+    },
+  };
+
+  it.each([true, false])(
+    'asks for one MCP call without persisting the choice (allow %s)',
+    async (allow) => {
+      const t = setup();
+      const run = await t.turn();
+      t.onApproval.mockResolvedValueOnce(allow);
+      t.notify('mcpServer/elicitation/request', toolRequest, 600);
+      await setImmediate();
+      expect(t.onApproval).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          tool: 'tracker.search',
+          input: { message: 'Run search?', arguments: { project: 'demo' } },
+        }),
+      );
+      expect(t.messages.at(-1)).toEqual({
+        id: 600,
+        result: {
+          action: allow ? 'accept' : 'decline',
+          content: allow ? {} : null,
+          _meta: null,
+        },
+      });
+      run.close();
+    },
+  );
+
+  it('does not turn URL, data entry or unrelated MCP forms into tool grants', async () => {
+    const t = setup();
+    const run = await t.turn();
+    const invalid = [
+      { mode: 'url', url: 'https://example.org' },
+      { mode: 'openai/userVerification' },
+      { _meta: null },
+      { _meta: { ...toolRequest._meta, codex_approval_kind: 'browser_auth' } },
+      { _meta: { ...toolRequest._meta, codex_requires_user_input: true } },
+      {
+        requestedSchema: {
+          type: 'object',
+          properties: { email: { type: 'string' } },
+        },
+      },
+    ];
+    for (const [id, patch] of invalid.entries()) {
+      t.notify(
+        'mcpServer/elicitation/request',
+        { ...toolRequest, ...patch },
+        id,
+      );
+      await setImmediate();
+      expect(t.messages.at(-1)).toEqual({
+        id,
+        result: { action: 'decline', content: null, _meta: null },
+      });
+    }
+    expect(t.onApproval).not.toHaveBeenCalled();
+    expect(t.onQuestion).not.toHaveBeenCalled();
+    run.close();
+  });
+
+  it('withdraws an MCP approval when Codex cancels it', async () => {
+    const t = setup();
+    const run = await t.turn();
+    const pending = Promise.withResolvers<boolean>();
+    t.onApproval.mockReturnValueOnce(pending.promise);
+    t.notify('mcpServer/elicitation/request', toolRequest, 'approval');
+    t.notify('serverRequest/resolved', { requestId: 'approval' });
+    expect(t.onApproval.mock.calls[0]?.[0].signal.aborted).toBe(true);
+    pending.resolve(true);
+    await setImmediate();
+    expect(t.messages.some((m) => m.id === 'approval')).toBe(false);
+    run.close();
   });
 
   it('approves only once and cancels pending approvals on retraction and termination', async () => {

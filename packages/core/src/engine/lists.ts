@@ -1,3 +1,4 @@
+import { cronFailure, type ScheduledRun } from './cron.js';
 import { problems } from './problems.js';
 import { prompts } from '../prompts/index.js';
 import type { ScheduledSelection } from '../triggers/types.js';
@@ -6,7 +7,6 @@ import { CoreError, errorMessage, diagnostic, type Diagnostic } from '../errors.
 import { defined, parseJson } from '../json.js';
 import { notifyContent } from '../nodes/notify.js';
 import { pluginOutput } from '../nodes/plugin.js';
-import { kindOf } from '../triggers/index.js';
 import { inputProblems } from '../triggers/input.js';
 import { fixedItems, itemInput, newItems, parseItems, sourceKey } from '../triggers/items.js';
 import { validateValue } from '../json-schema.js';
@@ -22,7 +22,7 @@ interface Load {
   workflow: string;
   trigger: string;
   from: W.ItemSource;
-  scheduled: boolean;
+  run?: ScheduledRun;
   source: string;
   cancel?: () => void;
 }
@@ -93,7 +93,7 @@ export function createLists(ctx: ListServices, schedule: Schedule) {
   async function save(load: Load, items: W.ListItem[], trigger: W.TriggerDefinition, definition: W.WorkflowDefinition) {
     const { workflow } = load;
     const previous = await store.get(workflow, trigger.id);
-    const scheduled = load.scheduled && kindOf(trigger).accepts(trigger, 'schedule');
+    const scheduled = !!load.run;
     const { source } = load;
     const seen = previous?.seenSource === source ? previous.seen : undefined;
     const selected = !scheduled
@@ -106,8 +106,7 @@ export function createLists(ctx: ListServices, schedule: Schedule) {
       const error = itemError(selected, definition.input, trigger);
       if (error) throw new CoreError('INVALID', error);
     }
-    // Only scheduled fetches update `seen`. A manual refresh must not change the baseline Cron uses to find new
-    // items.
+    // Only Cron keeps a baseline. A list selection uses its own cached items.
     await store.set(workflow, trigger.id, {
       ...previous,
       items,
@@ -118,11 +117,11 @@ export function createLists(ctx: ListServices, schedule: Schedule) {
   }
 
   // Declaration and delivery must check the same live source, input schema and item bindings.
-  async function latestTrigger({ workflow, trigger: id, source }: Load) {
+  async function latestTrigger({ workflow, trigger: id, source, run }: Load) {
     const read = await ctx.readDefinition(workflow);
     if (!read.ok) return { ok: false as const, error: read.error, from: undefined };
     const trigger = read.definition.triggers.find((t) => t.id === id);
-    if (!trigger?.from || sourceKey(trigger.from) !== source) {
+    if (!trigger?.from || trigger.on !== (run ? 'cron' : 'list') || sourceKey(trigger.from) !== source) {
       return { ok: false as const, error: problems.listChanged(workflow, id), from: trigger?.from };
     }
     return { ok: true as const, definition: read.definition, trigger, from: trigger.from };
@@ -148,21 +147,34 @@ export function createLists(ctx: ListServices, schedule: Schedule) {
       if (failure === undefined) states.delete(key);
       else states.set(key, { status: 'error', error: failure, source });
       if (latest.from && !ctx.signal.aborted) await publish(load, latest.from);
-      return { items, batch: latest.ok && latest.definition.taskMode === 'batch' };
+      return {
+        items,
+        batch: latest.ok && latest.definition.taskMode === 'batch',
+        failure: latest.ok ? failure : latest.error,
+      };
     });
     // Task creation also uses workflowLock, so it starts after the list is saved.
-    if (!opening?.items.length) return;
-    const { items, batch } = opening;
+    if (!opening) return;
+    const { items, batch, failure } = opening;
+    if (failure) return load.run?.finish({ kind: 'failed', error: failure, created: 0, failed: 1 });
+    if (!items.length) return load.run?.finish({ kind: 'completed', created: 0 });
+    let created = 0;
+    let failed = 0;
+    let firstError: unknown;
     // Keep the same snapshot for all tasks even if another fetch completes in the meantime.
     for (const group of batch ? [items] : items.map((item) => [item])) {
       if (ctx.signal.aborted) return;
       try {
         await schedule(workflow, trigger, { items: group, batch, source });
+        created++;
       } catch (error) {
+        failed++;
+        firstError ??= error;
         const target = batch ? 'the batch' : 'item ' + group[0]!.id;
         ctx.log(`Cron job ${key} could not create a task for ${target}.`, error);
       }
     }
+    await load.run?.finish(failed ? cronFailure(firstError, created, failed) : { kind: 'completed', created });
     // If the source changes during task creation, do not overwrite the new screen with the previous list.
     await ctx.lock(workflowLock(workflow), async () => {
       const latest = await latestTrigger(load);
@@ -203,6 +215,11 @@ export function createLists(ctx: ListServices, schedule: Schedule) {
   ) {
     const adapter = ctx.agents.get(source.agent);
     if (!adapter) return finish(load, { error: problems.unknownAgent(source.agent) });
+    if (source.effort) {
+      const error = await ctx.agents.checkEffort(source.agent, source.model, source.effort);
+      if (!current(load)) return;
+      if (error) return finish(load, { error });
+    }
     const cwd = await store.prepareWorkspace(load.workflow, load.trigger);
     if (!current(load)) return;
     const run = ctx.newId('run');
@@ -227,6 +244,7 @@ export function createLists(ctx: ListServices, schedule: Schedule) {
       scope: { run, runKind: 'list' },
       cwd,
       model: source.model,
+      effort: source.effort,
       permissionMode: source.permission,
     });
     if (error !== undefined) return finish(load, { error });
@@ -243,27 +261,31 @@ export function createLists(ctx: ListServices, schedule: Schedule) {
 
   // The caller aggregates duplicate requests within workflowLock, and the returned function executes after
   // releasing the lock.
-  function prepare(workflow: string, definition: W.WorkflowDefinition, trigger: W.TriggerDefinition, scheduled = true) {
+  function prepare(
+    workflow: string,
+    definition: W.WorkflowDefinition,
+    trigger: W.TriggerDefinition,
+    run?: ScheduledRun,
+  ) {
     if (!trigger.from || ctx.signal.aborted) return;
     const key = triggerKey(workflow, trigger.id);
     const source = sourceKey(trigger.from);
     const prev = states.get(key);
     if (prev?.status === 'fetching') {
-      if (prev.source === source) {
-        prev.scheduled ||= scheduled;
-        return;
-      }
+      if (!run && !prev.run && prev.source === source) return;
       prev.cancel?.();
+      const superseded = prev.run;
+      if (superseded)
+        ctx.background('list:' + key, () =>
+          superseded.finish({
+            kind: 'failed',
+            created: 0,
+            failed: 1,
+            error: problems.listChanged(workflow, trigger.id),
+          }),
+        );
     }
-    const load: Load = {
-      status: 'fetching',
-      key,
-      source,
-      workflow,
-      trigger: trigger.id,
-      from: trigger.from,
-      scheduled,
-    };
+    const load: Load = { status: 'fetching', key, source, workflow, trigger: trigger.id, from: trigger.from, run };
     states.set(key, load);
     return () => begin(load, definition, trigger);
   }
@@ -296,12 +318,12 @@ export function createLists(ctx: ListServices, schedule: Schedule) {
     const read = async () => {
       const definition = await ctx.requireDefinition(workflow);
       const trigger = definition.triggers.find((t) => t.id === id);
-      if (!trigger?.from)
+      if (!trigger?.from || (trigger.on !== 'list' && (refresh || trigger.on !== 'cron')))
         throw new CoreError(
           'NOT_FOUND',
           diagnostic('LIST_NOT_FOUND', `No list trigger found at ${workflow}/${id}.`, { workflow, trigger: id }),
         );
-      return { from: trigger.from, start: refresh ? prepare(workflow, definition, trigger, false) : undefined };
+      return { from: trigger.from, start: refresh ? prepare(workflow, definition, trigger) : undefined };
     };
     const { from, start } = await (refresh ? ctx.lock(workflowLock(workflow), read) : read());
     await start?.();

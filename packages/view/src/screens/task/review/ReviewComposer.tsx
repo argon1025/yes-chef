@@ -1,38 +1,57 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { isSendKey } from '../../../conversation';
+import { useLayoutEffect, useRef, type ReactNode } from 'react';
+import { ComposerBox, isSendKey } from '../../../conversation';
 import { useT } from '../../../i18n';
-import { IconButton, Icons, Textarea } from '../../../ui';
+import { IconButton, Icons } from '../../../ui';
+import { renderMarkdownPreview } from '../../../ui/MarkdownText';
 import { matches, shortNameOf, type Source } from '../results/source';
 import { discard, type FeedbackDraft } from './model';
 
 interface Props {
   draft: FeedbackDraft;
   items: Source[];
-  invalid: boolean;
   change(next: FeedbackDraft): void;
   select(index: number): void;
   send?(): void;
   children?: ReactNode;
 }
 
-export function ReviewComposer({ draft, items, invalid, change, select, send, children }: Props) {
+export function ReviewComposer({ draft, items, change, select, send, children }: Props) {
   const t = useT();
-  const [extra, showExtra] = useState(false);
   const strip = useRef<HTMLDivElement>(null);
-  const { targets, active, instruction, data, source: current } = draft;
+  const { targets, active, instruction, source: current } = draft;
   const previousSize = useRef(targets.length);
-  const expanded = invalid || extra;
   useLayoutEffect(() => {
     const added = targets.length > previousSize.current;
     previousSize.current = targets.length;
     const index = active ?? (added ? targets.length - 1 : targets.findIndex((target) => matches(target.ref, current)));
     strip.current?.children[index]?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
   }, [active, current, targets]);
-  if (!send && !targets.length && !instruction && !data) return null;
+  if (!send && !targets.length && !instruction) return null;
 
   return (
-    <div className="rv-dock w-scroll" data-readonly={!send}>
-      <div className="w-composer-box">
+    <div className="rv-dock td-step-dock td-input-dock w-scroll" data-readonly={!send}>
+      <ComposerBox
+        compact
+        editor={
+          send
+            ? {
+                rows: 1,
+                'aria-label': t('review.message'),
+                placeholder: t('review.messageHint'),
+                value: instruction,
+                renderPreview: renderMarkdownPreview,
+                onChange: (instruction) => change({ ...draft, instruction }),
+                onKeyDown: (event) => {
+                  if (instruction.trim() && isSendKey(event.nativeEvent)) {
+                    event.preventDefault();
+                    send();
+                  }
+                },
+                toolbarEnd: children,
+              }
+            : undefined
+        }
+      >
         {targets.length > 0 && (
           <div
             ref={strip}
@@ -68,7 +87,7 @@ export function ReviewComposer({ draft, items, invalid, change, select, send, ch
                       label={t('review.removeChip', { name: label })}
                       onClick={() => change(discard(draft, index))}
                     >
-                      <Icons.X />
+                      <Icons.X size={12} />
                     </IconButton>
                   )}
                 </span>
@@ -76,52 +95,8 @@ export function ReviewComposer({ draft, items, invalid, change, select, send, ch
             })}
           </div>
         )}
-        {send ? (
-          <>
-            <textarea
-              className="w-composer-input w-scroll"
-              rows={1}
-              aria-label={t('review.message')}
-              placeholder={t('review.messageHint')}
-              value={instruction}
-              onChange={(e) => change({ ...draft, instruction: e.target.value })}
-              onKeyDown={(e) => {
-                if (instruction.trim() && isSendKey(e.nativeEvent)) {
-                  e.preventDefault();
-                  send();
-                }
-              }}
-            />
-            {expanded && (
-              <Textarea
-                label={t('review.requestData')}
-                className="rv-data font-mono"
-                rows={3}
-                value={data}
-                error={invalid ? t('results.invalid') : undefined}
-                onChange={(e) => change({ ...draft, data: e.target.value })}
-              />
-            )}
-            <div className="rv-bar">
-              <IconButton
-                label={t('review.requestData')}
-                aria-expanded={expanded}
-                className="rv-extra"
-                data-filled={!!data.trim()}
-                onClick={() => showExtra(!extra)}
-              >
-                <Icons.Braces />
-              </IconButton>
-              {children}
-            </div>
-          </>
-        ) : (
-          <>
-            {instruction && <p className="w-scroll">{instruction}</p>}
-            {data && <pre className="cp-raw w-scroll">{data}</pre>}
-          </>
-        )}
-      </div>
+        {!send && instruction && <p className="w-scroll">{instruction}</p>}
+      </ComposerBox>
     </div>
   );
 }

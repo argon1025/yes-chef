@@ -1,7 +1,9 @@
 import type { UserQuestion } from '@yes-chef/core/api';
-import { useId, useState } from 'react';
+import { useContext, useId, useState } from 'react';
 import { errorText, useT } from '../i18n';
-import { Button, Icons, Select } from '../ui';
+import { Button, Select } from '../ui';
+import { ConversationLayout, RequestPanel } from './ConversationLayout';
+import { ChoiceGroup } from './ChoiceGroup';
 
 interface Props {
   questions: UserQuestion[];
@@ -18,21 +20,56 @@ interface Draft {
 
 export function QuestionCard({ questions, pending, error, skip, submit }: Props) {
   const t = useT();
+  const { compactChoices } = useContext(ConversationLayout);
   const id = useId();
   const [drafts, setDrafts] = useState<Draft[]>(() => questions.map(() => ({ selected: [], text: '' })));
   const answers = drafts.map(({ selected, text }) => (text.trim() ? [...new Set([...selected, text])] : selected));
   const update = (index: number, draft: Draft) => setDrafts(drafts.with(index, draft));
 
   return (
-    <section className="td-approval min-w-0" data-tone="blue" aria-label={t('task.question')}>
-      <header className="mb-2 flex items-center gap-2 font-medium text-(--tone)">
-        <Icons.MessageCircleQuestionMark size={15} />
-        {t('task.question')}
-      </header>
+    <RequestPanel
+      actions={
+        <>
+          {!error && questions.length > 1 && (
+            <span className="mr-auto text-w-sm text-w-fg-2" aria-live="polite">
+              {t('task.question.progress', { done: answers.filter((a) => a.length).length, total: questions.length })}
+            </span>
+          )}
+          {error ? (
+            <p role="alert" className="w-inline-error mt-0 mr-auto">
+              {errorText(t, error)}
+            </p>
+          ) : null}
+          {skip && (
+            <Button variant="quiet" disabled={pending} onClick={skip}>
+              {t('task.question.skip')}
+            </Button>
+          )}
+          <Button
+            variant="primary"
+            disabled={pending || answers.some((a) => !a.length)}
+            onClick={() => submit(answers)}
+          >
+            {t('task.question.submit')}
+          </Button>
+        </>
+      }
+    >
       <div className="w-scroll grid max-h-[min(38vh,400px)] min-w-0 grid-cols-1 gap-4 overflow-y-auto px-1 py-0.5">
         {questions.map((q, i) => {
           const name = id + '-' + i;
           const { selected, text } = drafts[i]!;
+          const simple = q.options.every((option) => !option.description && !option.preview);
+          const choose = (label: string) =>
+            update(
+              i,
+              q.multiSelect
+                ? {
+                    selected: selected.includes(label) ? selected.filter((v) => v !== label) : [...selected, label],
+                    text,
+                  }
+                : { selected: [label], text: '' },
+            );
           return (
             <fieldset key={i} className="min-w-0 space-y-1.5" disabled={pending}>
               <legend className="mb-2 w-full font-semibold wrap-anywhere whitespace-pre-wrap">
@@ -46,9 +83,7 @@ export function QuestionCard({ questions, pending, error, skip, submit }: Props)
                   <span className="ml-2 text-w-xs font-normal text-w-fg-2">{t('task.question.multiple')}</span>
                 )}
               </legend>
-              {!q.multiSelect &&
-              q.options.length > 6 &&
-              q.options.every((option) => !option.description && !option.preview) ? (
+              {!q.multiSelect && q.options.length > 6 && simple ? (
                 <Select
                   label={q.question}
                   hideLabel
@@ -64,6 +99,14 @@ export function QuestionCard({ questions, pending, error, skip, submit }: Props)
                     </option>
                   ))}
                 </Select>
+              ) : compactChoices && simple && q.options.length > 0 ? (
+                <ChoiceGroup
+                  label={q.question}
+                  options={q.options.map((option) => option.label)}
+                  mode={q.multiSelect ? 'checkbox' : 'radio'}
+                  selected={(index) => selected.includes(q.options[index]!.label)}
+                  choose={(index) => choose(q.options[index]!.label)}
+                />
               ) : (
                 q.options.map(({ label, description, preview }, j) => {
                   const key = name + '-' + j;
@@ -80,14 +123,7 @@ export function QuestionCard({ questions, pending, error, skip, submit }: Props)
                         aria-labelledby={key}
                         aria-describedby={key + '-description'}
                         checked={checked}
-                        onChange={() =>
-                          update(
-                            i,
-                            q.multiSelect
-                              ? { selected: checked ? selected.filter((v) => v !== label) : [...selected, label], text }
-                              : { selected: [label], text: '' },
-                          )
-                        }
+                        onChange={() => choose(label)}
                       />
                       <span className="min-w-0 wrap-anywhere">
                         <span id={key} className="block font-medium">
@@ -121,26 +157,6 @@ export function QuestionCard({ questions, pending, error, skip, submit }: Props)
           );
         })}
       </div>
-      <div className="mt-2.5 flex items-center justify-end gap-2">
-        {!error && questions.length > 1 && (
-          <span className="mr-auto text-w-sm text-w-fg-2" aria-live="polite">
-            {t('task.question.progress', { done: answers.filter((a) => a.length).length, total: questions.length })}
-          </span>
-        )}
-        {error ? (
-          <p role="alert" className="w-inline-error mt-0 mr-auto">
-            {errorText(t, error)}
-          </p>
-        ) : null}
-        {skip && (
-          <Button variant="quiet" disabled={pending} onClick={skip}>
-            {t('task.question.skip')}
-          </Button>
-        )}
-        <Button variant="primary" disabled={pending || answers.some((a) => !a.length)} onClick={() => submit(answers)}>
-          {t('task.question.submit')}
-        </Button>
-      </div>
-    </section>
+    </RequestPanel>
   );
 }

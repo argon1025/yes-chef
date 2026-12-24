@@ -93,7 +93,7 @@ describe('excludes invalid options for start method (trigger-fields)', () => {
 
   it('allows direct linking of both trigger and cron to input property', () => {
     expect(
-      check({ on: 'manual', from: jira, inputs: { pr: 'item.url' } }),
+      check({ on: 'list', from: jira, inputs: { pr: 'item.url' } }),
     ).toEqual([]);
     expect(
       check({ ...cron, each: 'new', from: jira, inputs: { pr: 'item.url' } }),
@@ -103,16 +103,21 @@ describe('excludes invalid options for start method (trigger-fields)', () => {
   it('disallows cron or each in direct triggers', () => {
     expect(
       fieldsOf({ on: 'manual', cron: '* * * * *', each: 'all', from: jira }),
-    ).toEqual(['cron', 'each']);
+    ).toEqual(['cron', 'from', 'each']);
+  });
+
+  it('requires a source on list and rejects one on manual input', () => {
+    expect(codes(check({ on: 'list' }))).toContain(
+      'error trigger-list-required',
+    );
+    expect(fieldsOf({ on: 'manual', from: jira })).toEqual(['from']);
   });
 
   it('accepts input only if list exists in direct triggers', () => {
     expect(fieldsOf({ on: 'manual', input: { value: 'x' } })).toEqual([
       'input',
     ]);
-    expect(fieldsOf({ on: 'manual', from: jira, input: 'item.url' })).toEqual(
-      [],
-    );
+    expect(fieldsOf({ on: 'list', from: jira, input: 'item.url' })).toEqual([]);
   });
 
   it('accepts no input other than standard input in CLI calls', () => {
@@ -157,7 +162,7 @@ describe('excludes invalid options for start method (trigger-fields)', () => {
   it('cannot use input and inputs together', () => {
     expect(
       fieldsOf({
-        on: 'manual',
+        on: 'list',
         from: jira,
         input: 'item.url',
         inputs: { pr: 'item.url' },
@@ -171,28 +176,28 @@ describe('list source', () => {
     it('no error when values exist and do not overlap', () => {
       expect(
         check(
-          { on: 'manual', from: { values: ['web', 'api', 3] } },
+          { on: 'list', from: { values: ['web', 'api', 3] } },
           definition(),
         ),
       ).toEqual([]);
     });
 
     it('errors when empty', () => {
-      expect(
-        check({ on: 'manual', from: { values: [] } }, definition()),
-      ).toEqual([
-        {
-          level: 'error',
-          code: 'fixed-items',
-          path: ['from', 'values'],
-          message: expect.any(String),
-        },
-      ]);
+      expect(check({ on: 'list', from: { values: [] } }, definition())).toEqual(
+        [
+          {
+            level: 'error',
+            code: 'fixed-items',
+            path: ['from', 'values'],
+            message: expect.any(String),
+          },
+        ],
+      );
     });
 
     it('one error per duplicated ID', () => {
       const issues = check(
-        { on: 'manual', from: { values: ['a', 1, 'b', 'a', '1', 'a'] } },
+        { on: 'list', from: { values: ['a', 1, 'b', 'a', '1', 'a'] } },
         definition(),
       );
 
@@ -215,7 +220,7 @@ describe('list source', () => {
     it('empty strings cannot be items', () => {
       expect(
         codes(
-          check({ on: 'manual', from: { values: ['a', ' '] } }, definition()),
+          check({ on: 'list', from: { values: ['a', ' '] } }, definition()),
         ),
       ).toEqual(['error fixed-items']);
     });
@@ -225,7 +230,7 @@ describe('list source', () => {
     it('warns when data source is not in loaded plugin and ignores settings plugin profile connection', () => {
       expect(
         check({
-          on: 'manual',
+          on: 'list',
           from: {
             use: 'slack/messages',
             profile: 'profile_x',
@@ -246,7 +251,7 @@ describe('list source', () => {
 
     it('throws error when settings do not match data source params schema', () => {
       expect(
-        check({ on: 'manual', from: { ...jira, params: { project: 3 } } }),
+        check({ on: 'list', from: { ...jira, params: { project: 3 } } }),
       ).toEqual([
         {
           level: 'error',
@@ -268,14 +273,14 @@ describe('list source', () => {
 
     it('returns empty object when settings are not provided', () => {
       expect(
-        codes(check({ on: 'manual', from: { ...jira, params: undefined } })),
+        codes(check({ on: 'list', from: { ...jira, params: undefined } })),
       ).toEqual(['error trigger-params']);
     });
 
     it('ignores settings when data source has no params schema', () => {
       expect(
         check({
-          on: 'manual',
+          on: 'list',
           from: { use: 'github/stars', params: { a: 1 } },
         }),
       ).toEqual([]);
@@ -283,7 +288,7 @@ describe('list source', () => {
 
     it('treats plugin profile settings like node settings', () => {
       const profiled = (profile?: string) =>
-        codes(check({ on: 'manual', from: { ...jira, profile } }));
+        codes(check({ on: 'list', from: { ...jira, profile } }));
 
       expect(profiled('profile_jira')).toEqual([]);
       expect(profiled(undefined)).toEqual(['warning profile-missing']);
@@ -296,7 +301,7 @@ describe('list source', () => {
       expect(
         codes(
           check({
-            on: 'manual',
+            on: 'list',
             from: { use: 'github/stars', profile: 'profile_gh' },
           }),
         ),
@@ -309,7 +314,7 @@ describe('list source', () => {
       for (const agent of ['claude', 'codex']) {
         expect(
           check({
-            on: 'manual',
+            on: 'list',
             from: { agent: { agent, model: 'sonnet', prompt: '…' } },
           }),
         ).toEqual([]);
@@ -319,7 +324,7 @@ describe('list source', () => {
     it('warns when agent is not registered', () => {
       expect(
         check({
-          on: 'manual',
+          on: 'list',
           from: { agent: { agent: 'gemini', model: 'sonnet', prompt: '…' } },
         }),
       ).toEqual([
@@ -344,19 +349,17 @@ describe('connects item to workflow input', () => {
     it('returns item and item.{property}, fixed value', () => {
       expect(
         check({
-          on: 'manual',
+          on: 'list',
           from: agentList,
           inputs: { pr: 'item.url', repo: { value: 'web' } },
         }),
       ).toEqual([]);
-      expect(check({ on: 'manual', from: agentList, input: 'item' })).toEqual(
-        [],
-      );
+      expect(check({ on: 'list', from: agentList, input: 'item' })).toEqual([]);
     });
 
     it('keeps error when pointing to something other than an item', () => {
       const issues = check({
-        on: 'manual',
+        on: 'list',
         from: agentList,
         inputs: { pr: 'input.pr', repo: 'n1.repo' },
       });
@@ -384,7 +387,7 @@ describe('connects item to workflow input', () => {
     });
 
     it('keeps error when reference format is invalid', () => {
-      expect(check({ on: 'manual', from: agentList, input: 'item.' })).toEqual([
+      expect(check({ on: 'list', from: agentList, input: 'item.' })).toEqual([
         {
           level: 'error',
           path: ['input'],
@@ -397,7 +400,7 @@ describe('connects item to workflow input', () => {
 
     it('keeps error when pointing to a property not in data source item format (output)', () => {
       expect(
-        check({ on: 'manual', from: jira, inputs: { pr: 'item.link' } }),
+        check({ on: 'list', from: jira, inputs: { pr: 'item.link' } }),
       ).toEqual([
         {
           level: 'error',
@@ -412,7 +415,7 @@ describe('connects item to workflow input', () => {
     it('skips property validation when the item schema has no property list', () => {
       for (const use of ['github/stars', 'github/anything']) {
         expect(
-          check({ on: 'manual', from: { use }, inputs: { pr: 'item.link' } }),
+          check({ on: 'list', from: { use }, inputs: { pr: 'item.link' } }),
         ).toEqual([]);
       }
     });
@@ -422,7 +425,7 @@ describe('connects item to workflow input', () => {
     it('keeps error when referencing a name not in input schema', () => {
       expect(
         check({
-          on: 'manual',
+          on: 'list',
           from: agentList,
           inputs: { pr: 'item.url', branch: 'item.branch' },
         }),
@@ -441,7 +444,7 @@ describe('connects item to workflow input', () => {
       expect(
         codes(
           check(
-            { on: 'manual', from: agentList, inputs: { a: 'item', b: 'item' } },
+            { on: 'list', from: agentList, inputs: { a: 'item', b: 'item' } },
             definition(),
           ),
         ),
@@ -451,7 +454,7 @@ describe('connects item to workflow input', () => {
     it('skips property validation when the input schema has no property list', () => {
       expect(
         check(
-          { on: 'manual', from: agentList, inputs: { anything: 'item' } },
+          { on: 'list', from: agentList, inputs: { anything: 'item' } },
           definition({ type: 'object' }),
         ),
       ).toEqual([]);
@@ -459,7 +462,7 @@ describe('connects item to workflow input', () => {
 
     it('warns when missing required properties in inputs', () => {
       expect(
-        check({ on: 'manual', from: agentList, inputs: { repo: 'item.repo' } }),
+        check({ on: 'list', from: agentList, inputs: { repo: 'item.repo' } }),
       ).toEqual([
         {
           level: 'warning',
@@ -472,10 +475,10 @@ describe('connects item to workflow input', () => {
     });
 
     it('passes input or data unchanged without checking properties', () => {
-      expect(check({ on: 'manual', from: agentList, input: 'item.x' })).toEqual(
+      expect(check({ on: 'list', from: agentList, input: 'item.x' })).toEqual(
         [],
       );
-      expect(check({ on: 'manual', from: agentList })).toEqual([]);
+      expect(check({ on: 'list', from: agentList })).toEqual([]);
     });
   });
 });

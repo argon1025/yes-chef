@@ -3,6 +3,7 @@ import type {
   AgentEvent,
   AgentRun,
   Handlers,
+  ModelOption,
   Option,
   StartOptions,
 } from '../agents/adapter.js';
@@ -13,7 +14,7 @@ export interface FakeAdapterOptions {
   name?: string;
   supports?: Partial<AgentAdapter['supports']>;
   /** The value returned by `models()`. Rejects on error. */
-  models?: Option[] | Error;
+  models?: ModelOption[] | Error;
   permissionModes?: Option[];
   nodeDefaultPermission?: string;
 }
@@ -31,7 +32,7 @@ export class FakeAdapter implements AgentAdapter {
   /** If present, the next `start` will throw this exception. */
   startError: Error | null = null;
   sendError: Error | null = null;
-  modelList: Option[] | Error;
+  modelList: ModelOption[] | Error;
   readonly modes: Option[];
   nodeDefaultPermission?: string;
 
@@ -48,7 +49,7 @@ export class FakeAdapter implements AgentAdapter {
     ];
   }
 
-  models(): Promise<Option[]> {
+  models(): Promise<ModelOption[]> {
     const list = this.modelList;
     return list instanceof Error ? Promise.reject(list) : Promise.resolve(list);
   }

@@ -40,6 +40,8 @@ function Table({ children }: ComponentProps<'table'>) {
 }
 
 const blocks = { pre: CodeBlock, table: Table };
-export const Markdown = memo(function Markdown({ text }: { text: string }) {
-  return <MarkdownText markdown={text} className="td-md min-w-0 text-w-md text-w-fg" components={blocks} />;
+export const Markdown = memo(function Markdown({ text, preview }: { text: string; preview?: boolean }) {
+  return (
+    <MarkdownText markdown={text} className="td-md min-w-0 text-w-md text-w-fg" components={blocks} preview={preview} />
+  );
 });

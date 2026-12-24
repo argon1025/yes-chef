@@ -41,10 +41,20 @@ export function registerAgents(adapters: readonly AgentAdapter[], signal: AbortS
     if (byId.has(adapter.id)) throw new Error(`Duplicate agent ID: ${adapter.id}`);
     byId.set(adapter.id, adapter);
   }
+  async function refresh(adapter: AgentAdapter) {
+    const info = await describe(adapter);
+    last.set(info.id, info);
+    return info;
+  }
   return {
     ids: [...byId.keys()],
     get: (id: string) => byId.get(id),
     last,
+    // Scheduled runs and CLI requests can start before the UI ever lists agents.
+    async info(adapter: AgentAdapter) {
+      const cached = last.get(adapter.id);
+      return cached?.status === 'available' ? cached : refresh(adapter);
+    },
     async usage(id: string) {
       const adapter = byId.get(id);
       if (!adapter || signal.aborted) return null;
@@ -54,10 +64,6 @@ export function registerAgents(adapters: readonly AgentAdapter[], signal: AbortS
       pending.set(id, request);
       return request;
     },
-    async list() {
-      const result = await Promise.all([...byId.values()].map(describe));
-      for (const info of result) last.set(info.id, info);
-      return result;
-    },
+    list: () => Promise.all([...byId.values()].map(refresh)),
   };
 }

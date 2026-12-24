@@ -5,8 +5,7 @@ const SECOND = 1000;
 
 export function taskTriggerText(trigger: TaskRecord['trigger'], t: Translate) {
   const { on, selection } = trigger;
-  const kind = on === 'manual' && selection ? 'list' : on;
-  const label = t(`triggerType.${kind}`);
+  const label = t(`triggerType.${on}`);
   return selection?.mode === 'batch' ? t('tasks.batch', { label, count: selection.ids.length }) : label;
 }
 

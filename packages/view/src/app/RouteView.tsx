@@ -37,7 +37,8 @@ export function RouteView() {
       return <SettingsScreen section={route.section} />;
     // When switching conversations, the left-side list remains intact. Only the right-side ChatScreen is replaced.
     case 'chats':
+      return <ChatScreen draft={route.draft} />;
     case 'chat':
-      return <ChatScreen id={route.name === 'chat' ? route.id : undefined} />;
+      return <ChatScreen id={route.id} />;
   }
 }

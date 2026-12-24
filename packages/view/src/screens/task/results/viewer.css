@@ -7,48 +7,53 @@
 .rv-header {
   @apply flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-w-line px-5 py-3;
 }
-.rv-title {
-  @apply flex max-w-full min-w-0 items-center gap-2;
-}
 .rv-header h2 {
   @apply text-[16px];
 }
-.rv-question {
-  @apply max-h-[14vh] min-w-0 flex-[1_1_20rem] overflow-auto text-[13px] leading-5 wrap-anywhere text-w-fg-2;
+.rv-header:has(.rv-page-actions) {
+  @apply flex-nowrap;
 }
-.rv-header .td-log-fold {
-  @apply ml-auto shrink-0;
+.rv-page-actions {
+  @apply ml-auto flex shrink-0 items-center gap-3;
 }
-.rv-header .td-log-fold:not([open]) summary span {
-  @apply sr-only;
+.rv-page-actions .w-btn {
+  @apply rounded-full px-4;
 }
-.rv-header .td-log-fold[open] {
-  @apply order-last max-h-[26vh] w-full overflow-auto;
+.rv-scroll {
+  @apply min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain;
+  container-type: size;
+}
+.td-step-log.rv-body {
+  @apply flex min-h-full flex-col;
+}
+.rv-body .rv-viewer {
+  @apply overflow-clip rounded-w-lg border border-w-line-2 bg-w-raised;
+  /* A definite basis keeps the media canvas usable when a long guide needs scrolling. */
+  flex: 1 0 clamp(20rem, 72cqh, 34rem);
+  container-type: inline-size;
+}
+.rv-body .rv-tile {
+  width: clamp(112px, 20cqw, 144px);
+}
+.rv-body .cp-preview {
+  @apply overscroll-y-auto;
 }
 .rv-dock {
-  @apply max-h-[43%] shrink-0 overflow-auto border-t border-w-line px-4 py-3;
+  @apply max-h-[43%] overflow-auto border-t border-w-line;
 }
-.rv-dock .w-composer-box {
-  @apply mx-auto w-full max-w-[980px];
+.rv-dock .rv-send {
+  @apply ml-1;
 }
-.rv-dock .w-composer-input {
-  @apply max-h-[14vh] min-h-9 overflow-auto pt-2.5;
+.rv-send-short {
+  display: none;
 }
-.rv-bar {
-  @apply flex items-center justify-between gap-2 px-2 pb-2;
-}
-.rv-bar .rv-send {
-  @apply rounded-full px-3.5;
-}
-.rv-bar .rv-extra {
-  @apply size-8 rounded-full bg-w-press text-w-fg-2;
-}
-.rv-extra[aria-expanded='true'],
-.rv-extra[data-filled='true'] {
-  @apply bg-w-blue/10 text-w-blue;
-}
-.rv-data {
-  @apply mx-3 mb-2;
+@container task (width < 530px) {
+  .rv-send-short {
+    display: inline;
+  }
+  .rv-send-full {
+    display: none;
+  }
 }
 .rv-chips {
   @apply flex min-w-0 gap-1.5 overflow-x-auto overscroll-contain px-3 pt-2.5 pb-0.5;
@@ -80,7 +85,7 @@
 .rv-dock[data-readonly='true'] .w-composer-box {
   @apply pb-2;
 }
-.rv-dock[data-readonly='true'] :is(p, pre) {
+.rv-dock[data-readonly='true'] p {
   @apply max-h-20 overflow-auto px-3 pt-2 text-[13px] leading-5 wrap-anywhere whitespace-pre-wrap text-w-fg-2;
 }
 .rv-dock[data-readonly='true'] .rv-chip button {
@@ -279,21 +284,8 @@
   }
 }
 @container (width < 600px) {
-  .rv-dock {
-    @apply p-2;
-  }
-
-  .rv-title {
-    @apply mr-auto min-w-0 flex-1;
-  }
   .rv-header h2 {
     @apply text-[14px];
-  }
-  .rv-question {
-    @apply order-1 basis-full text-w-sm;
-  }
-  .rv-header .td-log-fold[open] {
-    @apply order-2;
   }
   .rv-new span {
     @apply hidden;

@@ -185,6 +185,20 @@ describe('task', () => {
 describe('trigger', () => {
   const triggerUrl = `${api}/api/workflows/pr-review/trigger`;
 
+  it('targets one CLI trigger and keeps the input unchanged', async () => {
+    const { io, calls } = setup({ respond: () => json({ id: 't1' }) });
+    expect(
+      await run(
+        ['trigger', 'pr-review', '--trigger', 'deploy', '--input', '{"pr":12}'],
+        io,
+      ),
+    ).toBe(0);
+    expect(calls[0]).toMatchObject({
+      url: triggerUrl,
+      body: { trigger: 'deploy', input: { pr: 12 } },
+    });
+  });
+
   it('sends input JSON and outputs created task', async () => {
     const task = { id: 't1', workflow: 'pr-review' };
     const { io, calls, output } = setup({ respond: () => json(task) });
@@ -510,6 +524,27 @@ describe('returns an error', () => {
 
 describe('workflow', () => {
   const DEFINITION = { version: 1, name: 'Review', nodes: [] };
+
+  it('reads the unparsed source without writing or consuming a definition', async () => {
+    const raw = { id: 'broken', source: '{"version":\n' };
+    const { io, calls, output } = setup({ respond: () => json(raw) });
+    expect(await run(['workflow', 'broken', '--raw'], io)).toBe(0);
+    expect(calls).toEqual([
+      expect.objectContaining({
+        url: `${api}/api/workflows/broken/source`,
+        method: 'GET',
+      }),
+    ]);
+    expect(JSON.parse(output.stdout)).toEqual(raw);
+  });
+
+  it('does not allow --raw on updates or other commands', async () => {
+    const { io, calls } = setup();
+    expect(await run(['workflow', 'save', 'w', '--raw'], io)).toBe(64);
+    expect(await run(['profile', 'save', '--raw'], io)).toBe(64);
+    expect(await run(['workflow', '--raw'], io)).toBe(64);
+    expect(calls).toEqual([]);
+  });
 
   it('returns workflow definition by workflow ID', async () => {
     const { io, calls } = setup();
@@ -935,6 +970,7 @@ describe('workflow assistant discovery', () => {
     ['workflow save', 'replaces', 'Resuming'],
     ['profile save', 'values', 'secrets'],
     ['agents', 'models[].id', 'permissionModes[].id'],
+    ['agents', 'models[].efforts', 'CLI default'],
     ['trigger', 'real task', 'validate'],
   ])(
     'supports both help forms for %s without executing anything',
@@ -952,12 +988,12 @@ describe('workflow assistant discovery', () => {
     },
   );
 
-  it('retrieves the current models and permission IDs from the same API as the app', async () => {
+  it('retrieves the current models, effort levels and permission IDs from the same API as the app', async () => {
     const agents = [
       {
         id: 'test',
         status: 'available',
-        models: [{ id: 'test-only' }],
+        models: [{ id: 'test-only', efforts: ['low', 'high'] }],
         permissionModes: [{ id: 'read-only' }],
       },
     ];

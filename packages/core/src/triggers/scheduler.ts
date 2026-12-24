@@ -16,10 +16,16 @@ export function checkCron(expression: string): string | null {
   }
 }
 
+/** Use the same local calendar as the live jobs, without starting another timer. */
+export function cronCalendar(expression: string) {
+  return checkCron(expression) === null ? new Cron(expression, { paused: true }) : null;
+}
+
 export const createCronScheduler: CreateCronScheduler = (onFire) => {
   const jobs = new Map<string, { cron: string; job: Cron }>();
 
   return {
+    calendar: cronCalendar,
     sync(entries) {
       // Invalid expressions are detected during validation via checkCron, so we skip throwing an error here.
       const wanted = new Map(

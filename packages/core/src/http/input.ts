@@ -31,11 +31,7 @@ const location = z.discriminatedUnion('kind', [
     .refine((r) => r.x + r.width <= 1 + Number.EPSILON && r.y + r.height <= 1 + Number.EPSILON),
 ]);
 const target = z.strictObject({ ref, message: text, location: location.optional() });
-const input = z.strictObject({
-  instruction: text.optional(),
-  data: value.optional(),
-  targets: z.array(target).optional(),
-});
+const input = z.strictObject({ instruction: text.optional(), targets: z.array(target).optional() });
 export const compositionBody = z.strictObject({ run: text, draft });
 export const reviewBody = z.discriminatedUnion('action', [
   z.strictObject({ run: text, action: z.literal('finish') }),

@@ -16,6 +16,7 @@ import { json, stubFetch } from '../../test/fetch';
 import { renderWithClient } from '../../test/query';
 import {
   agentRun,
+  brokenPlugin,
   reviewDefinition,
   task,
   workflowDetail,
@@ -63,7 +64,7 @@ function at(node: string, patch: Partial<TaskRecord> = {}): TaskRecord {
 }
 
 describe('keeps the header visible in WorkflowDetailScreen', () => {
-  it('keeps workflow name and ID, trigger, and edit link visible with no notification if no issues', async () => {
+  it('keeps the name, ID and edit link in the header with launch actions on the graph with no notification if no issues', async () => {
     setup();
 
     const heading = await screen.findByRole('heading', {
@@ -76,7 +77,7 @@ describe('keeps the header visible in WorkflowDetailScreen', () => {
       '#/workflows/pr-review/edit',
     );
     expect(
-      screen.getByRole('button', { name: '직접 트리거' }),
+      screen.getByRole('button', { name: '입력해서 시작' }),
     ).toBeInTheDocument();
     expect(
       screen.queryByRole('button', { name: /오류|경고/ }),
@@ -87,7 +88,7 @@ describe('keeps the header visible in WorkflowDetailScreen', () => {
     setup();
     const toggle = await screen.findByRole('button', { name: '작업 목록' });
     const title = screen.getByRole('heading', { name: 'PR review' });
-    const trigger = screen.getByRole('button', { name: '직접 트리거' });
+    const trigger = screen.getByRole('button', { name: '입력해서 시작' });
     const edit = screen.getByRole('link', { name: '수정' });
     const summary = 'pr-review · 노드 4개 · 트리거 1개';
     expect(title).toHaveTextContent(summary);
@@ -142,9 +143,12 @@ describe('keeps the header visible in WorkflowDetailScreen', () => {
     const toggle = await screen.findByRole('button', {
       name: '오류 1개, 경고 2개',
     });
+    expect(screen.getByRole('button', { name: '바로 실행' })).toBeDisabled();
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
     expect(
-      screen.getByText(/오류가 있는 노드를 실행하면 작업이 중단될 수 있습니다/),
+      screen.getByText(
+        '워크플로에 문제가 있습니다. 어시스턴트를 통해 수정하세요.',
+      ),
     ).toBeInTheDocument();
 
     await userEvent.click(toggle);
@@ -207,7 +211,143 @@ describe('keeps the header visible in WorkflowDetailScreen', () => {
   });
 });
 
+describe('workflow repair', () => {
+  const name = '워크플로 어시스턴트로 해결하기';
+  it('shows the plugin loading failure when a registered plugin cannot provide a node', async () => {
+    setup({
+      detail: workflowDetail({
+        definition: reviewDefinition(),
+        warnings: [
+          {
+            node: 'n4',
+            code: 'unknown-plugin',
+            path: ['use'],
+            message: 'Missing node',
+            params: { use: 'jira/send' },
+          },
+        ],
+      }),
+      handlers: { 'GET /api/plugins': [brokenPlugin()] },
+    });
+    await userEvent.click(
+      await screen.findByRole('button', { name: '경고 1개' }),
+    );
+    expect(
+      await screen.findByText(
+        /플러그인을 불러오지 못했습니다.*jira\/send.*Unexpected token/,
+      ),
+    ).toBeVisible();
+  });
+  it('opens an unsent repair draft for the current workflow without contacting an agent', async () => {
+    const requests = setup({
+      detail: workflowDetail({
+        definition: reviewDefinition(),
+        warnings: [
+          {
+            node: 'n4',
+            code: 'unknown-plugin',
+            path: ['use'],
+            message: 'An untrusted message',
+            params: { use: 'missing/send' },
+          },
+        ],
+      }),
+    });
+    const toggle = await screen.findByRole('button', { name: '경고 1개' });
+    expect(screen.getByRole('button', { name: '바로 실행' })).toBeEnabled();
+    expect(
+      screen.queryByText(
+        '워크플로에 문제가 있습니다. 어시스턴트를 통해 수정하세요.',
+      ),
+    ).toBeNull();
+    expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
+    await userEvent.click(toggle);
+    await userEvent.click(screen.getByRole('button', { name }));
+    expect(window.location.hash).toBe('#/chats?repair=pr-review');
+    expect(
+      requests.some((r) => r.method === 'POST' || r.url === '/api/agents'),
+    ).toBe(false);
+  });
+
+  it('keeps invalid Cron triggers inactive without hiding the repair action', async () => {
+    const requests = setup({
+      detail: workflowDetail({
+        definition: reviewDefinition({
+          triggers: [{ id: 'old', on: 'cron', cron: '0 9 * * *' }],
+        }),
+        errors: [
+          {
+            trigger: 'old',
+            code: 'field-unknown',
+            path: ['paused'],
+            params: { field: 'paused' },
+            message: 'Unknown field.',
+          },
+        ],
+      }),
+    });
+    await userEvent.click(
+      await screen.findByRole('button', { name: '오류 1개' }),
+    );
+    expect(
+      screen.getByText(
+        '워크플로에 문제가 있습니다. 어시스턴트를 통해 수정하세요.',
+      ),
+    ).toBeVisible();
+    expect(
+      await screen.findByRole('button', { name: '비활성화됨' }),
+    ).toBeDisabled();
+    expect(
+      screen.queryByRole('button', { name: '건너뛰기' }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name })).toBeEnabled();
+    expect(requests.some((r) => r.url.includes('/cron'))).toBe(false);
+  });
+});
+
 describe('returns trigger', () => {
+  it('keeps the definition editable but disables all entry points until trigger errors are fixed', async () => {
+    setup({
+      detail: workflowDetail({
+        definition: reviewDefinition({
+          triggers: [
+            {
+              id: 'old',
+              name: 'Old picker',
+              on: 'manual',
+              from: { values: ['A'] },
+            },
+            { id: 'direct', name: 'Issue number', on: 'manual' },
+          ],
+        }),
+        errors: [
+          {
+            code: 'trigger-fields',
+            path: ['from'],
+            message: 'Unexpected from',
+            trigger: 'old',
+            params: { field: 'from' },
+          },
+        ],
+      }),
+    });
+    await nodeList();
+    expect(screen.getAllByRole('button', { name: '비활성화됨' })).toHaveLength(
+      2,
+    );
+    for (const button of screen.getAllByTitle(
+      '워크플로 오류를 먼저 수정하세요.',
+    ))
+      expect(button).toBeDisabled();
+    expect(screen.getByRole('link', { name: '수정' })).toBeVisible();
+    await userEvent.click(screen.getByRole('button', { name: '오류 1개' }));
+    expect(
+      screen.getByText(/목록을 사용하려면 ‘목록 선택’으로 변경하세요/),
+    ).toBeVisible();
+    expect(screen.getByRole('button', { name: '바로 실행' })).toBeDisabled();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
   it('links the new task from the first node after closing the input dialog', async () => {
     setup({
       handlers: {
@@ -220,7 +360,9 @@ describe('returns trigger', () => {
     });
     await nodeList();
 
-    await userEvent.click(screen.getByRole('button', { name: '직접 트리거' }));
+    await userEvent.click(
+      screen.getByRole('button', { name: '입력해서 시작' }),
+    );
     const dialog = screen.getByRole('dialog', { name: '직접 입력' });
     await userEvent.type(
       within(dialog).getByRole('textbox', { name: '입력' }),
@@ -523,11 +665,11 @@ describe('returns node-by-node task', () => {
     });
     expect(block).toHaveTextContent('항목당 작업 1개');
     expect(
-      screen.getByRole('group', { name: '직접 트리거' }),
+      screen.getByRole('group', { name: '트리거 직접 입력' }),
     ).toHaveTextContent('직접 입력');
     expect(
       screen.getByRole('group', { name: '트리거 Nightly' }),
-    ).toHaveTextContent('Nightly0 3 * * *');
+    ).toHaveTextContent('NightlyCron · 매일 03:00');
     expect(
       screen.getByRole('img', { name: 'Nightly에서 시작까지' }),
     ).toBeInTheDocument();
@@ -540,8 +682,13 @@ describe('returns node-by-node task', () => {
     expect(
       screen.queryByRole('button', { name: '시작 노드 추가' }),
     ).not.toBeInTheDocument();
-    // The trigger execution control in the detail view remains unchanged.
-    expect(screen.getByRole('button', { name: '트리거' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '바로 실행' })).toHaveAttribute(
+      'aria-haspopup',
+      'dialog',
+    );
+    expect(
+      screen.getByRole('button', { name: '입력해서 시작' }),
+    ).toHaveAttribute('aria-haspopup', 'dialog');
   });
 });
 
@@ -582,19 +729,21 @@ describe('WorkflowDetailScreen: load', () => {
       screen.queryByRole('link', { name: '수정' }),
     ).not.toBeInTheDocument();
     expect(
-      screen.queryByRole('button', { name: '트리거' }),
+      screen.queryByRole('button', { name: '바로 실행' }),
     ).not.toBeInTheDocument();
   });
 
-  it('shows error only when unable to read definition file', async () => {
+  it('offers recovery for an unreadable file with just the diagnostic detail in parentheses', async () => {
     setup({
       detail: () =>
         json(
           {
             error: {
               code: 'INVALID',
-              reason: 'TEST_ERROR',
-              message: 'Could not read JSON',
+              reason: 'WORKFLOW_UNREADABLE',
+              params: { workflow: 'pr-review', detail: 'Could not read JSON' },
+              message:
+                'The workflow definition could not be read: pr-review (Could not read JSON)',
             },
           },
           422,
@@ -603,15 +752,66 @@ describe('WorkflowDetailScreen: load', () => {
     });
 
     const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent('정의 파일을 읽을 수 없습니다');
-    expect(alert).toHaveTextContent('Could not read JSON');
+    expect(alert).toHaveTextContent('워크플로 로드 실패');
+    const toggle = screen.getByRole('button', { name: '오류 1개' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('list', { name: '오류 1개' })).toContainElement(
+      alert,
+    );
+    expect(
+      screen.getByText(
+        '워크플로에 문제가 있습니다. 어시스턴트를 통해 수정하세요.',
+      ),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole('list', { name: '노드 목록' }),
+    ).not.toBeInTheDocument();
+    await userEvent.click(toggle);
+    expect(screen.queryByRole('alert')).toBeNull();
+    await userEvent.click(toggle);
+    expect(screen.getByRole('alert')).toHaveTextContent('워크플로 로드 실패');
+    expect(alert).toHaveTextContent(
+      '손상되었거나 더 이상 지원되지 않는 워크플로입니다.',
+    );
+    expect(alert).toHaveTextContent('(Could not read JSON)');
+    expect(alert).not.toHaveTextContent('pr-review');
     expect(
       screen.queryByRole('link', { name: '수정' }),
     ).not.toBeInTheDocument();
     expect(
-      screen.queryByRole('button', { name: '트리거' }),
+      screen.queryByRole('button', { name: '바로 실행' }),
     ).not.toBeInTheDocument();
     expect(screen.queryByText('PR-12')).not.toBeInTheDocument();
+    await userEvent.click(
+      screen.getByRole('button', { name: '워크플로 어시스턴트로 복구하기' }),
+    );
+    expect(window.location.hash).toBe('#/chats?recover=pr-review');
+  });
+
+  it('can reload a definition after it is repaired elsewhere', async () => {
+    let broken = true;
+    setup({
+      detail: () =>
+        broken
+          ? json(
+              {
+                error: {
+                  code: 'INVALID',
+                  reason: 'TEST_ERROR',
+                  message: 'Broken file',
+                },
+              },
+              422,
+            )
+          : workflowDetail({ definition: reviewDefinition() }),
+    });
+    expect(await screen.findByRole('alert')).toHaveTextContent('(Broken file)');
+    broken = false;
+    await userEvent.click(screen.getByRole('button', { name: '다시 시도' }));
+    expect(await nodeList()).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: '워크플로 어시스턴트로 복구하기' }),
+    ).toBeNull();
   });
 
   it('shows error when unable to load workflow and allows retry', async () => {
@@ -633,6 +833,9 @@ describe('WorkflowDetailScreen: load', () => {
     });
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Disk error');
+    expect(
+      screen.queryByRole('button', { name: '워크플로 어시스턴트로 복구하기' }),
+    ).toBeNull();
     fail = false;
     await userEvent.click(screen.getByRole('button', { name: '다시 시도' }));
 

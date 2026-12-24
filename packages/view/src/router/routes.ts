@@ -12,9 +12,11 @@ import type { TaskRecord, TaskStatus } from '@yes-chef/core/api';
  * - `#/plugins` lists plugins. `#/plugins/:id` shows nodes, triggers and profiles.
  * - `#/settings` opens settings.
  * - `#/chats` starts a chat when the first message is sent. `#/chats/:id` opens an existing chat.
+ * - `#/chats?repair=:id` or `#/chats?recover=:id` starts an editable, unsent draft for one workflow.
  */
 export type TaskList = 'tasks' | 'history';
 export type SettingsSection = 'plugins' | 'version';
+export type WorkflowDraft = { mode: 'repair' | 'recover'; workflow: string };
 
 export type Route =
   | { name: 'home' }
@@ -26,7 +28,7 @@ export type Route =
   | { name: 'plugins' }
   | { name: 'plugin'; id: string }
   | { name: 'settings'; section?: SettingsSection }
-  | { name: 'chats' }
+  | { name: 'chats'; draft?: WorkflowDraft }
   | { name: 'chat'; id: string };
 
 /** Notifications can point at an active task before its record is loaded. */
@@ -85,7 +87,13 @@ export function parseRoute(hash: string): Route {
     return { name: 'plugin', id: second };
   }
   if (first === 'chats') {
-    if (second === undefined) return { name: 'chats' };
+    if (second === undefined) {
+      for (const mode of ['repair', 'recover'] as const) {
+        const workflow = query.get(mode);
+        if (workflow) return { name: 'chats', draft: { mode, workflow } };
+      }
+      return { name: 'chats' };
+    }
     return { name: 'chat', id: second };
   }
   return FALLBACK;
@@ -115,7 +123,7 @@ export function formatRoute(route: Route): string {
     case 'settings':
       return route.section ? `#/settings?section=${route.section}` : '#/settings';
     case 'chats':
-      return '#/chats';
+      return route.draft ? `#/chats?${route.draft.mode}=${encodeURIComponent(route.draft.workflow)}` : '#/chats';
     case 'chat':
       return `#/chats/${encodeURIComponent(route.id)}`;
   }

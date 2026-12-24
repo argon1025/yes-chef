@@ -367,7 +367,7 @@ describe('WorkflowGraph: view', () => {
       .sources[0]!;
     source.icon = true;
     const triggers = [
-      { id: 'files', on: 'manual', from: { use: source.use } },
+      { id: 'files', on: 'list', from: { use: source.use } },
       { id: 'direct', on: 'manual' },
     ] as const;
     await draw(
@@ -556,9 +556,9 @@ describe('WorkflowGraph: view', () => {
     expect(block.querySelector('.yc-node-sub')).toHaveTextContent(
       '항목당 작업 1개',
     );
-    expect(block).not.toHaveTextContent('직접 트리거');
+    expect(block).not.toHaveTextContent('직접 입력');
     expect(
-      screen.getByRole('group', { name: '직접 트리거' }),
+      screen.getByRole('group', { name: '트리거 직접 입력' }),
     ).toBeInTheDocument();
     expect(
       screen.getByRole('group', { name: '트리거 Morning' }),

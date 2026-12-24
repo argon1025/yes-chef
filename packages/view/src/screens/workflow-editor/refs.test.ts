@@ -126,7 +126,7 @@ describe('refOptions', () => {
       },
       {
         id: 'input',
-        label: '시작 방식 · 직접 트리거',
+        label: '시작 방식 · 직접 입력',
         nearest: false,
         options: [
           ['트리거 입력 · 전체', '객체 · pr'],
@@ -223,7 +223,7 @@ describe('refOptions', () => {
     ).toEqual([
       {
         id: 'input',
-        label: '시작 방식 · 직접 트리거',
+        label: '시작 방식 · 직접 입력',
         nearest: false,
         options: [
           ['트리거 입력 · 텍스트', '워크플로를 시작할 때 전달된 텍스트'],

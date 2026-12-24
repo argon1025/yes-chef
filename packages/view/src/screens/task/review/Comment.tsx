@@ -71,34 +71,34 @@ export function Comment({ comments, source, draft, change, select, readOnly }: P
             {comments.length > 1 && (
               <>
                 <IconButton label={t('review.prevComment')} onClick={() => select(comments.at(item.number - 2)!.index)}>
-                  <Icons.ChevronLeft />
+                  <Icons.ChevronLeft size={14} />
                 </IconButton>
                 <IconButton
                   label={t('review.nextComment')}
                   onClick={() => select(comments[item.number % comments.length]!.index)}
                 >
-                  <Icons.ChevronRight />
+                  <Icons.ChevronRight size={14} />
                 </IconButton>
               </>
             )}
             {!readOnly && (
               <>
                 <IconButton label={t('review.edit', { number: item.number })} onClick={() => select(item.index, true)}>
-                  <Icons.Pencil />
+                  <Icons.Pencil size={14} />
                 </IconButton>
                 <IconButton
                   className="rv-delete"
                   label={t('review.removeTarget', { number: item.number })}
                   onClick={() => change(discard(draft, item.index))}
                 >
-                  <Icons.Trash2 />
+                  <Icons.Trash2 size={14} />
                 </IconButton>
               </>
             )}
           </>
         )}
         <IconButton label={t('common.close')} onClick={() => close(false)}>
-          <Icons.X />
+          <Icons.X size={14} />
         </IconButton>
       </div>
       {note && !readOnly ? (

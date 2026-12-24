@@ -1,5 +1,5 @@
 import type { QueryClient, QueryKey } from '@tanstack/react-query';
-import type { ChatRecord, StreamEvent, TaskDetail, TaskRecord } from '@yes-chef/core/api';
+import type { ChatRecord, CronStatus, StreamEvent, TaskDetail, TaskRecord } from '@yes-chef/core/api';
 import * as cache from './cache';
 import type { TaskFilter } from './client';
 import { queryKeys as keys } from './keys';
@@ -41,6 +41,12 @@ export function updateLoaded<T>(
   };
   void query.promise?.then(apply, () => {});
   apply();
+}
+
+export function applyCron(client: QueryClient, workflow: string, status: CronStatus) {
+  updateLoaded<CronStatus[]>(client, keys.cron(workflow), (list) =>
+    list.map((item) => (item.trigger === status.trigger ? status : item)),
+  );
 }
 
 function taskLists(client: QueryClient, edit: (list: TaskRecord[], filter: TaskFilter) => TaskRecord[]) {
@@ -130,6 +136,8 @@ export function applyStreamEvent(client: QueryClient, event: StreamEvent) {
       return invalidate(client, keys.markets);
     case 'profiles':
       return invalidate(client, keys.profiles, keys.workflows.all);
+    case 'cron':
+      return applyCron(client, event.workflow, event.status);
     case 'list':
       return replaceSnapshot(client, keys.list(event.workflow, event.trigger), event.list);
     case 'config':

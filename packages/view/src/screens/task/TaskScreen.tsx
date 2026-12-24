@@ -15,7 +15,7 @@ export function TaskScreen({ taskId, definition, onClose }: Props) {
   const t = useT();
   const close = (
     <IconButton label={t('task.closeDetail')} onClick={onClose}>
-      <Icons.X />
+      <Icons.X size={16} />
     </IconButton>
   );
   return detail.isSuccess ? (

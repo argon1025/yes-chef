@@ -12,6 +12,7 @@ export interface Step {
   type?: NodeType;
   agent?: string;
   model?: string;
+  effort?: string;
   continued?: boolean;
   round?: number;
   record?: RunRecord;
@@ -44,6 +45,7 @@ export function taskSteps({ task, runs }: TaskDetail, groups: readonly RunGroup[
       type: event?.type ?? run?.type,
       agent: event?.agent ?? run?.agent,
       model: event?.model ?? run?.model,
+      effort: event?.effort ?? run?.effort,
       continued: event?.sessionMode ? event.sessionMode === 'continue' : session !== undefined && sessions.has(session),
       round: run?.round?.number,
       record,

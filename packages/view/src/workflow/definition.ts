@@ -7,6 +7,13 @@ export const START_BLOCK_ID = '@entry';
 
 export const START_EDGE_ID = '@start';
 
+export function cliCommand(workflow: string, trigger?: string) {
+  const target = trigger ? ' --trigger ' + trigger : '';
+  return workflow.startsWith('-')
+    ? 'yes-chef trigger' + target + ' -- ' + workflow
+    : 'yes-chef trigger ' + workflow + target;
+}
+
 export const triggerNodeId = (id: string) => '@trigger:' + id;
 
 /** Even when validation fails due to ID duplication, you can individually select and modify each card. */

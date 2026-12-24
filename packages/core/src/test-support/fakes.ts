@@ -19,6 +19,7 @@ import type {
 } from '../triggers/types.js';
 import type { JsonValue } from '../json.js';
 import type { StoredWorkflow, WorkflowRepo } from '../workflow/types.js';
+import { cronCalendar } from '../triggers/scheduler.js';
 
 /** Shows a scheduled interval and a scheduler that can pull it during testing */
 export class FakeCron {
@@ -29,6 +30,7 @@ export class FakeCron {
   readonly create: CreateCronScheduler = (onFire) => {
     this.#onFire = onFire;
     const scheduler: CronScheduler = {
+      calendar: cronCalendar,
       sync: (entries) => {
         this.entries = entries.map((entry) => ({ ...entry }));
       },
@@ -347,6 +349,14 @@ export class MemoryWorkflowRepo implements WorkflowRepo {
   get(id: string): Promise<StoredWorkflow | null> {
     const stored = this.#stored.get(id);
     return Promise.resolve(stored ? structuredClone(stored) : null);
+  }
+
+  getSource(id: string): Promise<string | null> {
+    const stored = this.#stored.get(id);
+    if (!stored) return Promise.resolve(null);
+    return Promise.resolve(
+      stored.definition ? JSON.stringify(stored.definition) : '{"version":',
+    );
   }
 
   save(id: string, definition: WorkflowDefinition): Promise<void> {

@@ -114,7 +114,9 @@ function sessionText(definition: Api.WorkflowDefinition, { session }: Api.AgentN
 
 function agentCard(definition: Api.WorkflowDefinition, node: Api.AgentNode, t: Translate): NodeCard {
   return {
-    subtitle: [t('nodeType.agent'), node.agent, node.model || t('agent.model.select')].filter(Boolean).join(' · '),
+    subtitle: [t('nodeType.agent'), node.agent, node.model || t('agent.model.select'), node.effort]
+      .filter(Boolean)
+      .join(' · '),
     sections: [
       ...(node.permission ? [section(t, 'permission', [{ value: node.permission }])] : []),
       section(t, 'session', [{ value: sessionText(definition, node, t) }]),
@@ -173,7 +175,10 @@ function triggerInfo(trigger: Api.TriggerDefinition, t: Translate, catalog: Plug
   if (from && 'use' in from) {
     const found = catalog.source(from.use);
     source = found ? `${found.plugin.name} · ${found.source.title}` : from.use;
-  } else if (from) source = t('values' in from ? 'trigger.values' : 'nodeType.agent');
+  } else if (from && 'agent' in from) {
+    const { model, effort } = from.agent;
+    source = effort ? [t('nodeType.agent'), model, effort].filter(Boolean).join(' · ') : t('nodeType.agent');
+  } else if (from) source = t('trigger.values');
   return [trigger.on === 'cron' && trigger.cron?.trim(), source].filter(Boolean).join(' · ');
 }
 
@@ -187,15 +192,11 @@ export function triggerCard(
     const target =
       trigger.on === 'cron'
         ? t(trigger.each === 'all' ? 'trigger.each.all' : 'trigger.each.new')
-        : t('trigger.inputFrom.pick');
+        : t('triggerType.list');
     value = t('start.listTarget', { target });
   } else {
     value = t(
-      trigger.on === 'cli'
-        ? 'trigger.stdin'
-        : trigger.on === 'cron'
-          ? 'trigger.inputFrom.fixed'
-          : 'trigger.inputFrom.field',
+      trigger.on === 'cli' ? 'trigger.stdin' : trigger.on === 'cron' ? 'trigger.inputFrom.fixed' : 'triggerType.manual',
     );
   }
   const sections: CardSection[] = [{ ...section(t, 'trigger', [{ value }]), icon: trigger.on }];

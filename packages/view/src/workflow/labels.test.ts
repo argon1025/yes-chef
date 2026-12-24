@@ -223,7 +223,7 @@ describe('schemaProperties', () => {
 describe('triggerLabel', () => {
   it('triggers show display name instead of ID, otherwise use start method name', () => {
     expect(triggerLabel({ on: 'cron', name: 'Morning' }, t)).toBe('Morning');
-    expect(triggerLabel({ on: 'manual' }, t)).toBe('직접 트리거');
+    expect(triggerLabel({ on: 'manual' }, t)).toBe('직접 입력');
     expect(triggerLabel({ on: 'cron', name: '  ' }, t)).toBe('Cron');
     expect(triggerLabel({ on: 'cli' }, createT('en'))).toBe('CLI');
   });
@@ -234,8 +234,8 @@ describe('triggerLabel', () => {
     const second = { on: 'manual' } as const;
     const cron = { on: 'cron' } as const;
     const all = [first, named, second, cron];
-    expect(triggerLabel(first, t, all)).toBe('직접 트리거 1');
-    expect(triggerLabel(second, t, all)).toBe('직접 트리거 2');
+    expect(triggerLabel(first, t, all)).toBe('직접 입력 1');
+    expect(triggerLabel(second, t, all)).toBe('직접 입력 2');
     expect(triggerLabel(named, t, all)).toBe('이슈 고르기');
     // If only one unnamed trigger shares the same start pattern, no number is appended.
     expect(triggerLabel(cron, t, all)).toBe('Cron');

@@ -22,6 +22,7 @@ import { createProfileStore } from './profiles/store.js';
 import type { SecretBox } from './profiles/types.js';
 import { createChatStore } from './store/chat-store.js';
 import { createListStore } from './store/list-store.js';
+import { createCronStore } from './store/cron-store.js';
 import { createPluginDataStore } from './store/plugin-data.js';
 import { parseDefinition } from './workflow/schema.js';
 import { createTaskStore } from './store/task-store.js';
@@ -118,6 +119,7 @@ export async function startCore(options: CoreOptions): Promise<RunningCore> {
     // Assistant conversations are not part of workflows and are stored in the data folder's `chats/` directory.
     chats: createChatStore({ dir: paths.chats }),
     lists: createListStore(paths.workflows),
+    cronStore: createCronStore(paths.workflows),
     pluginData: createPluginDataStore({ dir: paths.plugins }),
     adapters: options.adapters ?? createBuiltinAdapters(options),
     osNotify: options.osNotify,

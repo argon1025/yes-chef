@@ -14,6 +14,7 @@ export {
   START_BLOCK_ID,
   START_EDGE_ID,
   triggerNodeId,
+  cliCommand,
   triggerNodes,
   nodeName,
   workflowTitle,
@@ -40,6 +41,7 @@ export {
   promptText,
   partsText,
   refText,
+  refParts,
   referencePart,
   referencePath,
   type ReferencePart,
@@ -50,3 +52,4 @@ export {
 } from './labels';
 
 export { at, locateIssues, marksOf, onBlock, issuePlace, type LocatedIssue } from './issues';
+export { readSchedule, scheduleLabel, type Frequency } from './schedule';

@@ -7,22 +7,24 @@ import { createChats } from './chats.js';
 import { createRuntime } from './runtime.js';
 import { Semaphore } from './semaphore.js';
 import { stopLive, requireTask, type Live } from './tasks/state.js';
-import { callTrigger, fireSchedule } from './tasks/create.js';
+import { callTrigger } from './tasks/create.js';
 import type { DeclareCommand } from './turn.js';
 import { declareTask } from './tasks/declare.js';
 import { activeRuns, latestResults } from './tasks/journal.js';
 import * as human from './tasks/actions.js';
+import { createCronRuntime } from './cron.js';
 import { createLists } from './lists.js';
 import { createPlugins } from './plugins.js';
 import { recover } from './tasks/recovery.js';
 import type { Engine, EngineDeps } from './ports.js';
 import { readable } from './files.js';
+import { createDefinitions } from './definitions.js';
 import { createWorkflows } from './workflows.js';
 
 export function createEngine(deps: EngineDeps): Engine {
   const lifetime = new AbortController();
   const runtime = createRuntime(deps, lifetime.signal);
-  const { execution, idle, subscribe, listAgents, track, getConfig, workflowName, getWorkflow, definitions } = runtime;
+  const { execution, idle, subscribe, listAgents, track, getConfig, workflowName, getWorkflow } = runtime;
   const { log, emit, signal, lock, newId, agents } = execution;
   const { tasks, profiles, pluginData, pluginDir, validate, checkCron } = deps;
   const chats = createChats({ ...execution, track, workflowName }, deps.chats);
@@ -43,6 +45,14 @@ export function createEngine(deps: EngineDeps): Engine {
       chats.recordSaved(origin?.chat, { kind: 'profile-saved', profile, plugin, type, name, created });
     },
   );
+  const { validateWorkflow, requireValid, ...definitions } = createDefinitions({
+    getWorkflow,
+    agentIds: agents.ids,
+    agentInfo: runtime.agentInfo,
+    pluginRules: plugins.pluginRules,
+    validate,
+    checkCron,
+  });
   const services = { ...execution, ...definitions, lists: deps.lists };
   const ctx = {
     ...execution,
@@ -59,14 +69,21 @@ export function createEngine(deps: EngineDeps): Engine {
   );
   const cron = deps.createCron((key) => {
     if (signal.aborted) return;
-    void track(fireSchedule(triggers, lists.prepare, key)).catch((error: unknown) =>
-      log(`Could not process Cron job ${key}.`, error),
-    );
+    void track(schedules.fire(key)).catch((error: unknown) => log(`Could not process Cron job ${key}.`, error));
   });
+  const schedules = createCronRuntime(
+    { ...execution, ...definitions },
+    deps.cronStore,
+    cron,
+    lists.prepare,
+    (workflow, trigger) => callTrigger(triggers, workflow, { caller: 'schedule', trigger }),
+  );
   const workflows = createWorkflows(
     {
       signal,
+      removeCron: schedules.remove,
       async onRemoved(id) {
+        schedules.forget(id);
         // The workflow was already removed. Its deletion cannot be retried.
         try {
           const config = await deps.config.forgetWorkflow(id);
@@ -79,14 +96,11 @@ export function createEngine(deps: EngineDeps): Engine {
       lock,
       newId,
       getWorkflow,
-      agentIds: agents.ids,
-      agentInfo: runtime.agentInfo,
-      pluginRules: plugins.pluginRules,
+      validateWorkflow,
+      requireValid,
       workflows: deps.workflows,
       lists: deps.lists,
       tasks,
-      validate,
-      checkCron,
       cron,
     },
     lists,
@@ -94,6 +108,11 @@ export function createEngine(deps: EngineDeps): Engine {
       chats.recordSaved(origin?.chat, { kind: 'workflow-saved', workflow, name: definition.name, created });
     },
   );
+  // A plugin reload or profile edit can fix a definition without saving the workflow again.
+  subscribe((event) => {
+    if (event.type === 'plugins' || event.type === 'profiles')
+      void workflows.syncCron().catch((error: unknown) => log('Could not refresh workflow schedules.', error));
+  });
   const declare = (run: string, command: DeclareCommand) =>
     lists.owns(run) ? lists.declare(run, command) : declareTask(ctx, run, command);
 
@@ -147,6 +166,7 @@ export function createEngine(deps: EngineDeps): Engine {
     getAgentUsage: runtime.getAgentUsage,
     ...plugins.api,
     ...workflows.api,
+    ...schedules.api,
     listTasks(filter = {}) {
       return tasks
         .list()
@@ -183,7 +203,7 @@ export function createEngine(deps: EngineDeps): Engine {
       return limit === undefined ? events : events.slice(0, limit);
     },
     createTask: (workflow, request, uploads) => callTrigger(triggers, workflow, { ...request, caller: 'ui', uploads }),
-    triggerByCli: (workflow, input) => callTrigger(triggers, workflow, { caller: 'cli', input }),
+    triggerByCli: (workflow, input, trigger) => callTrigger(triggers, workflow, { caller: 'cli', input, trigger }),
 
     sendMessage: (task, run, text, uploads) =>
       act(task, (record) => human.sendMessage(ctx, record, run, text, uploads)),

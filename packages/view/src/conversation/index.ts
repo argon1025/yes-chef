@@ -1,6 +1,9 @@
-export { ApprovalCard, type PendingApproval } from './ApprovalCard';
+export { ApprovalCard } from './ApprovalCard';
+export { ConversationLayout, type RequestPanelProps, type PendingApproval } from './ConversationLayout';
+export { ChoiceGroup } from './ChoiceGroup';
 export { Composer } from './Composer';
-export { AttachmentInput, SentFileViewer, SentFiles } from './attachments';
+export { ComposerBox } from './ComposerBox';
+export { AttachmentInput, SentFiles } from './attachments';
 export { ConversationLog } from './ConversationLog';
 export { toolSummary } from './format';
 export { isSendKey } from './message';

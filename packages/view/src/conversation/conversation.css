@@ -308,6 +308,21 @@ summary.td-fold::-webkit-details-marker {
 
 /* Above the input field: approval card and input field */
 
+.td-options {
+  @apply flex min-w-0 flex-wrap gap-2;
+}
+.td-options .w-btn {
+  @apply h-auto min-h-8 max-w-full px-3 py-1.5 text-[13px] whitespace-normal;
+}
+.td-options .w-btn:is([aria-pressed='true'], :has(:checked)) {
+  @apply border-w-blue bg-w-blue/10 text-w-blue;
+}
+.td-options label:has(:focus-visible) {
+  @apply outline-2 outline-offset-2 outline-w-blue;
+}
+.td-options label:has(:disabled) {
+  @apply cursor-default opacity-60;
+}
 .td-approval {
   border: 1px solid --alpha(var(--tone) / 45%);
   border-radius: 10px;
@@ -323,7 +338,7 @@ summary.td-fold::-webkit-details-marker {
 .td-composer[data-compact] .w-composer-input {
   @apply min-h-10 pt-2.5;
 }
-.td-composer[data-compact] [role='group'] {
+.td-composer[data-compact] .w-composer-input ~ [role='group'] {
   @apply border-t-0 pb-1.5;
 }
 

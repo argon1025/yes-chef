@@ -1,52 +1,29 @@
-import type { PluginIndex } from '../../plugins/model';
-/** How the workflow details name and invoke triggers. */
-import type { TriggerDefinition } from '@yes-chef/core/api';
+import type { TriggerDefinition, WorkflowDefinition } from '@yes-chef/core/api';
 import type { Translate } from '../../i18n';
+import type { PluginIndex } from '../../plugins/model';
+import { triggerNodes } from '../../workflow';
 
-/**
- * How to invoke from screen: Direct triggers without a list use an input field (`manual`). Triggers with a list allow
- * selection for execution. Cron triggers with a list can also be selected. Cron triggers without a list and CLI calls
- * are null.
- */
-export function invocation(trigger: TriggerDefinition): 'manual' | 'list' | null {
-  if (trigger.on === 'cli') return null;
-  if (trigger.from !== undefined) return 'list';
-  return trigger.on === 'manual' ? 'manual' : null;
+/** A user-supplied name takes precedence over the translated source title. */
+export function triggerName({ name, from }: Pick<TriggerDefinition, 'name' | 'from'>, plugins?: PluginIndex) {
+  return name?.trim() || (from && 'use' in from && plugins?.source(from.use)?.source.title) || null;
 }
 
-/**
- * Displays the trigger invoked from the screen, and the trigger that can be invoked (Cron, CLI call), maintaining
- * the definition order. Cron triggers with a list appear on both sides: they provide periodic information and can
- * also be selected.
- */
-export function splitTriggers(triggers: readonly TriggerDefinition[]): {
-  invocable: TriggerDefinition[];
-  info: TriggerDefinition[];
-} {
-  return {
-    invocable: triggers.filter((trigger) => invocation(trigger) !== null),
-    info: triggers.filter((trigger) => trigger.on !== 'manual'),
-  };
+/** Use the same title on the graph, in the launch menu and in the dialog. Only number ambiguous names. */
+export function triggerEntries(definition: WorkflowDefinition, plugins: PluginIndex, t: Translate) {
+  const entries = triggerNodes(definition).map(({ id, trigger }) => {
+    const kind = t(`triggerType.${trigger.on}`);
+    const name = triggerName(trigger, plugins);
+    return { id, trigger, kind, name };
+  });
+  return entries.map((entry) => {
+    const { name, kind, trigger } = entry;
+    const siblings = entries.filter((other) => other.trigger.on === trigger.on && other.name === name);
+    const primary = name || kind;
+    const label = siblings.length > 1 ? `${primary} ${siblings.indexOf(entry) + 1}` : primary;
+    const description = name ? kind : undefined;
+    const title = description ? `${label} · ${description}` : label;
+    return { id: entry.id, trigger, label, description, title };
+  });
 }
 
-type NamedTrigger = Pick<TriggerDefinition, 'name' | 'from'>;
-
-/** Only when a display name is missing, use the icon and translated name from the list source. */
-export function triggerSource({ name, from }: NamedTrigger, plugins?: PluginIndex) {
-  return !name?.trim() && from && 'use' in from ? plugins?.source(from.use) : null;
-}
-
-export function triggerName(trigger: NamedTrigger, plugins?: PluginIndex) {
-  return trigger.name?.trim() || triggerSource(trigger, plugins)?.source.title || null;
-}
-
-export function triggerTitle(t: Translate, trigger: TriggerDefinition, plugins?: PluginIndex): string {
-  const kind = t(`triggerType.${invocation(trigger) ?? trigger.on}`);
-  const name = triggerName(trigger, plugins);
-  return name ? `${kind} · ${name}` : kind;
-}
-
-/** The command that starts a task through a CLI trigger. Workflow IDs contain no characters that need quoting. */
-export function cliCommand(workflowId: string): string {
-  return `yes-chef trigger ${workflowId}`;
-}
+export type TriggerEntry = ReturnType<typeof triggerEntries>[number];

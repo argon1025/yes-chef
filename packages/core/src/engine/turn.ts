@@ -1,6 +1,7 @@
 import { problems } from './problems.js';
 import { prompts, type NodeContract } from '../prompts/index.js';
 import { CoreError, diagnostic, errorMessage, type Diagnostic } from '../errors.js';
+import { defined } from '../json.js';
 import {
   AgentUnavailableError,
   type AgentAdapter,
@@ -44,7 +45,7 @@ interface Observer {
 type Scope =
   { chat: string } | { run: string; runKind: 'task'; contract: NodeContract } | { run: string; runKind: 'list' };
 
-type Launch = Pick<StartOptions, 'cwd' | 'model' | 'permissionMode' | 'resumeSessionId'> & { scope: Scope };
+type Launch = Pick<StartOptions, 'cwd' | 'model' | 'effort' | 'permissionMode' | 'resumeSessionId'> & { scope: Scope };
 
 // The same scope determines the CLI environment, instructions and command access.
 function instructions(scope: Scope) {
@@ -88,7 +89,7 @@ export class AgentTurn {
       this.session = options.resumeSessionId;
       const env = nodeEnv({ ...scope, apiUrl: ctx.apiUrl(), cliBinDir: ctx.cliBinDir });
       this.handle = adapter.start(
-        { ...options, env, denyMessage: prompts.toolDenied, ...instructions(scope) },
+        { ...defined(options), env, denyMessage: prompts.toolDenied, ...instructions(scope) },
         {
           // The hook runs before the adapter knows whether the response includes the follow-up.
           // Check declarations on the final result so reminders cannot get ahead of user input.

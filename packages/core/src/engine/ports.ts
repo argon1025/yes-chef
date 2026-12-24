@@ -7,7 +7,7 @@ import type { Notification, OsNotify } from '../nodes/types.js';
 import type { JsonObject } from '../json.js';
 import type { PluginRepo, PluginNodeDef, PluginSourceDef, PluginStore } from '../plugins/types.js';
 import type { ProfileStore } from '../profiles/types.js';
-import type { ChatStore, ListStore, PluginDataStore, TaskStore } from '../store/types.js';
+import type { ChatStore, CronStore, ListStore, PluginDataStore, TaskStore } from '../store/types.js';
 import type { CreateCronScheduler } from '../triggers/types.js';
 import type { ValidateContext, ValidateWorkflow, WorkflowRepo } from '../workflow/types.js';
 import type { IdKind } from './ids.js';
@@ -57,6 +57,7 @@ export interface EngineDeps {
   tasks: TaskStore;
   chats: ChatStore;
   lists: ListStore;
+  cronStore: CronStore;
   pluginData: PluginDataStore;
   adapters: readonly AgentAdapter[];
   osNotify?: OsNotify;

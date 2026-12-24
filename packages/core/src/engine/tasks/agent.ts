@@ -29,10 +29,14 @@ interface LaunchSpec {
   compact?: boolean;
 }
 
-export function launchAgent(ctx: TaskContext, task: TaskRecord, spec: LaunchSpec) {
+export async function launchAgent(ctx: TaskContext, task: TaskRecord, spec: LaunchSpec) {
   const { id, current } = task;
   const adapter = ctx.agents.get(current?.agent ?? '');
   if (!adapter) return fail(ctx, task, problems.unknownAgent(current?.agent ?? ''));
+  if (current?.effort && current.model) {
+    const problem = await ctx.agents.checkEffort(adapter.id, current.model, current.effort);
+    if (problem) return fail(ctx, task, problem);
+  }
   if (ctx.slots.tryAcquire()) return start(ctx, task, spec, adapter);
   const queued: Live = {
     kind: 'queued',
@@ -130,6 +134,7 @@ function start(ctx: TaskContext, task: TaskRecord, spec: LaunchSpec, adapter: Ag
     },
     cwd: ctx.tasks.workspaceDir(taskId),
     model,
+    effort: current.effort,
     permissionMode: current.permission,
     resumeSessionId: spec.resume,
   });

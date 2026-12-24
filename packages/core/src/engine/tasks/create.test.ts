@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fixedClock, MemoryWorkflowRepo } from '../../test-support/fakes.js';
 import {
   createTestEngine,
@@ -7,6 +7,7 @@ import {
 } from '../../test-support/test-engine.js';
 import { agentNode, workflow } from '../../test-support/workflows.js';
 import type { WorkflowDefinition } from '@yes-chef/workflow';
+import { validateWorkflow } from '../../workflow/validate.js';
 import { localMinute } from '../local-time.js';
 
 let t: TestEngine;
@@ -35,7 +36,7 @@ function review(patch: Partial<WorkflowDefinition> = {}): WorkflowDefinition {
         cron: '0 9 * * *',
         input: { value: 'Scheduled check' },
       },
-      { id: 'list', on: 'manual', from: { use: 'test/issues' } },
+      { id: 'list', on: 'list', from: { use: 'test/issues' } },
     ],
     ...patch,
   });
@@ -164,6 +165,55 @@ describe('createTask', () => {
     expect(t.tasks.list()).toEqual([]);
   });
 
+  it('blocks all entry points for a mixed trigger loaded from disk until a valid save', async () => {
+    const mixed = {
+      id: 'old',
+      on: 'manual' as const,
+      from: { values: ['PR-2'] },
+    };
+    const valid = { id: 'direct', on: 'manual' as const };
+    t = await createTestEngine({
+      validate: validateWorkflow,
+      workflows: { review: review({ triggers: [mixed, valid] }) },
+    });
+    const { definition, errors } = await t.engine.getWorkflow('review');
+    expect(errors).toMatchObject([{ code: 'trigger-fields', trigger: 'old' }]);
+    expect(definition.triggers[0]).toEqual(mixed);
+    await expect(
+      t.engine.updateWorkflow('review', definition),
+    ).rejects.toMatchObject({ code: 'INVALID' });
+    const blocked = {
+      code: 'INVALID',
+      diagnostic: { code: 'WORKFLOW_INVALID' },
+      issues: errors,
+    };
+    for (const request of [{ items: ['PR-2'] }, { input: 'PR-2' }]) {
+      await expect(
+        t.engine.createTask('review', { trigger: 'old', ...request }),
+      ).rejects.toMatchObject(blocked);
+    }
+    await expect(t.engine.getList('review', 'old')).rejects.toMatchObject(
+      blocked,
+    );
+    await expect(t.engine.refreshList('review', 'old')).rejects.toMatchObject(
+      blocked,
+    );
+    await expect(
+      t.engine.createTask('review', { trigger: 'direct', input: 'PR-2' }),
+    ).rejects.toMatchObject(blocked);
+    expect(t.tasks.list()).toHaveLength(0);
+    await t.engine.updateWorkflow('review', {
+      ...definition,
+      triggers: [{ ...mixed, on: 'list' }, valid],
+    });
+    await expect(
+      t.engine.createTask('review', { trigger: 'direct', input: 'PR-2' }),
+    ).resolves.toMatchObject({ trigger: { id: 'direct', on: 'manual' } });
+    await expect(
+      t.engine.createTask('review', { trigger: 'old', items: ['PR-2'] }),
+    ).resolves.toMatchObject({ trigger: { id: 'old', on: 'list' } });
+  });
+
   describe('input', () => {
     it('validates input schema and returns INVALID with the error location if invalid', async () => {
       t = await createTestEngine({
@@ -226,7 +276,7 @@ describe('createTask', () => {
         input: { pr: 'https://pr/9' },
         trigger: {
           id: 'list',
-          on: 'manual',
+          on: 'list',
           selection: { mode: 'each', ids: ['PR-9'] },
         },
       });
@@ -240,7 +290,7 @@ describe('createTask', () => {
             triggers: [
               {
                 id: 'list',
-                on: 'manual',
+                on: 'list',
                 from: { use: 'test/issues' },
                 inputs: { pr: 'item.url' },
               },
@@ -270,7 +320,7 @@ describe('createTask', () => {
         workflows: {
           review: review({
             triggers: [
-              { id: 'list', on: 'manual', from: { values: ['web', 'api'] } },
+              { id: 'list', on: 'list', from: { values: ['web', 'api'] } },
             ],
           }),
         },
@@ -283,13 +333,13 @@ describe('createTask', () => {
         input: 'api',
         trigger: {
           id: 'list',
-          on: 'manual',
+          on: 'list',
           selection: { mode: 'each', ids: ['api'] },
         },
       });
     });
 
-    it('allows selecting item from list in cron-based workflow', async () => {
+    it('rejects manual selection from a Cron source', async () => {
       t = await createTestEngine({
         workflows: {
           review: review({
@@ -304,15 +354,12 @@ describe('createTask', () => {
           }),
         },
       });
-      const task = await t.engine.createTask('review', {
-        trigger: 'daily',
-        items: ['web'],
-      });
-      expect(task.trigger).toEqual({
-        id: 'daily',
-        on: 'cron',
-        selection: { mode: 'each', ids: ['web'] },
-      });
+      await expect(
+        t.engine.createTask('review', {
+          trigger: 'daily',
+          items: ['web'],
+        }),
+      ).rejects.toMatchObject({ code: 'FORBIDDEN' });
     });
 
     it('keeps only one ID per task or combines direct input and list selection', async () => {
@@ -431,6 +478,29 @@ describe('createTask', () => {
 });
 
 describe('triggerByCli', () => {
+  it('requires an explicit CLI ID when multiple CLI entry points exist and rejects other modes', async () => {
+    const definition = review();
+    definition.triggers.push({ id: 'second', on: 'cli' });
+    t = await createTestEngine({ workflows: { review: definition } });
+    await expect(t.engine.triggerByCli('review', 'A')).rejects.toMatchObject({
+      diagnostic: { code: 'CLI_TRIGGER_REQUIRED' },
+    });
+    for (const id of ['manual', 'cron', 'list']) {
+      await expect(
+        t.engine.triggerByCli('review', 'A', id),
+      ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    }
+    await expect(
+      t.engine.triggerByCli('review', 'A', 'missing'),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    expect(t.tasks.list()).toEqual([]);
+    for (const id of ['cli', 'second']) {
+      await expect(
+        t.engine.triggerByCli('review', 'A', id),
+      ).resolves.toMatchObject({ trigger: { id, on: 'cli' }, input: 'A' });
+    }
+  });
+
   it('creates a task via CLI trigger call', async () => {
     t = await createTestEngine({ workflows: { review: review() } });
     const task = await t.engine.triggerByCli('review', 'PR-3');
@@ -487,10 +557,12 @@ describe('Cron', () => {
     ]);
   });
 
-  it('leaves a task uncreated when trigger is gone or fails', async () => {
+  it('ignores invalid fixed input and stale callbacks for removed or changed triggers', async () => {
     t = await createTestEngine({
+      validate: validateWorkflow,
       workflows: { review: review({ input: inputSchema }) },
     });
+    expect(t.cron.entries).toEqual([]);
     t.cron.fire('review/cron');
     t.cron.fire('review/gone');
     // If, after defining a schedule, the same ID is changed from a Cron to a trigger in the definition file.
@@ -498,11 +570,29 @@ describe('Cron', () => {
     t.cron.fire('nope/cron');
     await t.engine.idle();
     expect(t.tasks.list()).toEqual([]);
+    expect(t.logs).toEqual([]);
+  });
+
+  it('reports a task creation failure after a valid Cron trigger was admitted', async () => {
+    t = await createTestEngine({ workflows: { review: review() } });
+    const failure = new Error('Could not persist task');
+    vi.spyOn(t.tasks, 'create').mockRejectedValueOnce(failure);
+    t.cron.fire('review/cron');
+    await t.engine.idle();
+    expect(t.tasks.list()).toEqual([]);
     expect(t.logs).toEqual([
       {
         message: 'Cron job review/cron could not create a task.',
-        error: expect.objectContaining({ code: 'INVALID' }),
+        error: failure,
       },
     ]);
+    expect(
+      (await t.engine.getCron('review'))[0]?.recent[0]?.result,
+    ).toMatchObject({
+      kind: 'failed',
+      created: 0,
+      failed: 1,
+      error: { message: failure.message },
+    });
   });
 });

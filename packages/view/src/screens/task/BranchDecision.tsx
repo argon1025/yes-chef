@@ -4,7 +4,7 @@ import type { EventOf } from '../../conversation';
 import { useT } from '../../i18n';
 import { Icons } from '../../ui';
 import { referencePart } from '../../workflow';
-import { StepValue } from './StepValue';
+import { StepValue, Value } from './StepValue';
 import type { Step } from './steps';
 
 interface Props {
@@ -32,9 +32,13 @@ export function BranchDecision({ event, definition, node, next, onSelect }: Prop
   const targets = new Map(definition?.nodes.map((n) => [n.id, n.name]));
   return (
     <StepValue kind="input" title={t('task.conditions')} icon={Icons.ListFilter} note={origin} copy={event.left}>
-      <pre className="td-route-value">
-        {event.left === undefined ? t('task.missingField') : JSON.stringify(event.left, null, 2)}
-      </pre>
+      {event.left && typeof event.left === 'object' ? (
+        <Value value={event.left} />
+      ) : (
+        <pre className="td-route-value">
+          {event.left === undefined ? t('task.missingField') : JSON.stringify(event.left, null, 2)}
+        </pre>
+      )}
       <h4 className="td-route-heading">
         <Icons.Split size={15} />
         {t('task.branch')}

@@ -1,6 +1,8 @@
 // The engine's command and query results, as well as subscription events; HTTP error formats and request body are
 // defined in api-types.ts.
 import type { Diagnostic } from '../errors.js';
+import type { CronPause, StoredCron } from '../records.js';
+export type { CronPause, CronResult } from '../records.js';
 export type { CoreErrorCode, Diagnostic } from '../errors.js';
 import type { ProfileInput, ProfilePatch } from '../profiles/types.js';
 import type { AppConfig } from '../config/types.js';
@@ -14,6 +16,7 @@ import type { JsonSchema, JsonValue } from '../json.js';
 export type {
   AgentInfo,
   AgentUsage,
+  ModelOption,
   UsageWindow,
   Option,
   UserReply,
@@ -208,6 +211,7 @@ export type RunContext = RunSummary | RunMap | RunOutput;
 export interface CreateChatRequest {
   agent: string;
   model: string;
+  effort?: string;
   text: string;
   workflows?: string[];
   permission?: string;
@@ -215,10 +219,33 @@ export interface CreateChatRequest {
 
 export interface ChatMessageRequest {
   text: string;
+  /** Omit to preserve the selection. An empty string restores the CLI default. */
+  effort?: string;
   /** Sequence of the last assistant message seen when responding. Used to reject duplicate or stale replies. */
   replyTo?: number;
   workflows?: string[];
   permission?: string;
+}
+
+export interface CronStatus extends StoredCron {
+  trigger: string;
+  runningAt: string | null;
+  nextRunAt: string | null;
+}
+
+export type CronPeriod = 'once' | 'hour' | 'today' | 'hold' | CronPause;
+
+export interface CronPreview {
+  pause: CronPause;
+  firstAt: string | null;
+  count: number | null;
+  more: boolean;
+}
+
+export interface SetCronPause {
+  pause: CronPause | null;
+  /** Reject a stale preview if the first affected appointment has passed or changed. */
+  firstAt?: string;
 }
 
 export interface ListState {
@@ -239,6 +266,7 @@ export type StreamEvent =
    */
   | { type: 'task-event'; taskId: string; event: TaskEvent; last?: TaskLast }
   | { type: 'workflows' }
+  | { type: 'cron'; workflow: string; status: CronStatus }
   | { type: 'tasks-deleted'; taskIds: string[] }
   | { type: 'list'; workflow: string; trigger: string; list: ListState }
   | { type: 'notification'; notification: Notification }

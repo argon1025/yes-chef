@@ -86,6 +86,8 @@ export type SessionSetting =
 export interface AgentSettings {
   agent: string;
   model: string;
+  /** Omit to let the agent resolve its own effort setting. */
+  effort?: string;
   permission?: string;
 }
 
@@ -170,7 +172,7 @@ export interface EdgeDefinition {
   repeat?: { session: SessionPolicy };
 }
 
-export const TRIGGER_KINDS = ['manual', 'cron', 'cli'] as const;
+export const TRIGGER_KINDS = ['manual', 'list', 'cron', 'cli'] as const;
 export type TriggerOn = (typeof TRIGGER_KINDS)[number];
 
 export const ITEM_REF = 'item';
@@ -197,6 +199,7 @@ export interface TriggerDefinition {
   name?: string;
   on: TriggerOn;
   cron?: string;
+  /** Required for list selection, optional for Cron. Each trigger owns its own source and item history. */
   from?: ItemSource;
   each?: 'new' | 'all';
   input?: Binding;

@@ -1,4 +1,3 @@
-import { indexPlugins } from '../../plugins/model';
 import type { QueryClient } from '@tanstack/react-query';
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -23,7 +22,7 @@ const CREATE = 'POST /api/workflows/pr-review/tasks';
 
 const trigger: TriggerDefinition = {
   id: 'prs',
-  on: 'manual',
+  on: 'list',
   name: 'My PRs',
   from: { agent: { agent: 'claude', model: 'sonnet', prompt: 'Find PRs' } },
 };
@@ -49,7 +48,7 @@ function setup(
   });
   renderWithClient(
     <ListDialog
-      plugins={indexPlugins()}
+      title="My PRs · 목록 선택"
       workflowId="pr-review"
       trigger={trigger}
       batch={batch}
@@ -58,7 +57,7 @@ function setup(
     client,
   );
   const dialog = screen.getByRole('dialog', {
-    name: '목록 선택 · My PRs',
+    name: 'My PRs · 목록 선택',
   });
   return { dialog, onClose, requests };
 }

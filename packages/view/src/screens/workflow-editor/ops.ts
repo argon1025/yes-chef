@@ -98,22 +98,24 @@ export function replaceNode(definition: Api.WorkflowDefinition, node: Api.NodeDe
 const DEFAULT_CRON = '0 9 * * 1-5';
 
 export function newTrigger(on: Api.TriggerOn, id: string): Api.TriggerDefinition {
+  if (on === 'list') return { id, on, from: newSource('values') };
   return on === 'cron' ? { id, on, cron: DEFAULT_CRON } : { id, on };
 }
 
 export function setTriggerOn(trigger: Api.TriggerDefinition, on: Api.TriggerOn): Api.TriggerDefinition {
   const { id, name, ui, from, each, input, inputs } = trigger;
-  if (on === 'cli') return omitUndefined({ id, name, ui, on });
+  if (on === 'cli' || on === 'manual') return omitUndefined({ id, name, ui, on });
   const cron = on === 'cron' ? (trigger.cron ?? DEFAULT_CRON) : undefined;
   if (from !== undefined) {
     return omitUndefined({ id, name, ui, on, cron, from, each: on === 'cron' ? each : undefined, input, inputs });
   }
-  // If no list exists, direct triggers are received from the input field, while Cron passes only fixed values.
-  const fixed = on === 'cron' && input !== undefined && typeof input !== 'string' ? input : undefined;
+  if (on === 'list') return omitUndefined({ id, name, ui, on, from: newSource('values') });
+  const fixed = typeof input === 'object' ? input : undefined;
   return omitUndefined({ id, name, ui, on, cron, input: fixed });
 }
 
 export function setTriggerListed(trigger: Api.TriggerDefinition, listed: boolean): Api.TriggerDefinition {
+  if (trigger.on !== 'cron') return trigger;
   const { id, name, ui, on, cron } = trigger;
   return omitUndefined({ id, name, ui, on, cron, from: listed ? newSource('values') : undefined });
 }

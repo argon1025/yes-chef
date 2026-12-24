@@ -1,23 +1,23 @@
 import { isObject } from '../../json.js';
-import type { Option } from '../adapter.js';
+import { modelOption, type ModelOption } from '../adapter.js';
 import type { Env } from '../env.js';
 import { CodexServer } from './server.js';
 
 export function createModelList(env: Env) {
-  let loading: Promise<Option[]> | undefined;
+  let loading: Promise<ModelOption[]> | undefined;
   return () =>
     (loading ??= listModels(env).finally(() => {
       loading = undefined;
     }));
 }
 
-async function listModels(env: Env): Promise<Option[]> {
+async function listModels(env: Env): Promise<ModelOption[]> {
   const server = new CodexServer(env);
   try {
     await server.initialize();
     await server.accountType();
 
-    const models = new Map<string, Option>();
+    const models = new Map<string, ModelOption>();
     const seen = new Set<string>();
     let cursor: string | undefined;
     do {
@@ -29,7 +29,10 @@ async function listModels(env: Env): Promise<Option[]> {
         const id = entry.model;
         if (typeof id !== 'string' || !id.trim() || id === 'default') continue;
         const label = typeof entry.displayName === 'string' && entry.displayName.trim() ? entry.displayName : id;
-        models.set(id, { id, label });
+        const levels = Array.isArray(entry.supportedReasoningEfforts)
+          ? entry.supportedReasoningEfforts.map((item) => (isObject(item) ? item.reasoningEffort : undefined))
+          : undefined;
+        models.set(id, modelOption(id, label, levels));
       }
       cursor = typeof page.nextCursor === 'string' ? page.nextCursor : undefined;
       if (cursor && seen.has(cursor)) throw new Error('Codex returned a repeated page of models.');

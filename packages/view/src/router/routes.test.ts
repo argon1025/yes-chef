@@ -85,6 +85,11 @@ describe('parseRoute', () => {
   it('workflow assistant opens new conversation and one conversation', () => {
     expect(parseRoute('#/chats')).toEqual({ name: 'chats' });
     expect(parseRoute('#/chats/')).toEqual({ name: 'chats' });
+    expect(parseRoute('#/chats?repair=')).toEqual({ name: 'chats' });
+    expect(parseRoute('#/chats/c-1?repair=dev')).toEqual({
+      name: 'chat',
+      id: 'c-1',
+    });
     expect(parseRoute('#/chats/c-1')).toEqual({ name: 'chat', id: 'c-1' });
     expect(parseRoute('#/chats/c%2F1')).toEqual({ name: 'chat', id: 'c/1' });
   });
@@ -168,6 +173,8 @@ describe('formatRoute', () => {
     { name: 'plugin', id: 'telegram' },
     { name: 'plugin', id: 'a/b c' },
     { name: 'chats' },
+    { name: 'chats', draft: { mode: 'repair', workflow: 'a/b c' } },
+    { name: 'chats', draft: { mode: 'recover', workflow: 'broken' } },
     { name: 'chat', id: 'c-1' },
     { name: 'chat', id: 'a/b c' },
   ])('opposite of parseRoute: %j', (route) => {

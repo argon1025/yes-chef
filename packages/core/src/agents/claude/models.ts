@@ -1,9 +1,9 @@
-import type { Option } from '../adapter.js';
+import { modelOption, type ModelOption } from '../adapter.js';
 import type { Env } from '../env.js';
 import { probeClaude, type QueryFn } from './query.js';
 
-export function createModelList(query: QueryFn, env: Env): () => Promise<Option[]> {
-  let models: Promise<Option[]> | null = null;
+export function createModelList(query: QueryFn, env: Env): () => Promise<ModelOption[]> {
+  let models: Promise<ModelOption[]> | null = null;
   return () => {
     models ??= listModels(query, env).finally(() => {
       models = null;
@@ -12,7 +12,7 @@ export function createModelList(query: QueryFn, env: Env): () => Promise<Option[
   };
 }
 
-async function listModels(query: QueryFn, env: Env): Promise<Option[]> {
+async function listModels(query: QueryFn, env: Env): Promise<ModelOption[]> {
   const models = await probeClaude(
     query,
     env,
@@ -21,5 +21,7 @@ async function listModels(query: QueryFn, env: Env): Promise<Option[]> {
   );
   return models
     .filter(({ value }) => value !== 'default' && value.trim())
-    .map(({ value, displayName }) => ({ id: value, label: displayName }));
+    .map(({ value, displayName, supportsEffort, supportedEffortLevels }) =>
+      modelOption(value, displayName, supportsEffort === false ? undefined : supportedEffortLevels),
+    );
 }

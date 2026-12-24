@@ -118,7 +118,7 @@ describe('App: screen address', () => {
     ).toBeVisible();
     await userEvent.click(main.getByRole('button', { name: '작업 관리' }));
     expect(main.getByRole('menuitem', { name: '작업 일시정지' })).toBeEnabled();
-    expect(main.queryByRole('button', { name: '직접 트리거' })).toBeNull();
+    expect(main.queryByRole('button', { name: '바로 실행' })).toBeNull();
   });
 
   it.each([

@@ -2,19 +2,18 @@ import { indexPlugins } from '../../plugins/model';
 import type { TriggerDefinition } from '@yes-chef/core/api';
 import { describe, expect, it } from 'vitest';
 import { createT } from '../../i18n';
-import { listTrigger, telegramPlugin } from '../../test/records';
 import {
-  cliCommand,
-  invocation,
-  splitTriggers,
-  triggerName,
-  triggerTitle,
-} from './triggers';
+  listTrigger,
+  telegramPlugin,
+  workflowDefinition,
+} from '../../test/records';
+import { triggerEntries, triggerName } from './triggers';
+import { cliCommand } from '../../workflow';
 
 const manual: TriggerDefinition = { id: 'manual', on: 'manual' };
 const list: TriggerDefinition = {
   id: 'prs',
-  on: 'manual',
+  on: 'list',
   name: 'My PRs',
   from: { agent: { agent: 'claude', model: 'sonnet', prompt: 'Find PRs' } },
 };
@@ -35,25 +34,38 @@ const plugin = listTrigger({ name: undefined });
 
 const plugins = indexPlugins([telegramPlugin()]);
 
-describe('invocation', () => {
-  it('shows input field for direct triggers with no list, otherwise shows direct or cron triggers to select from', () => {
-    expect(invocation(manual)).toBe('manual');
-    expect(invocation(list)).toBe('list');
-    expect(invocation(cronList)).toBe('list');
+describe('trigger entries', () => {
+  it('keeps one entry per saved trigger and never infers a picker from a scheduled source', () => {
+    const triggers = [cron, manual, cli, list, cronList];
+    const entries = triggerEntries(
+      workflowDefinition({ triggers }),
+      plugins,
+      createT('ko'),
+    );
+    expect(entries.map((e) => e.trigger)).toEqual(triggers);
+    expect(entries.map((e) => e.id)).toEqual(
+      triggers.map((t) => '@trigger:' + t.id),
+    );
   });
-
-  it('cannot trigger cron or CLI calls without a list from the screen', () => {
-    expect(invocation(cron)).toBeNull();
-    expect(invocation(cli)).toBeNull();
-  });
-});
-
-describe('splitTriggers', () => {
-  it('allows triggering direct triggers or cron with a list from screen, and informs of triggering methods for cron and CLI calls', () => {
-    expect(splitTriggers([cron, manual, cli, list, cronList])).toEqual({
-      invocable: [manual, list, cronList],
-      info: [cron, cli, cronList],
-    });
+  it('distinguishes unnamed and identically named triggers within each mode', () => {
+    const triggers = [
+      manual,
+      { ...manual, id: 'second' },
+      list,
+      { ...list, id: 'other' },
+    ];
+    expect(
+      triggerEntries(
+        workflowDefinition({ triggers }),
+        plugins,
+        createT('ko'),
+      ).map((e) => e.title),
+    ).toEqual([
+      '직접 입력 1',
+      '직접 입력 2',
+      'My PRs 1 · 목록 선택',
+      'My PRs 2 · 목록 선택',
+    ]);
   });
 });
 
@@ -76,19 +88,28 @@ describe('triggerName', () => {
   });
 });
 
-describe('triggerTitle', () => {
-  it('keeps the app language for how to call and name, and only the method if no name', () => {
-    expect(triggerTitle(createT('ko'), list)).toBe('목록 선택 · My PRs');
-    expect(triggerTitle(createT('en'), manual)).toBe('Manual input');
-    expect(triggerTitle(createT('ko'), cronList)).toBe('목록 선택');
-    expect(triggerTitle(createT('ko'), plugin, plugins)).toBe(
-      '목록 선택 · 새 메시지',
-    );
-  });
+it('puts the configured name above the action and falls back to source title or kind', () => {
+  const entries = triggerEntries(
+    workflowDefinition({ triggers: [manual, list, plugin, cronList] }),
+    plugins,
+    createT('ko'),
+  );
+  expect(entries.map((e) => [e.label, e.description])).toEqual([
+    ['직접 입력', undefined],
+    ['My PRs', '목록 선택'],
+    ['새 메시지', '목록 선택'],
+    ['Cron', undefined],
+  ]);
 });
 
 describe('cliCommand', () => {
   it('creates CLI command to create a task with workflow ID', () => {
     expect(cliCommand('pr-review')).toBe('yes-chef trigger pr-review');
+    expect(cliCommand('pr-review', 'deploy')).toBe(
+      'yes-chef trigger pr-review --trigger deploy',
+    );
+    expect(cliCommand('-pr', 'deploy')).toBe(
+      'yes-chef trigger --trigger deploy -- -pr',
+    );
   });
 });

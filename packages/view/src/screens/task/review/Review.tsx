@@ -3,10 +3,8 @@ import { sameRound } from '@yes-chef/workflow';
 import { useMemo, useState, type ReactNode } from 'react';
 import { useSubmitReview } from '../../../api';
 import { errorText, useT } from '../../../i18n';
-import { jsonText, parseJsonText } from '../../../json';
 import { Alert, Button, Icons } from '../../../ui';
-import { NodeIcon } from '../../../graph/NodeIcon';
-import { renderMarkdownPreview } from '../../../ui/MarkdownText';
+import { StepGuide } from '../StepValue';
 import { matches, resultItems } from '../results/source';
 import { ReviewComposer } from './ReviewComposer';
 import { Comment } from './Comment';
@@ -17,7 +15,6 @@ export type { FeedbackDraft } from './model';
 
 interface Props {
   task: string;
-  name: string;
   round: Round;
   request?: ReviewRequest;
   runs: RunRecord[];
@@ -34,28 +31,12 @@ export function ArchivedReview({
   const [draft, change] = useState<FeedbackDraft>(() => {
     const input = record.repeat;
     const targets = input?.targets ?? [];
-    return {
-      run: record.run,
-      targets,
-      instruction: input?.instruction ?? '',
-      data: input?.data === undefined ? '' : jsonText(input.data),
-      source: targets[0]?.ref,
-    };
+    return { run: record.run, targets, instruction: input?.instruction ?? '', source: targets[0]?.ref };
   });
   return <Review {...props} draft={draft} change={change} />;
 }
 
-export function Review({
-  task,
-  name,
-  round,
-  request,
-  runs,
-  draft,
-  change,
-  history,
-  question = request?.question,
-}: Props) {
+export function Review({ task, round, request, runs, draft, change, history, question = request?.question }: Props) {
   const t = useT();
   const submit = useSubmitReview();
   const items = useMemo(() => resultItems(runs.filter((r) => sameRound(r.round, round))), [runs, round]);
@@ -72,27 +53,18 @@ export function Review({
     [draft.targets, source],
   );
   const annotations = useMemo(() => comments.filter((c) => c.index !== note?.edit), [comments, note?.edit]);
-  const hasInstructions = !!(draft.instruction.trim() || draft.data.trim());
-  const data = parseJsonText(draft.data);
   const staged = stage(draft);
   const { targets } = staged;
-  const pending = hasInstructions || targets.length > 0;
+  const pending = !!draft.instruction.trim() || targets.length > 0;
   const invalidEdit = note?.edit !== undefined && !note.message.trim();
   const first = request && (runs.find((r) => r.node === request.start)?.nodeName ?? request.start);
   const hint = pending ? t('review.loopFrom', { name: first ?? '' }) + ' ' + t('review.full') : t('review.exit');
   const readOnly = !request;
   function send() {
-    if (!request || !data.ok || invalidEdit || submit.isPending) return;
+    if (!request || invalidEdit || submit.isPending) return;
     const instruction = draft.instruction.trim();
     const decision: ReviewDecision = pending
-      ? {
-          action: 'repeat',
-          input: {
-            ...(instruction && { instruction }),
-            ...(targets.length > 0 && { targets }),
-            ...(data.value !== undefined && { data: data.value }),
-          },
-        }
+      ? { action: 'repeat', input: { ...(instruction && { instruction }), ...(targets.length > 0 && { targets }) } }
       : { action: 'finish' };
     change(staged);
     submit.mutate({ id: task, run, decision });
@@ -122,78 +94,77 @@ export function Review({
   }
   return (
     <div className="rv-workspace">
-      <header className="rv-header">
-        <div className="rv-title">
-          <NodeIcon node={{ type: 'review' }} size={30} />
-          <h2 className="truncate font-semibold" title={name}>
-            {name}
-          </h2>
-          <span className="td-round">{t('results.round', { number: round.number })}</span>
-        </div>
-        {question && <div className="rv-question w-scroll">{renderMarkdownPreview(question)}</div>}
-        {history}
-      </header>
-      {submit.error && <Alert className="whitespace-pre-wrap">{errorText(t, submit.error)}</Alert>}
-      {invalidEdit && <Alert>{t('review.emptyEdit')}</Alert>}
-      {source && (
-        <Viewer
-          task={task}
-          items={items}
-          source={source}
-          targets={draft.targets}
-          navigate={(ref) => change({ ...staged, source: ref, active: undefined })}
-          location={note ? note.location : active !== undefined ? draft.targets[active]?.location : undefined}
-          locate={readOnly ? undefined : locate}
-          annotations={annotations}
-          active={active}
-          select={select}
-          tools={
-            request && (
-              <Button
-                variant="quiet"
-                className="rv-new"
-                aria-label={t('review.whole')}
-                title={t('review.whole')}
-                onClick={() => change({ ...staged, source: source.ref, active: undefined, note: { message: '' } })}
-              >
-                <Icons.MessageSquarePlus size={16} />
-                <span>{t('review.comments')}</span>
-              </Button>
-            )
-          }
-        >
-          {(note || active !== undefined) && (
-            <Comment
-              draft={draft}
-              change={change}
-              comments={comments}
+      <div className="rv-scroll w-scroll">
+        <div className="td-step-log rv-body">
+          {question && <StepGuide kind="review" question={question} />}
+          {source && (
+            <Viewer
+              task={task}
+              items={items}
               source={source}
+              targets={draft.targets}
+              navigate={({ ref }) => change({ ...staged, source: ref, active: undefined })}
+              location={note ? note.location : active !== undefined ? draft.targets[active]?.location : undefined}
+              locate={readOnly ? undefined : locate}
+              annotations={annotations}
+              active={active}
               select={select}
-              readOnly={readOnly}
-            />
+              tools={
+                request && (
+                  <Button
+                    variant="quiet"
+                    className="rv-new"
+                    aria-label={t('review.whole')}
+                    title={t('review.whole')}
+                    onClick={() => change({ ...staged, source: source.ref, active: undefined, note: { message: '' } })}
+                  >
+                    <Icons.MessageSquarePlus size={16} />
+                    <span>{t('review.comments')}</span>
+                  </Button>
+                )
+              }
+            >
+              {(note || active !== undefined) && (
+                <Comment
+                  draft={draft}
+                  change={change}
+                  comments={comments}
+                  source={source}
+                  select={select}
+                  readOnly={readOnly}
+                />
+              )}
+            </Viewer>
           )}
-        </Viewer>
-      )}
-      {!source && <p className="m-auto p-4 text-w-fg-2">{t('review.empty')}</p>}
-      <ReviewComposer
-        draft={draft}
-        items={items}
-        change={change}
-        invalid={!data.ok}
-        select={select}
-        send={request ? send : undefined}
-      >
+          {!source && (
+            <p className="rounded-w-lg border border-dashed border-w-line-2 p-6 text-center text-w-fg-2">
+              {t('review.empty')}
+            </p>
+          )}
+          {history}
+        </div>
+      </div>
+      {submit.error && <Alert className="td-step-dock whitespace-pre-wrap">{errorText(t, submit.error)}</Alert>}
+      {invalidEdit && <Alert className="td-step-dock">{t('review.emptyEdit')}</Alert>}
+      <ReviewComposer draft={draft} items={items} change={change} select={select} send={request ? send : undefined}>
         {request && (
           <Button
             className="rv-send"
             aria-label={t(pending ? 'review.send' : 'review.finish')}
             title={hint}
             variant="primary"
-            disabled={submit.isPending || !data.ok || invalidEdit}
+            disabled={submit.isPending || invalidEdit}
             onClick={send}
           >
             {pending ? <Icons.Repeat2 size={15} /> : <Icons.Check size={15} />}
-            {t(pending ? 'review.send' : 'review.finish')}
+            {pending ? (
+              <>
+                <span className="rv-send-full">{t('review.send')}</span>
+                <span className="rv-send-short">{t('repeat.label')}</span>
+              </>
+            ) : (
+              t('review.finish')
+            )}
           </Button>
         )}
       </ReviewComposer>

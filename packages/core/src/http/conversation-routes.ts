@@ -16,6 +16,7 @@ const note = z.strictObject({ memo: text.optional() });
 const message = z.strictObject({ run: text, text });
 const chatMessage = z.strictObject({
   text,
+  effort: text.optional(),
   permission: text.optional(),
   workflows: z.array(z.string('must be an array of strings.'), 'must be an array of strings.').optional(),
 });

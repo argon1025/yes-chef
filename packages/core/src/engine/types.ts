@@ -54,6 +54,7 @@ export interface PluginApi {
 export interface WorkflowApi {
   listWorkflows(): Promise<Api.WorkflowSummary[]>;
   getWorkflow(id: string): Promise<Api.WorkflowDetail>;
+  getWorkflowSource(id: string): Promise<{ id: string; source: string }>;
   validateWorkflow(definition: unknown): Promise<Api.ValidationResult>;
   createWorkflow(id: string | undefined, definition: unknown, origin?: RequestOrigin): Promise<Api.WorkflowDetail>;
   updateWorkflow(id: string, definition: unknown, origin?: RequestOrigin): Promise<Api.WorkflowDetail>;
@@ -63,8 +64,11 @@ export interface WorkflowApi {
 }
 
 export interface TriggerApi {
+  getCron(workflow: string): Promise<Api.CronStatus[]>;
+  previewCron(workflow: string, trigger: string, period: Api.CronPeriod): Promise<Api.CronPreview>;
+  setCronPause(workflow: string, trigger: string, request: Api.SetCronPause): Promise<Api.CronStatus>;
   createTask(workflow: string, request: Api.CreateTaskRequest, uploads?: readonly Upload[]): Promise<Api.TaskRecord>;
-  triggerByCli(workflow: string, input: Api.JsonValue): Promise<Api.TaskRecord>;
+  triggerByCli(workflow: string, input: Api.JsonValue, trigger?: string): Promise<Api.TaskRecord>;
   getList(workflow: string, trigger: string): Promise<Api.ListState>;
   refreshList(workflow: string, trigger: string): Promise<Api.ListState>;
 }

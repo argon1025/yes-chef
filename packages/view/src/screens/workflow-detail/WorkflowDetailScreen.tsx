@@ -1,16 +1,17 @@
 import type { WorkflowDetail } from '@yes-chef/core/api';
-import { useMemo, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode, type ComponentProps } from 'react';
 import { ApiRequestError, useTasks, useWorkflow } from '../../api';
 import { locateIssues, marksOf } from '../../workflow';
 import { useCatalog } from '../../plugins/catalog';
 import { WorkflowGraph } from '../../graph';
 import { errorText, useT } from '../../i18n';
 import { Link, navigate, type TaskList } from '../../router';
+import { useWorkflowTriggers } from './TriggerControl';
 import { WorkflowPanel } from './WorkflowPanel';
 import { WorkflowTaskList } from './WorkflowTaskList';
 import './workflow-detail.css';
 import { Button, EmptyState, Screen, QueryStatus, Icons } from '../../ui';
-import { IssueNotice } from './IssueNotice';
+import { IssueNotice, UnreadableWorkflow } from './IssueNotice';
 import { NodeTasks } from './NodeTasks';
 import { groupWorkflowTasks } from './tasks';
 
@@ -25,9 +26,9 @@ interface WorkflowDetailScreenProps {
 export function WorkflowDetailScreen({ id, ...selection }: WorkflowDetailScreenProps) {
   const t = useT();
   const workflow = useWorkflow(id);
-  const code = workflow.error instanceof ApiRequestError ? workflow.error.code : null;
+  const error = workflow.error instanceof ApiRequestError ? workflow.error : null;
 
-  if (code === 'NOT_FOUND') {
+  if (error?.code === 'NOT_FOUND') {
     return (
       <Screen title={id}>
         <EmptyState
@@ -48,26 +49,34 @@ export function WorkflowDetailScreen({ id, ...selection }: WorkflowDetailScreenP
         <QueryStatus query={workflow} />
       </Screen>
     );
-  const invalid = code === 'INVALID';
-  const unavailable = (
-    <QueryStatus query={workflow} title={t(invalid ? 'screen.detail.unreadable' : 'screen.detail.loadFailed')} />
-  );
+  const invalid = error?.code === 'INVALID';
   // Existing tasks keep their own plans. A broken definition must not prevent pausing a running task.
-  return <Detail id={id} detail={invalid ? undefined : workflow.data} unavailable={unavailable} {...selection} />;
+  return (
+    <Detail
+      id={id}
+      detail={invalid ? undefined : workflow.data}
+      failure={invalid && <UnreadableWorkflow id={id} error={error} retry={() => void workflow.refetch()} />}
+      unavailable={!invalid && <QueryStatus query={workflow} title={t('screen.detail.loadFailed')} />}
+      {...selection}
+    />
+  );
 }
 
 function Detail({
   id,
   unavailable,
+  failure,
   detail,
   list: requestedList,
   node: requestedNode,
   task: taskId,
   renderTask,
-}: WorkflowDetailScreenProps & { detail?: WorkflowDetail; unavailable: ReactNode }) {
+}: WorkflowDetailScreenProps & { detail?: WorkflowDetail; failure: ReactNode; unavailable: ReactNode }) {
   const t = useT();
   const definition = detail?.definition;
+  const [fitPadding, setFitPadding] = useState<ComponentProps<typeof WorkflowGraph>['fitPadding']>();
   const { plugins } = useCatalog();
+  const triggers = useWorkflowTriggers({ workflowId: id, definition, plugins, errors: detail?.errors });
   const tasks = useTasks({ workflow: id });
   const activity = useMemo(() => tasks.data && groupWorkflowTasks(tasks.data), [tasks.data]);
   const located = useMemo(
@@ -89,7 +98,8 @@ function Detail({
       <WorkflowPanel
         id={id}
         definition={definition}
-        plugins={plugins}
+        triggerControl={triggers.control}
+        onInset={setFitPadding}
         list={list}
         node={node}
         task={taskId}
@@ -108,10 +118,10 @@ function Detail({
           <QueryStatus query={tasks} />
         )}
       </WorkflowPanel>
-      {detail && definition && (
+      {(detail || failure) && (
         <div className="wd-graph-view" inert={!!taskId} aria-hidden={!!taskId}>
           <div className="wd-notices">
-            <IssueNotice detail={detail} located={located} />
+            {detail ? <IssueNotice detail={detail} located={located} plugins={plugins} /> : failure}
             {tasks.isError ? (
               <div
                 role="alert"
@@ -126,20 +136,24 @@ function Detail({
               </div>
             ) : null}
           </div>
-          <div className="wd-canvas">
-            <WorkflowGraph
-              catalog={plugins}
-              key={String(tasks.data !== undefined)}
-              definition={definition}
-              marks={marks}
-              renderBelow={({ id: node, name }) => {
-                const here = activity?.byNode.get(node);
-                return here ? <NodeTasks name={name} tasks={here} workflow={id} node={node} /> : null;
-              }}
-            />
-          </div>
+          {definition && (
+            <div className="wd-canvas">
+              <WorkflowGraph
+                catalog={plugins}
+                definition={definition}
+                marks={marks}
+                renderTrigger={triggers.renderTrigger}
+                fitPadding={fitPadding}
+                renderBelow={({ id: node, name }) => {
+                  const here = activity?.byNode.get(node);
+                  return here ? <NodeTasks name={name} tasks={here} workflow={id} node={node} /> : null;
+                }}
+              />
+            </div>
+          )}
         </div>
       )}
+      {triggers.dialog}
       {content && <div className="wd-main">{content}</div>}
     </section>
   );

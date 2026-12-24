@@ -1,10 +1,19 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import {
+  keepPreviousData,
+  skipToken,
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from '@tanstack/react-query';
 import type * as Api from '@yes-chef/core/api';
 import { isOlder } from './cache';
 import * as api from './client';
 import { queryKeys as keys } from './keys';
 import * as read from './queries';
 import * as sync from './sync';
+
+export const FILE_PREVIEW_BYTES = 64 * 1024;
 
 export function useFileText(url: string) {
   return useQuery({
@@ -13,7 +22,7 @@ export function useFileText(url: string) {
     staleTime: Infinity,
     retry: false,
     queryFn: async ({ signal }) => {
-      const response = await fetch(url, { signal, headers: { Range: 'bytes=0-65535' } });
+      const response = await fetch(url, { signal, headers: { Range: `bytes=0-${FILE_PREVIEW_BYTES - 1}` } });
       if (!response.ok) throw new Error('Preview unavailable.');
       return response.text();
     },
@@ -49,6 +58,21 @@ export const useProfiles = (enabled = true) =>
 export const useWorkflows = () => useQuery({ queryKey: keys.workflows.list, queryFn: api.listWorkflows });
 export const useWorkflow = (id: string) =>
   useQuery({ queryKey: keys.workflows.detail(id), queryFn: () => api.getWorkflow(id) });
+export const useCron = (workflow: string, enabled: boolean) =>
+  useQuery({ queryKey: keys.cron(workflow), queryFn: () => api.getCron(workflow), enabled });
+export const useCronPreview = (workflow: string, trigger: string, period: Api.CronPeriod | null) =>
+  useQuery({
+    queryKey: keys.cronPreview(workflow, trigger, period),
+    queryFn: period ? () => api.previewCron(workflow, trigger, period) : skipToken,
+    staleTime: 0,
+    gcTime: 0,
+  });
+export const useSetCronPause = (workflow: string, trigger: string) =>
+  useWrite(
+    (change: Api.SetCronPause) => api.setCronPause(workflow, trigger, change),
+    (client, status) => sync.applyCron(client, workflow, status),
+    (client) => sync.invalidate(client, keys.cron(workflow)),
+  );
 export const useList = (workflow: string, trigger: string) =>
   useQuery({ queryKey: keys.list(workflow, trigger), queryFn: () => api.getList(workflow, trigger) });
 export const useUpdate = () =>

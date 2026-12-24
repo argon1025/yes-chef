@@ -21,6 +21,7 @@ interface MenuProps {
   items: MenuItem[];
   icon?: ReactNode;
   labelIcon?: ReactNode;
+  showChevron?: boolean;
   variant?: ButtonVariant;
   align?: 'start' | 'end';
   side?: 'below' | 'above';
@@ -33,6 +34,7 @@ export function Menu({
   items,
   icon,
   labelIcon,
+  showChevron = !labelIcon,
   variant,
   align = 'start',
   side = 'below',
@@ -64,7 +66,7 @@ export function Menu({
         <Button {...trigger} variant={variant}>
           {labelIcon}
           {label}
-          {!labelIcon && <Icons.ChevronDown size={14} className="-mr-1 text-w-fg-3" />}
+          {showChevron && <Icons.ChevronDown size={14} className="-mr-1 text-w-fg-3" />}
         </Button>
       )}
       {open ? (

@@ -48,7 +48,7 @@ export async function validateFeedback(
   round: Round,
   input: RoundInput,
 ) {
-  if (!input.instruction?.trim() && !input.targets?.length && input.data === undefined) {
+  if (!input.instruction?.trim() && !input.targets?.length) {
     throw new CoreError('INVALID', diagnostic('ROUND_INPUT', 'Enter a request or select a target.'));
   }
   const texts = new Map<string, string>();

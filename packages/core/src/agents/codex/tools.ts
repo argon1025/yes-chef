@@ -6,6 +6,25 @@ import type { Handlers, StartOptions } from '../adapter.js';
 import type { Env } from '../env.js';
 import { nodeCommandAccess } from '../command-access.js';
 
+// Codex uses an empty form for tool approvals. Other elicitations can require
+// credentials, a browser flow, or structured input that a yes/no answer cannot supply.
+const mcpApproval = z.object({
+  mode: z.literal('form'),
+  serverName: z.string().trim().min(1),
+  message: z.string(),
+  requestedSchema: z.object({
+    type: z.literal('object'),
+    properties: z.strictObject({}),
+    required: z.array(z.string()).length(0).optional(),
+  }),
+  _meta: z.object({
+    codex_approval_kind: z.literal('mcp_tool_call'),
+    codex_requires_user_input: z.literal(false).optional(),
+    tool_name: z.string().trim().min(1),
+    tool_params: z.unknown().optional(),
+  }),
+});
+
 const questionsSchema = z
   .array(
     z.object({
@@ -107,8 +126,16 @@ export async function handleRequest(
         permissions: isObject(params.permissions) && (await approve('permissions', params)) ? params.permissions : {},
         scope: 'turn',
       };
-    case 'mcpServer/elicitation/request':
+    case 'mcpServer/elicitation/request': {
+      const request = mcpApproval.safeParse(params);
+      if (request.success) {
+        const { serverName, message, _meta } = request.data;
+        const allowed = await approve(`${serverName}.${_meta.tool_name}`, { message, arguments: _meta.tool_params });
+        // Never echo the offered persistence options back as a session or permanent grant.
+        if (allowed && !signal.aborted) return { action: 'accept', content: {}, _meta: null };
+      }
       return { action: 'decline', content: null, _meta: null };
+    }
     case 'item/tool/requestUserInput': {
       const parsed = questionsSchema.safeParse(params.questions);
       if (!parsed.success || new Set(parsed.data.map((q) => q.id)).size !== parsed.data.length)

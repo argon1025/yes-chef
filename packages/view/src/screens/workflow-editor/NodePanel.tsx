@@ -103,7 +103,7 @@ export function NodePanel({ node, definition, located, onChange, catalog, agents
  * `duplicate-id`) appear in the list above.
  */
 const SHOWN: Record<Api.NodeDefinition['type'], (field: string) => boolean> = {
-  agent: (field) => ['name', 'agent', 'model', 'permission', 'prompt', 'session', 'output'].includes(field),
+  agent: (field) => ['name', 'agent', 'model', 'effort', 'permission', 'prompt', 'session', 'output'].includes(field),
   review: (field) => ['name', 'question'].includes(field),
   compose: (field) => ['name', 'question', 'output'].includes(field),
   switch: (field) => ['name', 'left'].includes(field),

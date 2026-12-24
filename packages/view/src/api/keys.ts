@@ -1,4 +1,4 @@
-import type { Language } from '@yes-chef/core/api';
+import type { CronPeriod, Language } from '@yes-chef/core/api';
 import type { TaskFilter } from './client';
 
 export const queryKeys = {
@@ -33,7 +33,10 @@ export const queryKeys = {
     detail: (id: string) => ['chats', 'detail', id] as const,
     events: (id: string) => ['chats', 'events', id] as const,
   },
-  list: (workflow: string, trigger: string) => ['workflows', 'triggers', workflow, trigger] as const,
+  list: (workflow: string, trigger: string) => ['workflows', 'triggers', workflow, 'list', trigger] as const,
+  cron: (workflow: string) => ['workflows', 'triggers', workflow, 'cron'] as const,
+  cronPreview: (workflow: string, trigger: string, period: CronPeriod | null) =>
+    ['workflows', 'triggers', workflow, 'preview', trigger, period] as const,
   update: ['update'] as const,
   cliLink: ['cli-link'] as const,
 };

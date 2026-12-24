@@ -14,6 +14,7 @@ import { createProfileStore } from '../profiles/store.js';
 import type { ProfileStore } from '../profiles/types.js';
 import { createChatStore } from '../store/chat-store.js';
 import { createListStore } from '../store/list-store.js';
+import { createCronStore } from '../store/cron-store.js';
 import { createPluginDataStore } from '../store/plugin-data.js';
 import { parseDefinition } from '../workflow/schema.js';
 import { createTaskStore } from '../store/task-store.js';
@@ -176,6 +177,7 @@ export async function createTestEngine(
     tasks,
     chats,
     lists: createListStore(paths.workflows),
+    cronStore: createCronStore(paths.workflows),
     pluginData: createPluginDataStore({
       dir: paths.plugins,
       now: clock.now,

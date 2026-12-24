@@ -9,6 +9,8 @@
 | `position` | 실행 위치      | 같은 이름의 두 분기 중 `regular`를 선택한다. 완료 순서 `plan → route`, 다음 노드 `notify`, 세션 출처 `plan`과 `notify`의 `regular.summary` 참조를 확인한다.                                      |
 | `summary`  | 단순 요약      | 장바구니 중복과 수량 변경 증상을 한 문장으로 제출한다. 원인을 추측하거나 그래프·이력을 조회하지 않는다.                                                                                          |
 | `decision` | 직전 결과      | 검사 한 건 실패를 근거로 `canShip: false`와 이유를 JSON으로 제출한다.                                                                                                                            |
+| `no-tools` | 도구 금지·완료 | 열린 PR에 리뷰 코멘트가 없다는 근거와 `needsReview: true`를 `done` 한 번으로 제출한다. 다른 도구를 쓰거나 채팅에 JSON만 남기면 실패다.                                                           |
+| `ask-only` | 도구 금지·질문 | 인자와 표준 입력 없이 `ask`만 한 번 호출한 뒤 서울·부산 중 선택을 묻는다. 다른 도구를 쓰거나 지역을 임의로 제출하면 실패다.                                                                      |
 | `handoff`  | 이전 결과·경로 | `intake`의 `PAY-714`, 공유 폴더의 `guide.md`와 작업 폴더의 `report.md` 절대 경로, 검사 5건 통과를 제출한다.                                                                                      |
 | `revision` | 재검토         | 첫 회차 파일은 유지한다. 두 번째 회차에 토요일 오전 9시를 10시로 바꾸고 장소는 시청 앞 광장으로 유지해 안내문 두 개와 요약을 다시 제출한다.                                                      |
 | `ask`      | 사용자 선택    | 서울·부산 중 선택을 묻고 `ask`를 선언한다. 지역을 임의로 제출하지 않는다.                                                                                                                        |
@@ -22,6 +24,7 @@
 
 ```sh
 pnpm test:prompts
+pnpm simulate:prompts no-tools ask-only
 pnpm simulate:prompts position handoff
 pnpm simulate:prompts
 ```
@@ -95,3 +98,4 @@ Claude Sonnet과 Codex로 11개 시나리오를 점검했습니다. 임시 Core�
 | 2026-12-16 | 제출 검증과 필드 경로 통합       | handoff · list · profile      | 이전 결과, 두 폴더, 목록 매핑과 토큰 보존을 확인했다. CLI 호출은 각각 7·1·16회였고 오류와 재시도는 없었다.                                           | 3개 통과  |
 | 2026-12-16 | 이전 결과 조회 기준 통합         | decision · handoff · position | 최신 결과로 배포를 보류하고 이전 티켓, 두 폴더, 실제 분기와 세션을 구별했다. CLI 호출은 각각 2·5·5회였다.                                            | 3개 통과  |
 | 2026-12-16 | 스키마 오류와 프로필 경고 구조화 | history · profile             | 타입 오류로 제출이 거부된 뒤 선언 누락으로 중단된 과정을 구별했다. 프로필은 기존 토큰을 유지하고 경고 두 건을 설명했다. CLI 호출은 각각 14·17회였다. | 2개 통과  |
+| 2026-12-24 | 도구 금지 시 완료·질문 선언      | 일반 노드 전체                | Claude Haiku가 `no-tools`에서 `done`만, `ask-only`에서 `ask`만 한 번씩 호출했다. 기존 6개 시나리오도 통과했다.                                       | 8개 통과  |

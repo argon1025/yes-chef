@@ -696,7 +696,7 @@ describe('uses plugin store (ctx.store)', () => {
         w: workflow([pluginNode('s1', 'test/mark')], {
           triggers: [
             { id: 'manual', on: 'manual' },
-            { id: 'list', on: 'manual', from: { use: 'test/issues' } },
+            { id: 'list', on: 'list', from: { use: 'test/issues' } },
           ],
         }),
       },

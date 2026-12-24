@@ -212,6 +212,7 @@ describe('start', () => {
     t.start();
 
     expect(t.options.permissionMode).toBe('auto');
+    expect(t.options).not.toHaveProperty('effort');
     expect(t.options.model).toBe('opus');
     expect(t.options).not.toHaveProperty('resume');
     expect(t.options).not.toHaveProperty('allowDangerouslySkipPermissions');
@@ -220,9 +221,10 @@ describe('start', () => {
   it('passes selected model and permission mode directly, rejects default', () => {
     const t = setup();
 
-    t.start({ model: 'sonnet', permissionMode: 'plan' });
+    t.start({ model: 'sonnet', permissionMode: 'plan', effort: 'high' });
     expect(t.options).toMatchObject({
       model: 'sonnet',
+      effort: 'high',
       permissionMode: 'plan',
     });
 
@@ -243,9 +245,10 @@ describe('start', () => {
   it('if session ID is provided, continues with that session', () => {
     const t = setup();
 
-    t.start({ resumeSessionId: 's-1' });
+    t.start({ resumeSessionId: 's-1', effort: 'xhigh' });
 
     expect(t.options.resume).toBe('s-1');
+    expect(t.options.effort).toBe('xhigh');
   });
 
   it('adds node environment variables to process environment variables', () => {
@@ -1219,6 +1222,36 @@ const MODELS = [
 ] as ModelInfo[];
 
 describe('models', () => {
+  it('advertises only the effort levels exposed by each supported model', async () => {
+    const t = setup(
+      {},
+      {
+        supportedModels: async () => [
+          {
+            value: 'first',
+            displayName: 'First',
+            description: '',
+            supportsEffort: true,
+            supportedEffortLevels: ['low', 'high', 'max'],
+          },
+          {
+            value: 'second',
+            displayName: 'Second',
+            description: '',
+            supportsEffort: false,
+            supportedEffortLevels: ['low'],
+          },
+          { value: 'older', displayName: 'Older', description: '' },
+        ],
+      },
+    );
+    expect(await t.adapter.models()).toEqual([
+      { id: 'first', label: 'First', efforts: ['low', 'high', 'max'] },
+      { id: 'second', label: 'Second' },
+      { id: 'older', label: 'Older' },
+    ]);
+  });
+
   it('returns only models that can be selected directly', async () => {
     const t = setup({}, { supportedModels: async () => MODELS });
 

@@ -4,6 +4,7 @@ import {
   readdir,
   readFile,
   rm,
+  symlink,
   writeFile,
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -59,6 +60,33 @@ async function seed(id: string, content: unknown): Promise<void> {
 }
 
 describe('createWorkflowRepo: list', () => {
+  it('keeps extra trigger fields available for repair without rewriting the file or accepting invalid types', async () => {
+    const original = {
+      ...definition(),
+      triggers: [
+        { id: 'schedule', on: 'cron', cron: '0 9 * * *', paused: true },
+        { id: 'pick', on: 'manual', from: { values: ['A'] } },
+      ],
+    };
+    await seed('old', original);
+    const repo = createWorkflowRepo(dir);
+    expect((await repo.get('old'))?.definition).toEqual(original);
+    expect(await readFile(file('old'), 'utf8')).toBe(JSON.stringify(original));
+    await seed('wrong', {
+      ...original,
+      triggers: [{ id: 'broken', on: 'cron', cron: false, paused: true }],
+    });
+    await seed('unknown', { ...original, unknown: true });
+    await seed('nested', {
+      ...original,
+      triggers: [
+        { id: 'pick', on: 'list', from: { values: ['A'], extra: true } },
+      ],
+    });
+    for (const id of ['wrong', 'unknown', 'nested'])
+      expect((await repo.get(id))?.definition).toBeNull();
+  });
+
   it('keeps empty list when folder does not exist', async () => {
     expect(await createWorkflowRepo(dir).list()).toEqual([]);
   });
@@ -169,6 +197,35 @@ describe('createWorkflowRepo: get', () => {
       error: expect.any(String),
       file: path.join(dir, 'review', 'workflow.json'),
     });
+  });
+});
+
+describe('createWorkflowRepo: getSource', () => {
+  it('returns the exact file text only on an explicit read, without parsing or rewriting it', async () => {
+    const source = '\uFEFF{\n "version":1,  \n';
+    await seed('broken', source);
+    await seed('empty', '');
+    const repo = createWorkflowRepo(dir);
+    expect(await repo.getSource('broken')).toBe(source);
+    expect(await repo.getSource('empty')).toBe('');
+    expect(await repo.get('broken')).not.toHaveProperty('source');
+    expect(await readFile(file('broken'), 'utf8')).toBe(source);
+    expect(await repo.getSource('unknown')).toBeNull();
+    expect(await repo.getSource('../workflows/broken')).toBeNull();
+  });
+
+  it('does not return unvalidated content from symlinked files or folders', async () => {
+    await seed('real', 'content');
+    await mkdir(path.dirname(file('linked')));
+    await symlink(file('real'), file('linked'), 'file');
+    await symlink(
+      path.dirname(file('real')),
+      path.dirname(file('alias')),
+      'junction',
+    );
+    const repo = createWorkflowRepo(dir);
+    expect(await repo.getSource('linked')).toBeNull();
+    expect(await repo.getSource('alias')).toBeNull();
   });
 });
 

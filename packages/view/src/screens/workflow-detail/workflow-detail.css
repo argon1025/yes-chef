@@ -50,12 +50,28 @@
 .wd-actions > .w-btn {
   @apply w-full;
 }
-.wd-actions > span {
-  @apply sr-only;
+.wd-entry-menu .w-menu {
+  width: max-content;
+  min-width: max(100%, 136px);
+  max-width: min(300px, 100cqw - 32px);
 }
-.wd-actions [role='dialog'] {
-  @apply right-auto left-0;
-  max-width: min(85vw, 100cqw - 32px);
+.wd-entry-menu .w-menu:has(small) {
+  min-width: min(208px, 100cqw - 32px);
+}
+.wd-entry-menu .w-menu-item {
+  @apply min-h-8.5 gap-2.5 px-2.5;
+}
+.wd-entry-menu .w-menu-item:has(small) {
+  @apply py-2;
+}
+.wd-entry-menu .w-menu-item > svg {
+  @apply shrink-0 text-w-fg-2;
+}
+.wd-entry-menu .w-menu-item:has(small) > span {
+  @apply font-semibold wrap-anywhere whitespace-normal text-w-fg;
+}
+.wd-entry-menu .w-menu-item small {
+  @apply mt-0.5;
 }
 .wd-toggle {
   @apply relative flex h-6.5 items-center justify-center rounded-b-[15px] text-w-fg-3 hover:text-w-fg;

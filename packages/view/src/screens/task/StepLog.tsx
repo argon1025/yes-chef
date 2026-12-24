@@ -1,8 +1,9 @@
 import { NodeIcon } from '../../graph/NodeIcon';
-import { refText } from '../../workflow';
+import { refParts, refText } from '../../workflow';
+import { propertySchema } from '../../json';
 import { taskTriggerText } from '../../tasks/model';
 import { BranchDecision } from './BranchDecision';
-import type { TaskRecord, TaskEvent, WorkflowDefinition } from '@yes-chef/core/api';
+import type { NodeDefinition, TaskRecord, TaskEvent, WorkflowDefinition } from '@yes-chef/core/api';
 import { useMemo, type ReactNode } from 'react';
 import { useT } from '../../i18n';
 import { Icons } from '../../ui';
@@ -16,6 +17,7 @@ const renderEvent = (event: TaskEvent) => <TaskRow event={event} />;
 
 interface StepLogProps {
   step: Step;
+  node?: NodeDefinition;
   next?: Step;
   onSelect(key: string): void;
   definition?: WorkflowDefinition;
@@ -25,18 +27,42 @@ interface StepLogProps {
   notice?: ReactNode;
 }
 
+export function StepTitle({ step, node, task }: Pick<StepLogProps, 'step' | 'node' | 'task'>) {
+  const t = useT();
+  const { type } = step;
+  const title = type ? step.name || t('task.node') : t('task.taskStart');
+  const meta = !type
+    ? taskTriggerText(task.trigger, t)
+    : type === 'agent'
+      ? [step.agent, step.model, step.effort].filter(Boolean).join(' · ')
+      : t(`nodeType.${type}`);
+  return (
+    <header className="td-run-title">
+      <NodeIcon node={node ?? (type === 'plugin' ? { type, use: '', title: '' } : type && { type })} size={33} />
+      <h2 className="truncate" title={title}>
+        {title}
+      </h2>
+      {step.round && <span className="td-round">{t('results.round', { number: step.round })}</span>}
+      {meta && meta !== title && (
+        <span className="td-run-meta" title={meta}>
+          {meta}
+        </span>
+      )}
+    </header>
+  );
+}
+
 /**
  * Input of the selected run → conversation and tools → output. State transitions and declaration history can be
  * expanded separately.
  */
-export function StepLog({ step, next, onSelect, definition, task, live, onReply, notice }: StepLogProps) {
+export function StepLog({ step, node, next, onSelect, definition, task, live, onReply, notice }: StepLogProps) {
   const t = useT();
   const { input, history, conversation } = useMemo(() => {
     const { input, history, batches } = stepRows(step);
     return { input, history, conversation: batches.flatMap(foldTools) };
   }, [step]);
   const { record } = step;
-  const node = definition?.nodes.find((n) => n.id === step.node);
   const outcome =
     step.type === 'end' && record?.status === 'done' ? (task.reason === 'failed' ? 'failed' : 'done') : undefined;
   const rows = <TimelineRows rows={conversation} render={renderEvent} onReply={onReply} plain />;
@@ -45,35 +71,17 @@ export function StepLog({ step, next, onSelect, definition, task, live, onReply,
     <ConversationLog
       label={t('task.timeline')}
       className="min-h-[min(100px,20vh)]"
-      contentClassName="td-step-log px-5 pb-5"
+      contentClassName="td-step-log"
       count={step.rows.length}
-      follow={live && !step.record}
+      follow={live && !trigger && !step.record}
     >
-      {!trigger && step.type && (
-        <header className="td-run-title">
-          <NodeIcon
-            node={node ?? (step.type === 'plugin' ? { type: 'plugin', use: '', title: '' } : { type: step.type })}
-            size={33}
-          />
-          <h3 className="truncate" title={step.name}>
-            {step.name || t('task.node')}
-          </h3>
-          {step.round && <span className="td-round">{t('results.round', { number: step.round })}</span>}
-          <span className="td-run-meta">
-            {step.type === 'agent'
-              ? [step.agent, step.model].filter(Boolean).join(' · ')
-              : step.name !== t(`nodeType.${step.type}`) && t(`nodeType.${step.type}`)}
-          </span>
-        </header>
-      )}
       {notice}
       {trigger && (
         <StepValue
           kind="input"
-          title={t('task.taskStart')}
-          icon={Icons.Flag}
+          title={t('task.input')}
           value={task.input}
-          note={taskTriggerText(task.trigger, t)}
+          schema={definition?.input}
           files={task.attachments}
         />
       )}
@@ -107,6 +115,7 @@ export function StepLog({ step, next, onSelect, definition, task, live, onReply,
         <Result
           task={task.id}
           record={record}
+          schema={outputSchema(node, definition)}
           outcome={outcome}
           origin={definition && node?.type === 'end' && node.result ? refText(definition, node.result, t) : undefined}
         />
@@ -131,6 +140,20 @@ export function StepLog({ step, next, onSelect, definition, task, live, onReply,
       <StepHistory rows={history} />
     </ConversationLog>
   );
+}
+
+// Use the labels captured when the task was created, including a result passed through an end node.
+function outputSchema(node?: NodeDefinition, definition?: WorkflowDefinition) {
+  if (node?.type === 'compose' || node?.type === 'agent') return node.output;
+  if (node?.type !== 'end' || !definition || !node.result) return;
+  const ref = refParts(definition, node.result);
+  const schema =
+    ref.source === 'input'
+      ? definition.input
+      : ref.source === 'node' && (ref.node.type === 'compose' || ref.node.type === 'agent')
+        ? ref.node.output
+        : undefined;
+  return ref.property === undefined ? schema : propertySchema(schema, ref.property);
 }
 
 /** A prompt lists the paths of the task's files only when the node received them. */

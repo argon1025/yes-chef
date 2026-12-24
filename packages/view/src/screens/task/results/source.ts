@@ -15,23 +15,34 @@ export function sourceAt(record: RunRecord, path: string): Source | undefined {
   return { record, ref: { runID: record.run, path }, value, file: record.files?.find((f) => f.pointer === path) };
 }
 
+export const refKey = ({ runID, path }: ValueRef) => JSON.stringify([runID, path]);
 export const matches = (a: ValueRef, b?: ValueRef) => a.runID === b?.runID && a.path === b.path;
 
-// The viewer shows leaves. Composition also offers objects and arrays as whole values.
-export function resultItems(runs: RunRecord[], scope: 'leaves' | 'all' = 'leaves'): Source[] {
+// Traverse only this subtree. A stored file is one choice even when its JSON representation is an object.
+export function sourceItems(root: Source, scope: 'leaves' | 'all' = 'leaves') {
+  if (root.file || !root.value || typeof root.value !== 'object') return [root];
+  const { record } = root;
+  const files = new Map(record.files?.map((file) => [file.pointer, file]));
   const items: Source[] = [];
-  function visit(record: RunRecord, path: string) {
-    const source = sourceAt(record, path);
-    if (!source) return;
-    const value = source.value;
-    const keys = !source.file && value && typeof value === 'object' ? Object.keys(value) : [];
-    if (!keys.length || scope === 'all') items.push(source);
-    for (const key of keys) visit(record, joinPointer(path, key));
+  function visit(source: Source) {
+    const { value, file, ref } = source;
+    const entries = !file && value && typeof value === 'object' ? Object.entries(value) : [];
+    if (!entries.length || scope === 'all') items.push(source);
+    for (const [key, child] of entries) {
+      const path = joinPointer(ref.path, key);
+      visit({ record, ref: { runID: record.run, path }, value: child, file: files.get(path) });
+    }
   }
-  for (const run of runs.toReversed()) {
-    visit(run, '');
-  }
+  visit(root);
   return items;
+}
+
+// The viewer shows leaves. Composition also offers objects and arrays as whole values.
+export function resultItems(runs: RunRecord[], scope: 'leaves' | 'all' = 'leaves') {
+  return runs.toReversed().flatMap((record) => {
+    const root = sourceAt(record, '');
+    return root ? sourceItems(root, scope) : [];
+  });
 }
 
 export function findSource(runs: RunRecord[], ref: ValueRef) {

@@ -438,7 +438,7 @@ describe('parses node definition', () => {
         triggers: [
           {
             id: 't1',
-            on: 'manual',
+            on: 'list',
             from: {
               agent: {
                 agent: 'claude',
@@ -583,7 +583,7 @@ describe('parseDefinition: triggers', () => {
         },
         {
           id: 't4',
-          on: 'manual',
+          on: 'list',
           from: {
             use: 'jira/my-issues',
             profile: 'profile_1',
@@ -601,7 +601,7 @@ describe('parseDefinition: triggers', () => {
         },
         {
           id: 't6',
-          on: 'manual',
+          on: 'list',
           name: 'My PRs',
           from: {
             agent: {
@@ -630,12 +630,12 @@ describe('parseDefinition: triggers', () => {
     expect(parseDefinition({ ...example(), triggers: [] }).errors).toEqual([]);
   });
 
-  it('start method keeps required and manual, cron, cli only', () => {
+  it('start method keeps required and manual, list, cron, cli only', () => {
     expect(messagesOfTrigger({ id: 't1' })).toEqual([
       'triggers[0].on: This field is required.',
     ]);
     expect(messagesOfTrigger({ id: 't1', on: 'webhook' })).toEqual([
-      'triggers[0].on: Choose one of manual, cron, cli.',
+      'triggers[0].on: Choose one of manual, list, cron, cli.',
     ]);
   });
 
@@ -688,7 +688,7 @@ describe('parseDefinition: triggers', () => {
     expect(
       messagesOfTrigger({
         id: 't1',
-        on: 'manual',
+        on: 'list',
         from: { values: [1] },
         input: 3,
         inputs: {
@@ -708,7 +708,7 @@ describe('parseDefinition: triggers', () => {
 
   describe('lists source', () => {
     const fromOf = (from: unknown) =>
-      messagesOfTrigger({ id: 't1', on: 'manual', from });
+      messagesOfTrigger({ id: 't1', on: 'list', from });
 
     it('must specify one of values, use, or agent', () => {
       for (const from of [{}, { prompt: '…' }]) {
@@ -916,7 +916,7 @@ it('identifies selection fields from their declared schema independent of their 
     triggers: [
       {
         id: 'daily',
-        on: 'manual',
+        on: 'list',
         from: { agent: { agent: '', model: '', prompt: 'List' } },
       },
     ],

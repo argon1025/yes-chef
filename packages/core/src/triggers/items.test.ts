@@ -31,7 +31,7 @@ describe('itemInput', () => {
     more: Partial<TriggerDefinition> = {},
   ): TriggerDefinition => ({
     id: 'issues',
-    on: 'manual',
+    on: 'list',
     from: { use: 'jira/my-issues' },
     ...more,
   });

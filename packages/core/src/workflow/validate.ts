@@ -227,7 +227,7 @@ function checkRefs(graph: WorkflowGraph, plugins: Map<string, PluginNodeShape>, 
 }
 
 export const validateWorkflow: ValidateWorkflow = (input, context) => {
-  const { definition, errors } = parseDefinition(input);
+  const { definition, errors } = parseDefinition(input, 'inspect');
   const warnings: Issue[] = [];
   if (!definition) return { definition, errors, warnings };
   const collect = ({ level, ...issue }: RuleIssue, node?: string, trigger?: string) => {

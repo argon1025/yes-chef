@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { randomUUID, type UUID } from 'node:crypto';
 import {
   query as sdkQuery,
+  type EffortLevel,
   type HookCallback,
   type PermissionMode,
   type Query,
@@ -97,6 +98,7 @@ function start(query: QueryFn, baseEnv: Env, options: StartOptions, handlers: Ha
         // Passes additional SDK options only in bypass mode
         ...(permissionMode === NODE_MODE ? { allowDangerouslySkipPermissions: true } : {}),
         model: options.model,
+        ...(options.effort && { effort: options.effort as EffortLevel }),
         ...(options.resumeSessionId ? { resume: options.resumeSessionId } : {}),
         abortController,
         canUseTool: async (tool, input, { signal, agentID }) => {

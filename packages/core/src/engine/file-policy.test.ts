@@ -337,7 +337,7 @@ describe('files sent with the task input', () => {
   it('are rejected for tasks created from a list', async () => {
     const list = {
       id: 'list',
-      on: 'manual' as const,
+      on: 'list' as const,
       from: { values: ['web'] },
     };
     t = await createTestEngine({

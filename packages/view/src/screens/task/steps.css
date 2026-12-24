@@ -25,14 +25,8 @@
 .td-summary {
   @apply min-h-0 overflow-y-auto overscroll-contain px-5 py-2.5 text-[12.5px];
 }
-.td-summary dl {
-  @apply grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-4 gap-y-1.5 wrap-anywhere;
-}
 .td-summary p + dl {
-  @apply mt-3;
-}
-.td-summary dt {
-  @apply text-w-fg-3;
+  @apply mt-2;
 }
 .td-step-nav {
   @apply mx-3 flex min-h-11 min-w-0 shrink-0 items-center;
@@ -100,13 +94,13 @@
   outline-offset: -2px;
 }
 .td-step-log {
-  @apply grid grid-cols-1 gap-3.5 pt-6;
+  @apply grid grid-cols-1 gap-3.5 px-5 pb-5;
   animation: w-appear var(--w-enter);
 }
 .td-run-title {
-  @apply mb-1 flex min-w-0 items-center gap-2.5;
+  @apply flex min-w-0 shrink-0 items-center gap-2.5 px-5 pt-4 pb-3.5;
 }
-.td-run-title h3 {
+.td-run-title h2 {
   @apply text-[16px] font-semibold tracking-tight;
 }
 .td-run-meta {
@@ -118,9 +112,6 @@
 .td-log-fold > summary,
 .td-io summary {
   @apply flex cursor-pointer list-none items-center gap-2 font-medium;
-}
-.td-io summary svg {
-  @apply shrink-0;
 }
 .td-log-fold > summary::-webkit-details-marker,
 .td-io summary::-webkit-details-marker {
@@ -149,29 +140,57 @@
 .td-io[data-kind='failed'] {
   --accent: var(--color-w-red);
 }
-.td-io > details > summary {
-  @apply min-h-[42px] rounded-[inherit] pl-4 text-[13px] text-(--accent);
+.td-io[data-kind='approval'] {
+  --accent: var(--color-w-amber);
+}
+.td-request {
+  @apply min-w-0;
+}
+.td-request :is(.td-io-content, .td-io-json) {
+  max-height: min(38vh, 400px);
+}
+.td-request .td-io-content {
+  @apply overflow-auto py-2.5 text-[13px];
+}
+.td-request .td-io-json {
+  @apply rounded-b-none;
+}
+.td-request fieldset > label {
+  @apply px-2.5 py-1.5;
+}
+.td-step-actions {
+  @apply flex min-w-0 flex-wrap items-center justify-end gap-2 border-t border-w-line px-3 py-2 text-[12.5px] text-w-fg-3;
+}
+.td-step-actions.td-step-dock {
+  @apply shrink-0 px-5 py-3;
+}
+.td-step-actions .w-btn {
+  @apply shrink-0 rounded-full px-3.5;
+}
+.td-io-bar {
+  @apply flex h-[42px] items-center gap-2 rounded-[inherit] pr-2 pl-4 text-[13px] font-medium text-(--accent);
   background-color: --alpha(var(--accent) / 5%);
   transition: background var(--w-motion);
 }
 .td-io > details {
   border-radius: inherit;
 }
-.td-io > details[open] > summary {
-  @apply rounded-b-none border-b border-w-line;
-}
-.td-io > details > summary:hover {
-  background-color: --alpha(var(--accent) / 9%);
-}
-.td-io > details > summary strong {
+.td-io-bar > :is(svg, strong) {
   @apply shrink-0;
+}
+header.td-io-bar,
+details[open] > .td-io-bar {
+  @apply rounded-b-none;
+  box-shadow: inset 0 -1px var(--color-w-line);
+}
+summary.td-io-bar:hover {
+  background-color: --alpha(var(--accent) / 9%);
 }
 .td-io-note {
   @apply flex min-w-0 items-center gap-1.5 border-l border-w-line-2 pl-2.5 text-[12px] font-medium wrap-anywhere text-w-fg-2;
 }
 .td-io-content {
-  @apply select-text;
-  @apply grid min-w-0 grid-cols-1 gap-3 p-4 text-[14px] leading-[1.65] wrap-anywhere;
+  @apply grid min-w-0 grid-cols-1 gap-3 p-4 text-[14px] leading-[1.65] wrap-anywhere select-text;
 }
 .td-io-content :is(pre, code) {
   @apply text-[13px];
@@ -183,35 +202,118 @@
   @apply min-w-0 text-[14px] leading-[1.65] wrap-anywhere whitespace-pre-wrap;
   font-family: inherit;
 }
-.td-raw-value {
-  @apply min-w-0 border-t border-w-line pt-2.5;
+/* Each header action occupies the same 26px square, including the disclosure inside the summary. */
+.td-io-bar[data-tools='1'] {
+  padding-right: 36px;
 }
-.td-raw-value:first-child {
-  @apply border-t-0 pt-0;
+.td-io-bar[data-tools='2'] {
+  padding-right: 64px;
 }
-.td-raw-value > summary {
-  @apply w-fit rounded-w text-[12px] text-w-fg-2 hover:text-w-blue;
+.td-io-actions {
+  @apply ml-auto flex shrink-0 items-center gap-0.5;
 }
-.td-raw-value[open] > summary {
-  @apply mb-2;
+.td-io > .td-io-actions {
+  @apply absolute top-0 right-2 h-[42px];
 }
-.td-fields > div {
-  @apply grid min-w-0 grid-cols-[minmax(0,24%)_minmax(0,1fr)] items-baseline gap-3 border-b border-w-line py-2 first:pt-0 last:border-0 last:pb-0;
+.td-io-toggle,
+.td-io-actions > button {
+  @apply grid size-6.5 shrink-0 place-items-center rounded-w-sm border-0 p-0 text-w-fg-3;
 }
-.td-fields dt {
-  @apply font-w-mono text-[12px] text-w-fg-3;
+.td-io-toggle {
+  @apply ml-auto;
 }
-.td-fields dd {
+.td-io-toggle svg,
+.td-io-actions svg {
+  @apply m-0 size-3.5 text-current;
+  stroke-width: 1.8;
+}
+.td-io-toggle:hover,
+.td-io-actions > button:hover {
+  @apply bg-w-hover text-w-fg;
+}
+.td-io-actions > button[aria-pressed='true'] {
+  @apply bg-w-blue/10 text-w-blue;
+}
+.td-io-json {
+  @apply max-h-[min(50vh,480px)] overflow-auto rounded-b-[inherit] bg-w-sunken px-4 py-3 font-w-mono text-[13px] leading-5 wrap-anywhere whitespace-pre-wrap text-w-fg-2 select-text;
+}
+/* Structured inputs and outputs share a compact label column. Leave room for short values in narrow panels. */
+.td-io-content:has(> .td-fields, > .td-value-list) {
+  @apply gap-2 py-3;
+}
+.td-value-list {
+  @apply max-h-[min(50vh,480px)] min-w-0 list-decimal overflow-auto pl-7 text-[13px] leading-5 tabular-nums marker:text-w-fg-3;
+}
+.td-value-list > li {
+  @apply border-b border-w-line-2 py-2.5 pl-1 first:pt-0 last:border-0 last:pb-0;
+}
+.td-value-list > li > code {
   @apply whitespace-pre-wrap;
 }
+.td-fields {
+  @apply min-w-0 wrap-anywhere;
+  container: fields / inline-size;
+}
+.td-fields > div {
+  @apply grid min-w-0 items-start gap-x-3 border-b border-w-line py-1 first:pt-0 last:border-0 last:pb-0;
+  grid-template-columns: clamp(80px, 18%, 96px) minmax(0, 1fr);
+}
+.td-fields dt {
+  @apply flex min-w-0 flex-col gap-0.5 text-[13px] leading-5 font-medium text-w-fg-2;
+}
+.td-fields dt[data-key] {
+  @apply font-w-mono text-w-sm font-normal text-w-fg-3;
+}
+.td-field-value {
+  @apply min-w-0 text-[13px] leading-5 whitespace-pre-wrap;
+  container-type: inline-size;
+}
+.td-fields[data-editable] > div {
+  @apply py-2;
+}
+.td-fields[data-editable] > div > dt {
+  @apply pt-1.5;
+}
+.td-fields[data-editable] > div > .td-field-value,
+div.td-field-value {
+  @apply flex flex-col gap-1.5 whitespace-normal;
+}
+.td-field-actions {
+  @apply ml-auto flex min-w-0 flex-wrap items-center gap-1;
+}
+dd.td-field-actions {
+  @apply -ml-1.5 justify-start gap-0 pt-0.5;
+}
+.td-field-actions .w-btn {
+  @apply h-6 gap-0.5 px-1.5 text-w-sm;
+}
+@container fields (width >= 320px) {
+  .td-fields > div:has(> .td-field-actions) {
+    grid-template-rows: auto 1fr;
+  }
+  .td-fields > div:has(> .td-field-actions) > .td-field-value {
+    @apply col-start-2 row-span-2 row-start-1;
+  }
+  dd.td-field-actions {
+    @apply col-start-1 row-start-2;
+  }
+}
+@container fields (width < 320px) {
+  .td-fields > div {
+    @apply grid-cols-1 gap-y-1;
+  }
+  .td-fields[data-editable] > div > dt {
+    @apply flex-row flex-wrap items-baseline gap-x-2 pt-0;
+  }
+}
 .td-route-heading {
-  @apply flex items-center gap-1.5 border-t border-w-line pt-3 text-[13px] font-semibold text-w-fg-2;
+  @apply flex items-center gap-1.5 border-t border-w-line pt-2 text-[13px] font-semibold text-w-fg-2;
 }
 .td-routes {
   @apply grid gap-1;
 }
 .td-routes li {
-  @apply grid min-w-0 grid-cols-[16px_minmax(0,1fr)_14px_minmax(0,1fr)] items-center gap-2 rounded-w px-3 py-2 text-[13px] text-w-fg-3;
+  @apply grid min-w-0 grid-cols-[16px_minmax(0,1fr)_14px_minmax(0,1.3fr)] items-center gap-1.5 rounded-w px-2 py-1.5 text-[13px] text-w-fg-3;
 }
 .td-routes li[data-selected] {
   @apply bg-w-green/8 font-medium text-w-fg;
@@ -225,22 +327,19 @@
 .td-routes button svg {
   @apply shrink-0;
 }
-@media (max-width: 600px) {
-  .td-run-meta {
-    display: none;
-  }
-  .td-io-note {
+@container task (width < 600px) {
+  .td-io-note:not(:has(svg, img)) {
     @apply block truncate;
   }
   .td-io-content {
     @apply p-3;
   }
-  .td-fields > div {
-    @apply grid-cols-1 gap-1;
-  }
 }
-/* Keep both the reading column and the composer at 700px, excluding the gutters. */
-:is(.td-step-log, .td-step-dock, .td-past, .td-previous-reply) {
+.td-input-dock {
+  @apply shrink-0 px-5 pt-2 pb-3;
+}
+/* Align the step heading, content and actions in the same reading column. */
+:is(.td-run-title, .td-step-log, .td-step-dock, .td-previous-reply) {
   @apply mx-auto w-full max-w-[740px];
 }
 
@@ -258,13 +357,18 @@
     max-width: min(150px, 48cqw);
   }
   .td-summary,
+  .td-run-title,
   .td-step-log,
   .td-step-dock,
-  .td-past,
   .td-previous-reply {
     @apply px-3;
   }
-  .td-past {
-    @apply flex-wrap;
+  .td-step-actions.td-step-dock {
+    @apply px-3 py-2;
+  }
+}
+@container task (width < 420px) {
+  .td-run-meta {
+    @apply max-w-[35%];
   }
 }

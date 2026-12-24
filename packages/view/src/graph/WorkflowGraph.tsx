@@ -8,13 +8,13 @@ import { useTheme } from '../theme';
 import { isTyping, Button, cx, IconButton, Icons } from '../ui';
 import { FlowControls } from '../ui/FlowControls';
 import * as workflow from '../workflow';
-import { FIT_VIEW, useCanvas, type CanvasProps } from './canvas';
+import { useCanvas, type CanvasProps } from './canvas';
 import { cardHeight, nodeCard } from './card';
 import { connectionChoices } from './choices';
 import { branchOf, nodeKind, type FlowEdge, type FlowNode } from './flow';
 import './graph.css';
 import { GraphEdge } from './GraphEdge';
-import { AddContext, BelowContext, GraphNode, outputKey, type RenderBelow } from './GraphNode';
+import { AddContext, ContentContext, GraphNode, outputKey, type RenderBelow, type RenderTrigger } from './GraphNode';
 import { nodeRects, NODE_WIDTH, roundPoint } from './layout';
 import { NodePicker } from './NodePicker';
 import { placeAfter } from './place';
@@ -26,6 +26,7 @@ export interface WorkflowGraphHandle {
 export interface WorkflowGraphProps extends CanvasProps {
   /** Node border color can be set based on the data-signal (blue, amber, red) of the element directly below it */
   renderBelow?: RenderBelow;
+  renderTrigger?: RenderTrigger;
   createNode?(choice: workflow.NodeChoice, definition: WorkflowDefinition): NodeDefinition;
   className?: string;
   ref?: Ref<WorkflowGraphHandle>;
@@ -152,7 +153,7 @@ function FlowGraph(props: WorkflowGraphProps) {
       data-empty={definition.nodes.length === 0 || undefined}
       onKeyDown={onKeyDown}
     >
-      <BelowContext value={renderBelow}>
+      <ContentContext value={{ renderBelow, renderTrigger: props.renderTrigger }}>
         <AddContext
           value={canAdd ? { open: openPicker, active: picking ? outputKey(picking.output) : null } : undefined}
         >
@@ -178,12 +179,12 @@ function FlowGraph(props: WorkflowGraphProps) {
             connectionLineType={ConnectionLineType.SmoothStep}
             defaultMarkerColor={null}
             fitView
-            fitViewOptions={FIT_VIEW}
+            fitViewOptions={canvas.fitViewOptions}
             minZoom={0.2}
             forceColorMode={scheme}
           >
             <Background gap={16} size={1} />
-            <FlowControls fit={FIT_VIEW} onAutoFitChange={canvas.setAutoFit} />
+            <FlowControls fit={canvas.fitViewOptions} onAutoFitChange={canvas.setAutoFit} />
             {editable && definition.nodes.length > 0 ? (
               <Panel position="top-right">
                 <Button title={t('graph.arrangeHint')} onClick={canvas.arrange}>
@@ -220,7 +221,7 @@ function FlowGraph(props: WorkflowGraphProps) {
             ) : null}
           </ReactFlow>
         </AddContext>
-      </BelowContext>
+      </ContentContext>
       {editable ? (
         <p id={blockHint} hidden>
           {t('graph.a11y.block')}
@@ -247,12 +248,24 @@ function FlowGraph(props: WorkflowGraphProps) {
   );
 }
 
-function NodeList({ definition, selected = null, onSelect, renderBelow, marks, className }: WorkflowGraphProps) {
+function NodeList({
+  definition,
+  selected = null,
+  onSelect,
+  renderBelow,
+  renderTrigger,
+  marks,
+  className,
+}: WorkflowGraphProps) {
   const t = useT();
   return (
     <div className={cx('flex flex-col gap-2 p-3', className)}>
       {workflow.triggerNodes(definition).map(({ id, trigger }) =>
-        onSelect ? (
+        renderTrigger ? (
+          <div key={id} data-type="trigger">
+            {renderTrigger(id)}
+          </div>
+        ) : onSelect ? (
           <button
             key={id}
             type="button"

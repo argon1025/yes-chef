@@ -1179,7 +1179,7 @@ describe('validateWorkflow: agent', () => {
     const input = example();
     input.triggers[0] = {
       id: 't1',
-      on: 'manual',
+      on: 'list',
       from: { agent: { model: 'sonnet', prompt: 'Find PRs' } },
     } as unknown as WorkflowDefinition['triggers'][number];
 

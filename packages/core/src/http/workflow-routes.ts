@@ -1,12 +1,17 @@
 import type { Hono } from 'hono';
 import { z } from 'zod';
 import type { WorkflowApi, TriggerApi } from '../engine/types.js';
-import { body, bodyWithFiles, originOf, text, uploadLimit, value, object } from './body.js';
+import { body, bodyWithFiles, originOf, text, uploadLimit, value } from './body.js';
 
 const workflow = z.object({ definition: value });
 const create = workflow.extend({ id: text.optional() });
 const history = z.object({ taskIds: z.array(text.min(1)).min(1) });
+const instant = z.iso.datetime({ offset: true });
+const pause = z.strictObject({ startAt: instant, endAt: instant.nullable() });
+const preview = z.strictObject({ period: z.union([z.enum(['once', 'hour', 'today', 'hold']), pause]) });
+const changePause = z.strictObject({ pause: pause.nullable(), firstAt: instant.optional() });
 const task = z.object({ trigger: text, items: z.array(text).min(1).optional(), input: value.optional() });
+const cliTask = z.object({ trigger: text.min(1).optional(), input: value.optional() });
 
 export function registerWorkflowRoutes(app: Hono, engine: WorkflowApi & TriggerApi) {
   app.get('/api/workflow-schema', (c) => c.json(engine.getWorkflowSchema()));
@@ -19,6 +24,7 @@ export function registerWorkflowRoutes(app: Hono, engine: WorkflowApi & TriggerA
     c.json(await engine.validateWorkflow((await body(c, workflow)).definition)),
   );
   app.get('/api/workflows/:id', async (c) => c.json(await engine.getWorkflow(c.req.param('id'))));
+  app.get('/api/workflows/:id/source', async (c) => c.json(await engine.getWorkflowSource(c.req.param('id'))));
   app.put('/api/workflows/:id', async (c) => {
     const { definition } = await body(c, workflow);
     return c.json(await engine.updateWorkflow(c.req.param('id'), definition, ...originOf(c)));
@@ -37,9 +43,18 @@ export function registerWorkflowRoutes(app: Hono, engine: WorkflowApi & TriggerA
     return c.json(await engine.createTask(c.req.param('id'), data, ...uploads));
   });
   app.post('/api/workflows/:id/trigger', async (c) => {
-    const { input } = await body(c, object);
-    return c.json(await engine.triggerByCli(c.req.param('id'), input ?? null));
+    const { input, trigger } = await body(c, cliTask);
+    return c.json(await engine.triggerByCli(c.req.param('id'), input ?? null, trigger));
   });
+  app.get('/api/workflows/:id/cron', async (c) => c.json(await engine.getCron(c.req.param('id'))));
+  const cron = '/api/workflows/:id/triggers/:trigger/cron';
+  app.post(`${cron}/preview`, async (c) => {
+    const { period } = await body(c, preview);
+    return c.json(await engine.previewCron(c.req.param('id'), c.req.param('trigger'), period));
+  });
+  app.put(`${cron}/pause`, async (c) =>
+    c.json(await engine.setCronPause(c.req.param('id'), c.req.param('trigger'), await body(c, changePause))),
+  );
   const list = '/api/workflows/:id/triggers/:trigger/list';
   app.get(list, async (c) => c.json(await engine.getList(c.req.param('id'), c.req.param('trigger'))));
   app.post(`${list}/refresh`, async (c) => c.json(await engine.refreshList(c.req.param('id'), c.req.param('trigger'))));

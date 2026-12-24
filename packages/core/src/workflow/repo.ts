@@ -1,8 +1,8 @@
 import { ID_PATTERN } from '@yes-chef/workflow';
 import { errorMessage } from '../errors.js';
-import { readOptional, entryNames, writeFileAtomic, jsonFile, prepareWorkflowShared } from '../files.js';
+import { isAbsent, readOptional, entryNames, writeFileAtomic, jsonFile, prepareWorkflowShared } from '../files.js';
 import { parseJson } from '../json.js';
-import { rm } from 'node:fs/promises';
+import { lstat, readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { parseDefinition } from './schema.js';
 import type { StoredWorkflow, WorkflowRepo } from './types.js';
@@ -21,7 +21,7 @@ function parseStored(id: string, file: string, text: string): StoredWorkflow {
   const parsed = parseJson(text.replace(/^\uFEFF/, ''));
   if ('error' in parsed)
     return { id, definition: null, error: `Invalid JSON in ${DEFINITION_FILE}: ${parsed.error}`, file };
-  const { definition, errors } = parseDefinition(parsed.value);
+  const { definition, errors } = parseDefinition(parsed.value, 'inspect');
   if (definition) return { id, definition };
   const reasons = errors.map((issue) => issue.message).join(' ');
   return { id, definition: null, error: `Invalid ${DEFINITION_FILE} format. ${reasons}`, file };
@@ -49,6 +49,20 @@ export function createWorkflowRepo(dir: string): WorkflowRepo {
     async get(id) {
       if (!ID_PATTERN.test(id)) return null;
       return read(dir, id);
+    },
+
+    async getSource(id) {
+      if (!ID_PATTERN.test(id)) return null;
+      const folder = path.join(dir, id);
+      const file = path.join(folder, DEFINITION_FILE);
+      try {
+        // Never follow a linked directory or file when returning unvalidated content.
+        if (!(await lstat(folder)).isDirectory() || !(await lstat(file)).isFile()) return null;
+        return await readFile(file, 'utf8');
+      } catch (error) {
+        if (isAbsent(error)) return null;
+        throw error;
+      }
     },
 
     async save(id, definition) {

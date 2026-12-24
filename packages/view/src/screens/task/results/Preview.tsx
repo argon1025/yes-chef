@@ -1,16 +1,15 @@
+import type { JsonValue, StoredFile } from '@yes-chef/core/api';
 import type { Marks } from './locations';
 import { useEffect, useRef, useState } from 'react';
-import { useFileText } from '../../../api';
+import { TextFile } from '../../../files';
 import { workspaceFileUrl } from '../../../api/paths';
 import { useT } from '../../../i18n';
 import { displayValue } from '../../../json';
-import { Button, Icons, Input, Spinner } from '../../../ui';
+import { Button, Icons, Input } from '../../../ui';
 import { ImageView } from './ImageView';
 import { TextView } from './TextView';
-import { nameOf, type Source } from './source';
 
-export function Thumbnail({ source, task }: { source: Source; task: string }) {
-  const file = source.file;
+export function Thumbnail({ file, task }: { file?: StoredFile; task: string }) {
   if (file?.mediaType.startsWith('image/'))
     return <img alt="" loading="lazy" src={workspaceFileUrl('tasks', task, file.path)} />;
   const Icon = file?.mediaType.startsWith('video/')
@@ -23,41 +22,26 @@ export function Thumbnail({ source, task }: { source: Source; task: string }) {
   return <Icon size={22} />;
 }
 
-export function Download({ task, source }: { task: string; source: Source }) {
-  const t = useT();
-  if (!source.file) return null;
-  const { path, filename } = source.file;
-  return (
-    <a
-      className="w-btn w-btn-icon"
-      href={workspaceFileUrl('tasks', task, path, true)}
-      download={filename}
-      title={t('task.saveFile')}
-      aria-label={t('task.saveFile')}
-    >
-      <Icons.Download size={15} />
-    </a>
-  );
+interface PreviewProps extends Marks {
+  task: string;
+  name: string;
+  file?: StoredFile;
+  value?: JsonValue;
 }
 
-export function Preview({ task, source, ...marks }: Marks & { task: string; source: Source }) {
-  const file = source.file;
+export function Preview({ task, name, file, value, ...marks }: PreviewProps) {
   return (
-    <div className="cp-preview w-scroll" key={JSON.stringify(source.ref)}>
+    <div className="cp-preview w-scroll">
       {file ? (
         <FileView
           url={workspaceFileUrl('tasks', task, file.path)}
           media={file.mediaType}
           size={file.size}
-          name={nameOf(source)}
+          name={name}
           {...marks}
         />
       ) : (
-        <TextView
-          text={displayValue(source.value)}
-          media={typeof source.value === 'string' ? 'text/plain' : 'value'}
-          {...marks}
-        />
+        <TextView text={displayValue(value)} media={typeof value === 'string' ? 'text/plain' : 'value'} {...marks} />
       )}
     </div>
   );
@@ -98,22 +82,13 @@ function FileView({
       );
     }
     if (media.startsWith('text/') || media === 'application/json')
-      return <FileText url={url} size={size} media={media} {...marks} />;
+      return (
+        <TextFile url={url} size={size}>
+          {(text) => <TextView text={text} media={media} {...marks} />}
+        </TextFile>
+      );
   }
   return <p className="m-auto text-w-fg-2">{t('task.previewError')}</p>;
-}
-
-function FileText({ url, size, ...props }: Marks & { url: string; size: number; media: string }) {
-  const text = useFileText(url);
-  const t = useT();
-  if (text.isPending) return <Spinner className="m-auto" />;
-  if (text.isError) return <p className="m-auto text-w-fg-2">{t('task.previewError')}</p>;
-  return (
-    <>
-      {size > 65536 && <p className="w-hint mb-2">{t('task.partialPreview')}</p>}
-      <TextView text={text.data} {...props} />
-    </>
-  );
 }
 
 function Player({ url, video, location, locate, active, fail }: Marks & { url: string; video: boolean; fail(): void }) {

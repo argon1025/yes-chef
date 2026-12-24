@@ -1,144 +1,121 @@
-import type { PluginIndex } from '../../plugins/model';
-import type { TriggerDefinition, WorkflowDefinition } from '@yes-chef/core/api';
-import { useId, useState, type ReactNode } from 'react';
+import type { WorkflowDefinition, TriggerDefinition, WorkflowDetail } from '@yes-chef/core/api';
+import { useMemo, useState } from 'react';
+import { useCron } from '../../api';
 import { useT } from '../../i18n';
-import { PluginIcon } from '../../plugins/PluginIcon';
-import { Badge, Button, CopyButton, usePopup, cx, Icons } from '../../ui';
+import type { PluginIndex } from '../../plugins/model';
 import { ListDialog } from './ListDialog';
 import { ManualDialog } from './ManualDialog';
-import { cliCommand, invocation, splitTriggers, triggerSource } from './triggers';
+import { CronDialog } from './CronDialog';
+import { Button, Icons, Menu } from '../../ui';
+import { TriggerCard } from './TriggerCard';
+import { triggerEntries, type TriggerEntry } from './triggers';
+import './triggers.css';
 
-interface TriggerControlProps {
+interface Props {
+  workflowId: string;
+  definition?: WorkflowDefinition;
   plugins: PluginIndex;
-  workflowId: string;
-  definition: WorkflowDefinition;
+  errors?: WorkflowDetail['errors'];
 }
 
-export function TriggerControl({ workflowId, definition, plugins }: TriggerControlProps) {
+/** Keep an open form across graph redraws only while its trigger exists and still has the same kind. */
+export function useWorkflowTriggers({ workflowId, definition, plugins, errors }: Props) {
   const t = useT();
-  const popup = usePopup('dialog');
-  const [selected, setSelected] = useState<{ id: string; mode: ReturnType<typeof invocation> } | null>(null);
-  const reasonId = useId();
-  const { invocable, info } = splitTriggers(definition.triggers);
-  const direct = invocable.length === 1 && info.length === 0 ? invocable[0]! : null;
-
-  // When the definition is updated, only triggers with the same invocation method are chained together
-  const active = invocable.find((item) => item.id === selected?.id && invocation(item) === selected.mode);
-  if (selected && !active) setSelected(null);
-
-  if (definition.triggers.length === 0) {
-    return (
-      <>
-        <span id={reasonId} className="text-w-sm text-w-fg-3">
-          {t('screen.detail.trigger.none')}
-        </span>
-        <Button disabled aria-describedby={reasonId}>
-          {t('screen.detail.trigger')}
-        </Button>
-      </>
-    );
-  }
-
-  const choose = (trigger: TriggerDefinition) => {
-    popup.close();
-    setSelected({ id: trigger.id, mode: invocation(trigger) });
-  };
-  function label(trigger: TriggerDefinition, className?: string) {
-    const part = triggerSource(trigger, plugins);
-    const name = trigger.name?.trim() || part?.source.title;
-    return name ? (
-      <>
-        {' '}
-        {part && <PluginIcon plugin={part.plugin} source={part.source} size={14} />}
-        <span className={cx('truncate', className)}>{name}</span>
-      </>
-    ) : null;
-  }
-  const action = direct ? { 'aria-haspopup': 'dialog' as const, onClick: () => choose(direct) } : popup.trigger;
-  return (
-    <>
-      <div {...popup.container} className="relative">
-        <Button {...action} variant={invocable.length > 0 ? 'primary' : 'default'}>
-          {invocable.length > 0 && <Icons.Play size={13} />}
-          {direct
-            ? t(invocation(direct) === 'list' ? 'triggerType.list' : 'triggerOn.manual')
-            : t('screen.detail.trigger')}
-          {direct ? null : <Icons.ChevronDown size={14} className="-mr-1" />}
-        </Button>
-        {popup.open ? (
-          <div
-            {...popup.panel}
-            aria-label={t('screen.detail.trigger')}
-            className="w-menu absolute top-full right-0 z-50 mt-1.5 w-80 outline-none"
-          >
-            {invocable.length === 0 ? (
-              <p className="px-2 py-1.5 text-w-sm text-w-fg-2">{t('screen.detail.trigger.noneHere')}</p>
-            ) : null}
-            <ul className="flex flex-col">
-              {invocable.map((trigger) => (
-                <li key={trigger.id}>
-                  <button type="button" className="w-menu-item" onClick={() => choose(trigger)}>
-                    <Badge>{t(`triggerType.${invocation(trigger)!}`)}</Badge>
-                    {label(trigger)}
-                  </button>
-                </li>
-              ))}
-              {info.map((trigger) => (
-                <InfoRow key={trigger.id} trigger={trigger} workflowId={workflowId}>
-                  {label(trigger, 'text-w-fg-2')}
-                </InfoRow>
-              ))}
-            </ul>
-          </div>
-        ) : null}
-      </div>
-      {active &&
-        (invocation(active) === 'manual' ? (
-          <ManualDialog
-            workflowId={workflowId}
-            trigger={active}
-            schema={definition.input}
-            onClose={() => setSelected(null)}
-          />
-        ) : (
-          <ListDialog
-            key={active.id}
-            batch={definition.taskMode === 'batch'}
-            plugins={plugins}
-            workflowId={workflowId}
-            trigger={active}
-            onClose={() => setSelected(null)}
-          />
-        ))}
-    </>
+  const entries = useMemo(() => (definition ? triggerEntries(definition, plugins, t) : []), [definition, plugins, t]);
+  const disabled = !!errors?.length;
+  const available = disabled ? [] : entries;
+  const multipleCli = entries.filter(({ trigger }) => trigger.on === 'cli').length > 1;
+  const cron = useCron(
+    workflowId,
+    available.some(({ trigger }) => trigger.on === 'cron'),
   );
+  const [selected, setSelected] = useState<Pick<TriggerDefinition, 'id' | 'on'> | null>(null);
+  const active = available.find(({ trigger }) => trigger.id === selected?.id && trigger.on === selected.on);
+  if (selected && !active) setSelected(null);
+  const close = () => setSelected(null);
+  const byId = (id: string) => cron.data?.find((status) => status.trigger === id);
+  const trigger = active?.trigger;
+  const status = trigger && byId(trigger.id);
+  let dialog = null;
+  if (definition && trigger && active) {
+    const props = { trigger, workflowId, onClose: close };
+    if (trigger.on === 'manual') dialog = <ManualDialog {...props} title={active.title} schema={definition.input} />;
+    if (trigger.on === 'list')
+      dialog = <ListDialog {...props} title={active.title} batch={definition.taskMode === 'batch'} />;
+    if (trigger.on === 'cron' && status) dialog = <CronDialog {...props} name={active.label} status={status} />;
+  }
+  return {
+    dialog,
+    control: (
+      <TriggerControl
+        disabled={disabled}
+        direct={available.filter(({ trigger }) => trigger.on === 'manual' || trigger.on === 'list')}
+        open={setSelected}
+      />
+    ),
+    renderTrigger(id: string) {
+      const entry = entries.find((item) => item.id === id);
+      return (
+        entry && (
+          <TriggerCard
+            workflowId={workflowId}
+            entry={entry}
+            multipleCli={multipleCli}
+            open={() => setSelected(entry.trigger)}
+            disabled={disabled}
+            status={byId(entry.trigger.id)}
+            retry={cron.isError ? () => void cron.refetch() : undefined}
+          />
+        )
+      );
+    },
+  };
 }
 
-function InfoRow({
-  trigger,
-  workflowId,
-  children,
+function TriggerControl({
+  direct,
+  disabled,
+  open,
 }: {
-  trigger: TriggerDefinition;
-  workflowId: string;
-  children: ReactNode;
+  direct: TriggerEntry[];
+  disabled: boolean;
+  open(trigger: TriggerDefinition): void;
 }) {
   const t = useT();
-  const code = trigger.on === 'cron' ? (trigger.cron ?? '') : cliCommand(workflowId);
-
+  const label = t('screen.detail.runNow');
+  const icon = <Icons.Play size={13} aria-hidden="true" />;
+  if (!direct.length)
+    return (
+      <Button disabled title={t(disabled ? 'screen.detail.trigger.invalid' : 'screen.detail.trigger.none')}>
+        {label}
+      </Button>
+    );
+  if (direct.length === 1) {
+    const { trigger, title } = direct[0]!;
+    return (
+      <Button variant="primary" aria-haspopup="dialog" title={title} onClick={() => open(trigger)}>
+        {icon}
+        {label}
+      </Button>
+    );
+  }
   return (
-    <li className="flex flex-col gap-1 border-t border-w-line px-2 py-2 first:border-t-0">
-      <span className="flex min-w-0 items-center gap-2">
-        <Badge>{t(`triggerType.${trigger.on}`)}</Badge>
-        {children}
-      </span>
-      <p className="w-hint">
-        {t(trigger.on === 'cron' ? 'screen.detail.trigger.cronHint' : 'screen.detail.trigger.cliHint')}
-      </p>
-      <span className="flex items-center gap-2">
-        <code className="w-mono min-w-0 flex-1 truncate rounded-w-sm bg-w-sunken px-2 py-1">{code}</code>
-        <CopyButton text={code} label={trigger.on === 'cron' ? t('screen.detail.trigger.copyCron') : undefined} />
-      </span>
-    </li>
+    <Menu
+      label={label}
+      labelIcon={icon}
+      showChevron
+      variant="primary"
+      className="wd-entry-menu"
+      items={direct.map(({ id, label, description, trigger }) => {
+        const Icon = trigger.on === 'list' ? Icons.ListChecks : Icons.Keyboard;
+        return {
+          id,
+          label,
+          description,
+          icon: <Icon aria-hidden="true" size={16} strokeWidth={1.8} />,
+          onSelect: () => open(trigger),
+        };
+      })}
+    />
   );
 }

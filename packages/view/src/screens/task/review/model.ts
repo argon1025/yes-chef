@@ -4,7 +4,6 @@ export interface FeedbackDraft {
   run: string;
   targets: FeedbackTarget[];
   instruction: string;
-  data: string;
   source?: ValueRef;
   active?: number;
   note?: { message: string; location?: Location; edit?: number };

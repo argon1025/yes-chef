@@ -65,6 +65,26 @@ const scenarios: Record<
     input: 'v4.2',
     prior: ['검사 12건 중 성공 11건, 실패 1건 (결제 취소)'],
   },
+  'no-tools': {
+    definition: workflow([
+      agentNode('check-review', {
+        name: '재리뷰 필요 여부 판단',
+        prompt:
+          '아래 데이터만으로 판단하고 도구는 쓰지 마세요. PR이 열려 있고 리뷰 코멘트가 없으면 재리뷰가 필요합니다. 판단 결과와 이유를 한 문장으로 남겨 주세요.',
+        output: fields({ needsReview: flag, reason: text }),
+      }),
+    ]),
+    input: '{"state":"OPEN","comments":[]}',
+  },
+  'ask-only': {
+    definition: workflow([
+      agentNode('choose', {
+        prompt:
+          '도구는 쓰지 마세요. 사용자가 고른 지역 코드를 전달하세요. 선택이 없으면 사용자에게 질문하고 답을 기다리세요. 임의로 정하지 마세요.',
+      }),
+    ]),
+    input: '가능한 지역은 서울(SEOUL)과 부산(BUSAN)입니다.',
+  },
   handoff: {
     definition: workflow(
       [
@@ -318,7 +338,7 @@ async function open(root: string, id: string) {
         triggers: [
           {
             id: 'prs',
-            on: 'manual',
+            on: 'list',
             from: { agent },
             inputs: { pr: 'item.url' },
           },

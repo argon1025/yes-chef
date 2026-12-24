@@ -217,7 +217,12 @@ function start(cli: Cli, env: Env, options: StartOptions, handlers: Handlers): A
           // ID does not get revived.
           const current: { id?: string } = {};
           active = current;
-          const { turn } = await server.call('turn/start', { threadId, input, model });
+          const { turn } = await server.call('turn/start', {
+            threadId,
+            input,
+            model,
+            ...(options.effort && { effort: options.effort }),
+          });
           if (!isObject(turn) || typeof turn.id !== 'string') throw new Error('Missing Codex turn ID.');
           current.id = turn.id;
         })

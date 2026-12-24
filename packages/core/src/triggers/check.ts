@@ -12,12 +12,15 @@ export function fieldIssues({ on, cron, from, each, input, inputs }: TriggerDefi
     issues.push(error('trigger-fields', `${name}: ${reason}`, [name], { field: name }));
   const cli = 'CLI triggers read input from stdin.';
   if (cron !== undefined && on !== 'cron') reject('cron', 'Only Cron triggers accept this field.');
+  if (on === 'list' && !from)
+    issues.push(error('trigger-list-required', 'List selection requires an item source.', ['from']));
+  if (from && on === 'manual') reject('from', 'Use a list trigger for item selection.');
   if (from && on === 'cli') reject('from', `CLI triggers do not support lists. ${cli}`);
   if (each !== undefined && (on !== 'cron' || !from))
     reject('each', 'Only Cron triggers with lists accept this field.');
   if (input !== undefined) {
     if (on === 'cli') reject('input', cli);
-    else if (!from && on === 'manual') reject('input', 'Manual triggers without a list receive input from the UI.');
+    else if (on === 'manual') reject('input', 'Manual triggers receive input from the UI.');
     else if (!from && !isLiteral(input))
       reject('input', 'Cron triggers without a list require a literal input ({ "value": … }).');
   }
@@ -60,7 +63,7 @@ export function listIssues(
   definition: WorkflowDefinition,
   context: ValidateContext,
 ): RuleIssue[] {
-  if (!from || on === 'cli') return [];
+  if (!from || (on !== 'list' && on !== 'cron')) return [];
   const issues: RuleIssue[] = [];
   const shape = 'use' in from ? context.pluginSources.find((s) => s.use === from.use) : undefined;
   const addSourceIssues = (path: string[], nested: RuleIssue[]) => {
@@ -69,23 +72,25 @@ export function listIssues(
   if ('values' in from) issues.push(...fixedIssues(from));
   else if ('agent' in from) addSourceIssues(['from', 'agent'], agentIssues(from.agent, context));
   else {
-    if (!shape)
-      return [
+    if (!shape) {
+      issues.push(
         warning('unknown-plugin', `No loaded plugin provides data source ${from.use}.`, ['from', 'use'], {
           use: from.use,
         }),
-      ];
-    const problems = shape.params ? validateValue(shape.params, from.params ?? {}) : [];
-    if (problems.length)
-      issues.push(
-        error(
-          'trigger-params',
-          `The params do not match the schema for ${from.use}: ${messages(problems)}`,
-          ['from', 'params'],
-          { detail: problems },
-        ),
       );
-    addSourceIssues(['from'], profileIssues(shape, from.profile, context));
+    } else {
+      const problems = shape.params ? validateValue(shape.params, from.params ?? {}) : [];
+      if (problems.length)
+        issues.push(
+          error(
+            'trigger-params',
+            `The params do not match the schema for ${from.use}: ${messages(problems)}`,
+            ['from', 'params'],
+            { detail: problems },
+          ),
+        );
+      addSourceIssues(['from'], profileIssues(shape, from.profile, context));
+    }
   }
 
   function check(path: string[], ref: typeof input) {

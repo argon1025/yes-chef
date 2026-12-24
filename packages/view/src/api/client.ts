@@ -76,7 +76,7 @@ function offline(status: number) {
 const segment = encodeURIComponent;
 const eventsPath = (path: string, after?: number) => withQuery(`${path}/events`, { after: after?.toString() });
 const workflowPath = (id: string) => `/api/workflows/${segment(id)}`;
-const listPath = (workflow: string, trigger: string) => `${workflowPath(workflow)}/triggers/${segment(trigger)}/list`;
+const triggerPath = (workflow: string, trigger: string) => `${workflowPath(workflow)}/triggers/${segment(trigger)}`;
 const taskPath = (id: string) => `/api/tasks/${segment(id)}`;
 const profilePath = (id: string) => `/api/profiles/${segment(id)}`;
 const chatPath = (id: string) => `/api/chats/${segment(id)}`;
@@ -121,10 +121,15 @@ export const deleteWorkflow = (id: string) => request<void>('DELETE', workflowPa
 
 export const createTask = (workflow: string, body: Api.CreateTaskRequest, files?: readonly File[]) =>
   request<Api.TaskRecord>('POST', `${workflowPath(workflow)}/tasks`, body, files);
+export const getCron = (workflow: string) => request<Api.CronStatus[]>('GET', `${workflowPath(workflow)}/cron`);
+export const previewCron = (workflow: string, trigger: string, period: Api.CronPeriod) =>
+  request<Api.CronPreview>('POST', `${triggerPath(workflow, trigger)}/cron/preview`, { period });
+export const setCronPause = (workflow: string, trigger: string, change: Api.SetCronPause) =>
+  request<Api.CronStatus>('PUT', `${triggerPath(workflow, trigger)}/cron/pause`, change);
 export const getList = (workflow: string, trigger: string) =>
-  request<Api.ListState>('GET', listPath(workflow, trigger));
+  request<Api.ListState>('GET', `${triggerPath(workflow, trigger)}/list`);
 export const refreshList = (workflow: string, trigger: string) =>
-  request<Api.ListState>('POST', `${listPath(workflow, trigger)}/refresh`);
+  request<Api.ListState>('POST', `${triggerPath(workflow, trigger)}/list/refresh`);
 
 export interface TaskFilter {
   workflow?: string;

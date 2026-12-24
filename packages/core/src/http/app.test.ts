@@ -1409,6 +1409,16 @@ describe('keeps workflow', () => {
     expect(await response.json()).toEqual(WORKFLOW);
   });
 
+  it('returns original source only on the explicit recovery route', async () => {
+    const raw = { id: 'broken', source: '{"version":1,\n' };
+    const getWorkflowSource = vi.fn(async () => raw);
+    const { get } = setup({ getWorkflowSource });
+    const response = await get('/api/workflows/broken/source');
+    expect(getWorkflowSource).toHaveBeenCalledWith('broken');
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual(raw);
+  });
+
   it('PUT /api/workflows/:id updates the definition', async () => {
     const updateWorkflow = vi.fn(() => Promise.resolve(WORKFLOW));
     const { put } = setup({ updateWorkflow });
@@ -1516,11 +1526,26 @@ describe('keeps workflow', () => {
 
       const response = await post('/api/workflows/pr-review/trigger', body);
 
-      expect(triggerByCli).toHaveBeenCalledWith('pr-review', input);
+      expect(triggerByCli).toHaveBeenCalledWith('pr-review', input, undefined);
       expect(response.status).toBe(200);
       expect(await response.json()).toEqual(TASK);
     },
   );
+
+  it('forwards the requested CLI trigger ID separately from user input', async () => {
+    const triggerByCli = vi.fn(() => Promise.resolve(TASK));
+    const { post } = setup({ triggerByCli });
+    const response = await post('/api/workflows/pr-review/trigger', {
+      trigger: 'release',
+      input: { trigger: 'embedded' },
+    });
+    expect(response.status).toBe(200);
+    expect(triggerByCli).toHaveBeenCalledWith(
+      'pr-review',
+      { trigger: 'embedded' },
+      'release',
+    );
+  });
 
   describe('keeps selection list', () => {
     const LIST: ListState = {
@@ -1603,6 +1628,7 @@ describe('handles assistant conversation', () => {
       agent: 'claude',
       model: 'opus',
       permission: 'plan',
+      effort: 'high',
       text: 'Create a review workflow',
       workflows: ['pr-review'],
     };
@@ -1734,6 +1760,7 @@ describe('handles assistant conversation', () => {
       text: 'This too',
       workflows: ['a', 'b'],
       permission: 'plan',
+      effort: '',
     });
 
     expect(sendChatMessage.mock.calls).toEqual([
@@ -1744,6 +1771,7 @@ describe('handles assistant conversation', () => {
           text: 'This too',
           workflows: ['a', 'b'],
           permission: 'plan',
+          effort: '',
         },
       ],
     ]);
@@ -1899,4 +1927,42 @@ describe('handles CLI requests from assistant conversation', () => {
 
     expect(createWorkflow).toHaveBeenCalledWith(undefined, WORKFLOW.definition);
   });
+});
+
+it('exposes Cron status, previews and pause updates without accepting malformed dates', async () => {
+  const pause = { startAt: '2026-12-24T01:00:00.000Z', endAt: null };
+  const status = {
+    trigger: 'review',
+    recent: [],
+    runningAt: null,
+    lastRunAt: null,
+    nextRunAt: null,
+    pause,
+  };
+  const getCron = vi.fn(async () => [status]);
+  const previewCron = vi.fn(async () => ({
+    pause,
+    firstAt: null,
+    count: null,
+    more: false,
+  }));
+  const setCronPause = vi.fn(async () => status);
+  const { get, post, put } = setup({ getCron, previewCron, setCronPause });
+  const route = '/api/workflows/example/triggers/review/cron';
+  expect(await (await get('/api/workflows/example/cron')).json()).toEqual([
+    status,
+  ]);
+  expect((await post(route + '/preview', { period: 'hold' })).status).toBe(200);
+  expect(previewCron).toHaveBeenCalledWith('example', 'review', 'hold');
+  expect((await put(route + '/pause', { pause })).status).toBe(200);
+  expect(setCronPause).toHaveBeenCalledWith('example', 'review', { pause });
+  expect((await put(route + '/pause', { pause: null })).status).toBe(200);
+  expect(
+    (await put(route + '/pause', { pause: { ...pause, endAt: 'tomorrow' } }))
+      .status,
+  ).toBe(400);
+  expect((await post(route + '/preview', { period: 'invalid' })).status).toBe(
+    400,
+  );
+  expect(setCronPause).toHaveBeenCalledTimes(2);
 });

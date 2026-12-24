@@ -14,12 +14,13 @@ import {
   Composer,
   buildTimeline,
 } from '../../conversation';
+import { StepActions } from './StepCard';
 import { useChoiceReply } from '../../conversation/Timeline';
 import { ResultPreviews } from './results/Inspect';
 import { Compose, type CompositionDraft } from './compose/Compose';
 import { ArchivedReview, Review, type FeedbackDraft } from './review/Review';
 import { PreviousReply } from './PreviousReply';
-import { StepHistory, StepLog } from './StepLog';
+import { StepHistory, StepLog, StepTitle } from './StepLog';
 import { StepNav } from './StepNav';
 import { TaskSummary } from './TaskSummary';
 import { stepRows, taskSteps } from './steps';
@@ -75,11 +76,15 @@ export function TaskView({ detail, definition, close }: TaskViewProps) {
   );
 
   const { record } = step;
+  const node = detail.definition?.nodes.find((n) => n.id === step.node);
+  const nextId =
+    composition && detail.definition?.edges.find((edge) => edge.from === pending?.node && !edge.repeat)?.to;
   const checking = live && pending?.round && review;
   const archived = record?.type === 'review' && record.status === 'done' && record.round;
   const rows = checking || archived ? stepRows(step) : undefined;
   const history = rows && <StepHistory rows={rows.history} />;
 
+  const stepTitle = <StepTitle step={step} node={node} task={task} />;
   const selectStep = (key: string) => setSelected(key === latest.key ? null : key);
   return (
     <div className="td-panel">
@@ -103,35 +108,32 @@ export function TaskView({ detail, definition, close }: TaskViewProps) {
           onSelect={selectStep}
         />
       </aside>
-      <div
-        className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto"
-        onKeyDown={(event) => {
-          if (event.key !== 'Escape' || event.defaultPrevented || !live || (!checking && !composition)) return;
-          // Leave the field before the detail page. Navigating away discards unsent comments and choices.
-          const field = event.target;
-          if (!(field instanceof HTMLElement) || !isTyping(field) || !event.currentTarget.contains(field)) return;
-          event.stopPropagation();
-          if (!event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) field.blur();
-        }}
-      >
-        <ResultPreviews key={step.key} task={task.id}>
+      <ResultPreviews key={step.key} task={task.id}>
+        {!(live && composition) && stepTitle}
+        <div
+          className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto"
+          onKeyDown={(event) => {
+            if (event.key !== 'Escape' || event.defaultPrevented || !live || (!checking && !composition)) return;
+            // Leave the field before the detail page. Navigating away discards unsent comments and choices.
+            const field = event.target;
+            if (!(field instanceof HTMLElement) || !isTyping(field) || !event.currentTarget.contains(field)) return;
+            event.stopPropagation();
+            if (!event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) field.blur();
+          }}
+        >
           {checking && pending.round ? (
             <Review
               task={task.id}
-              name={pending.nodeName}
               round={pending.round}
               request={checking}
               runs={detail.runs}
-              draft={
-                feedback?.run === pending.run ? feedback : { run: pending.run, targets: [], instruction: '', data: '' }
-              }
+              draft={feedback?.run === pending.run ? feedback : { run: pending.run, targets: [], instruction: '' }}
               change={setFeedback}
               history={history}
             />
           ) : archived ? (
             <ArchivedReview
               task={task.id}
-              name={record.nodeName}
               round={archived}
               record={record}
               runs={detail.runs}
@@ -140,8 +142,9 @@ export function TaskView({ detail, definition, close }: TaskViewProps) {
             />
           ) : live && pending && composition ? (
             <Compose
+              heading={stepTitle}
               task={task.id}
-              name={pending.nodeName}
+              nextName={nextId && detail.definition?.nodes.find((n) => n.id === nextId)?.name}
               request={composition}
               runs={detail.runs}
               work={work?.run === pending.run ? work : { run: pending.run, draft: composition.draft }}
@@ -150,6 +153,7 @@ export function TaskView({ detail, definition, close }: TaskViewProps) {
           ) : (
             <StepLog
               definition={detail.definition}
+              node={node}
               step={step}
               next={steps[steps.indexOf(step) + 1]}
               onSelect={selectStep}
@@ -163,15 +167,15 @@ export function TaskView({ detail, definition, close }: TaskViewProps) {
             <PreviousReply key={message.seq} step={previous} seq={message.seq} />
           )}
           {!live ? (
-            <div className="td-past flex items-center justify-between gap-2 border-t border-t-w-line px-5 py-3 text-[12.5px] text-w-fg-3">
-              <span>{t('task.readOnly')}</span>
+            <StepActions dock>
+              <span className="mr-auto">{t('task.readOnly')}</span>
               <Button onClick={() => selectStep(latest.key)}>
                 {t(finished ? 'task.toLast' : 'task.toCurrent')}
                 <Icons.ArrowRight size={14} />
               </Button>
-            </div>
+            </StepActions>
           ) : !finished && !checking && !composition && !task.current?.done ? (
-            <div className="td-step-dock flex shrink-0 flex-col gap-2.5 px-5 pt-2 pb-3">
+            <div className="td-step-dock td-input-dock flex flex-col gap-2.5">
               {waiting && <MessageWait since={waiting} />}
               {approval ? <TaskApproval key={approval.id} id={task.id} approval={approval} /> : null}
               {block ? (
@@ -208,8 +212,8 @@ export function TaskView({ detail, definition, close }: TaskViewProps) {
               )}
             </div>
           ) : null}
-        </ResultPreviews>
-      </div>
+        </div>
+      </ResultPreviews>
     </div>
   );
 }

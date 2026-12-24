@@ -41,6 +41,9 @@ const section = (card: NodeCard, label: string): CardSection | undefined =>
 describe('nodeCard returns an agent node', () => {
   it('subtitle is type agent model', () => {
     expect(cardOf(agent('a')).subtitle).toBe('에이전트 · claude · sonnet');
+    expect(cardOf(agent('a', { effort: 'high' })).subtitle).toBe(
+      '에이전트 · claude · sonnet · high',
+    );
     expect(cardOf(agent('a', { agent: 'codex', model: 'gpt' })).subtitle).toBe(
       '에이전트 · codex · gpt',
     );
@@ -498,7 +501,7 @@ describe('individual trigger and start block', () => {
     });
     expect(
       triggerCard(
-        { id: 's', on: 'manual', from: { use: 'telegram/new-messages' } },
+        { id: 's', on: 'list', from: { use: 'telegram/new-messages' } },
         { t, catalog },
       ).subtitle,
     ).toBe('Telegram · 새 메시지');
@@ -506,7 +509,7 @@ describe('individual trigger and start block', () => {
       triggerCard(
         {
           id: 'm',
-          on: 'manual',
+          on: 'list',
           from: { agent: { agent: 'claude', model: 'sonnet', prompt: '목록' } },
         },
         { t, catalog },
@@ -514,7 +517,24 @@ describe('individual trigger and start block', () => {
     ).toBe('에이전트');
     expect(
       triggerCard(
-        { id: 'u', on: 'manual', from: { use: 'jira/issues' } },
+        {
+          id: 'm',
+          on: 'list',
+          from: {
+            agent: {
+              agent: 'claude',
+              model: 'sonnet',
+              effort: 'low',
+              prompt: 'List',
+            },
+          },
+        },
+        { t, catalog },
+      ).subtitle,
+    ).toBe('에이전트 · sonnet · low');
+    expect(
+      triggerCard(
+        { id: 'u', on: 'list', from: { use: 'jira/issues' } },
         { t, catalog },
       ).subtitle,
     ).toBe('jira/issues');
@@ -523,7 +543,7 @@ describe('individual trigger and start block', () => {
     const card = triggerCard(
       {
         id: 'pick',
-        on: 'manual',
+        on: 'list',
         from: { values: ['First', 'Second'] },
         input: 'item.path',
       },

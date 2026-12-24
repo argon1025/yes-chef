@@ -1,11 +1,18 @@
-import { Activity, createContext, useContext, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Activity, createContext, useContext, useRef, useState, type ReactNode } from 'react';
 import { matches, resultItems, type Source } from './source';
-import { FileWorkspace } from '../../../files';
+import { SentAttachments } from './FileTile';
+import { ConversationLayout } from '../../../conversation';
+import { StepRequest } from '../StepRequest';
 import { useT } from '../../../i18n';
 import { IconButton, Icons, useEscape } from '../../../ui';
-import { Viewer } from './Viewer';
+import { Viewer, type ViewerItem } from './Viewer';
 
-const Inspection = createContext<((source: Source) => void) | null>(null);
+interface InspectionState {
+  source: ViewerItem;
+  items: readonly ViewerItem[];
+}
+
+const Inspection = createContext<((source: Source, selection?: Source[]) => void) | null>(null);
 
 export function useInspect() {
   const inspect = useContext(Inspection);
@@ -15,11 +22,19 @@ export function useInspect() {
 
 // Keep the composition form, filters and scroll positions mounted while previewing one result in the same task.
 export function ResultPreviews({ task, children }: { task: string; children: ReactNode }) {
-  const [opened, show] = useState<Source>();
+  const t = useT();
+  const [opened, show] = useState<InspectionState>();
   const trigger = useRef<HTMLElement | null>(null);
-  function inspect(source: Source) {
+  const record = opened && 'ref' in opened.source ? opened.source.record : undefined;
+  function open(next: InspectionState) {
     trigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    show(source);
+    show(next);
+  }
+  function inspect(source: Source, selection?: Source[]) {
+    // A final selection can span several runs. Keep its order and exclude unrelated candidates.
+    const items = selection ?? resultItems([source.record]);
+    const initial = items.find((item) => matches(item.ref, source.ref));
+    open(initial ? { source: initial, items } : { source, items: [source] });
   }
   function close() {
     show(undefined);
@@ -28,35 +43,64 @@ export function ResultPreviews({ task, children }: { task: string; children: Rea
   return (
     <>
       <Activity mode={opened ? 'hidden' : 'visible'}>
-        <FileWorkspace owner="tasks" id={task}>
+        <ConversationLayout
+          value={{
+            panel: StepRequest,
+            compactChoices: true,
+            renderFiles: (files) => (
+              <SentAttachments task={task} files={files} inspect={(source) => open({ items: files, source })} />
+            ),
+          }}
+        >
           <Inspection value={inspect}>{children}</Inspection>
-        </FileWorkspace>
+        </ConversationLayout>
       </Activity>
-      {opened && <Inspect task={task} initial={opened} back={close} />}
+      {opened && (
+        <ResultPage title={record?.nodeName ?? t('attachment.list')} round={record?.round?.number} back={close}>
+          <Viewer task={task} {...opened} navigate={(source) => show({ ...opened, source })} />
+        </ResultPage>
+      )}
     </>
   );
 }
 
-function Inspect({ task, initial, back }: { task: string; initial: Source; back(): void }) {
+interface PageProps {
+  title: string;
+  round?: number;
+  back(): void;
+  backLabel?: string;
+  onEscape?(): void;
+  tools?: ReactNode;
+  actions?: ReactNode;
+  children: ReactNode;
+}
+
+// Browsing previous results and inspecting a single file share the same place in the task.
+export function ResultPage({ title, round, back, backLabel, onEscape, tools, actions, children }: PageProps) {
   const t = useT();
-  useEscape(back, { capture: true });
-  const { record } = initial;
-  const items = useMemo(() => {
-    const results = resultItems([record]);
-    return results.some((item) => matches(item.ref, initial.ref)) ? results : [initial];
-  }, [record, initial]);
-  const [ref, navigate] = useState(initial.ref);
-  const source = items.find((item) => matches(item.ref, ref)) ?? initial;
+  const page = useRef<HTMLDivElement>(null);
+  useEscape(
+    ({ target }) => {
+      const panel = target instanceof Element && target.closest('.td-panel');
+      if (page.current?.closest('[inert]') || (panel && !panel.contains(page.current))) return false;
+      (onEscape ?? back)();
+    },
+    { capture: true },
+  );
   return (
-    <div className="rv-workspace">
+    <div className="rv-workspace" ref={page}>
       <header className="rv-header">
-        <IconButton label={t('review.back')} onClick={back}>
-          <Icons.ArrowLeft />
+        <IconButton key={backLabel} autoFocus label={backLabel ?? t('review.back')} onClick={back}>
+          <Icons.ArrowLeft size={16} />
         </IconButton>
-        <h2 className="truncate font-semibold">{record.nodeName}</h2>
-        {record.round && <span className="td-round">{t('results.round', { number: record.round.number })}</span>}
+        <h2 className="min-w-0 truncate font-semibold" title={title}>
+          {title}
+        </h2>
+        {round !== undefined && <span className="td-round">{t('results.round', { number: round })}</span>}
+        {tools}
+        {actions && <div className="rv-page-actions">{actions}</div>}
       </header>
-      <Viewer task={task} items={items} source={source} navigate={navigate} />
+      {children}
     </div>
   );
 }

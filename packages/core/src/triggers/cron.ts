@@ -7,13 +7,13 @@ import type { TriggerKind } from './types.js';
 
 export const cronKind: TriggerKind = {
   on: 'cron',
-  accepts: (trigger, caller) => caller === 'schedule' || (caller === 'ui' && trigger.from !== undefined),
+  caller: 'schedule',
 
   resolveInput({ input }) {
     return input !== undefined && isLiteral(input) ? input.value : undefined;
   },
 
-  // If no food is provided, it returns an empty meal. The scheduler does not report an incorrect meal.
+  // Only eligible Cron triggers are registered.
   schedule: (trigger) => trigger.cron ?? '',
 
   check(trigger, definition, context) {
@@ -32,7 +32,7 @@ export const cronKind: TriggerKind = {
     if (from !== undefined || (input !== undefined && !isLiteral(input))) {
       return issues;
     }
-    // Workflows are only recorded, not created, upon trigger type detection—thus they are blocked during save.
+    // Fixed input can be checked without waiting for the first scheduled run.
     const problems = inputProblems(definition.input, input?.value);
     if (problems.length > 0) {
       issues.push(

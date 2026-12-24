@@ -104,11 +104,16 @@ const session = union('mode', {
 const point = object({ x: number, y: number });
 const base = { id, name: string, ui: point };
 const selected = { type: 'string', pattern: '^\\S(?:.*\\S)?$' };
+const effortHint = 'Choose a level from models[].efforts in yes-chef agents or omit effort for the CLI default.';
 const agent = {
   agent: field(selected, diagnostic('select-agent', 'Select an agent.')),
   model: field(
     { ...selected, not: { const: 'default' }, description: 'Choose a model.' },
     diagnostic('select-model', 'Select a model.'),
+  ),
+  effort: field(
+    { ...selected, not: { const: 'default' }, description: effortHint },
+    diagnostic('select-effort', effortHint),
   ),
   permission: { ...string, description: 'Check agent, model and permission IDs with yes-chef agents.' },
 };
@@ -186,7 +191,11 @@ const trigger = object(
   {
     id,
     name: string,
-    on: { enum: TRIGGER_KINDS },
+    on: {
+      enum: TRIGGER_KINDS,
+      description:
+        'One start mode per trigger ID. manual accepts form input only. list requires from and selects items in the UI. cron runs only on schedule with fixed input or its own from source. cli reads stdin. Use separate IDs for manual selection and scheduled checks of the same source.',
+    },
     ui: point,
     cron: { ...string, description: 'Schedule in the local time zone of the running app.' },
     from: { type: 'object', if: jsonSchema, then: from },
@@ -308,15 +317,30 @@ function checkEmbeddedSchemas(definition: WorkflowDefinition): Issue[] {
   return issues;
 }
 
-export function parseDefinition(input: unknown): { definition: WorkflowDefinition | null; errors: Issue[] } {
-  if (!validate(input)) {
-    const errors = (validate.errors ?? [])
-      // Issues with type selection are already shown via the `tag` item's required/enum. Issues with shape
-      // selection via `if` are already shown in the selected shape (`then`/`else`)
-      .filter((error) => error.keyword !== 'discriminator' && error.keyword !== 'if')
-      .map((error) => toIssue(error, input));
-    return { definition: null, errors };
-  }
-  const errors = checkEmbeddedSchemas(input);
-  return { definition: errors.length === 0 ? input : null, errors };
+type ReadMode = 'strict' | 'inspect';
+
+/** Extra trigger keys leave known field types intact. Keep the original for inspection and report all errors. */
+function readable(input: unknown, mode: ReadMode): input is WorkflowDefinition {
+  if (validate(input)) return true;
+  return (
+    mode === 'inspect' &&
+    !!validate.errors?.length &&
+    validate.errors.every(
+      (problem) => problem.keyword === 'additionalProperties' && /^\/triggers\/\d+$/.test(problem.instancePath),
+    )
+  );
+}
+
+export function parseDefinition(
+  input: unknown,
+  mode: ReadMode = 'strict',
+): { definition: WorkflowDefinition | null; errors: Issue[] } {
+  const ok = readable(input, mode);
+  const errors = (validate.errors ?? [])
+    // The selected shape reports its own errors for discriminator and conditional schemas.
+    .filter((error) => error.keyword !== 'discriminator' && error.keyword !== 'if')
+    .map((error) => toIssue(error, input));
+  if (!ok) return { definition: null, errors };
+  const embedded = checkEmbeddedSchemas(input);
+  return { definition: embedded.length === 0 ? input : null, errors: [...errors, ...embedded] };
 }

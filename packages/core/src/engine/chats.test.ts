@@ -327,6 +327,70 @@ describe('handles turn and continuation', () => {
     expect(users[1]).toMatchObject({ text: 'Do this too', session: 's1' });
   });
 
+  it('keeps effort on follow-ups, applies changes on the next process and can clear the override', async () => {
+    await open();
+    t.adapter.modelList = [
+      { id: 'sonnet', label: 'Sonnet', efforts: ['low', 'high'] },
+    ];
+    const chat = await t.engine.createChat({
+      agent: 'claude',
+      model: 'sonnet',
+      effort: 'high',
+      text: 'First',
+    });
+    const first = t.adapter.last;
+    first.session('s1');
+    expect(first.options.effort).toBe('high');
+    await t.engine.sendChatMessage(chat.id, {
+      text: 'Still running',
+      permission: 'plan',
+      effort: 'low',
+    });
+    expect(first.options.effort).toBe('high');
+    expect(t.chat(chat.id)).toMatchObject({
+      effort: 'low',
+      permission: 'plan',
+    });
+    await finish(first);
+    await t.engine.sendChatMessage(chat.id, { text: 'Resume' });
+    expect(t.adapter.last.options).toMatchObject({
+      resumeSessionId: 's1',
+      effort: 'low',
+      permissionMode: 'plan',
+    });
+    await finish(t.adapter.last);
+    await t.engine.sendChatMessage(chat.id, { text: 'Reset', effort: '' });
+    await t.engine.idle();
+    expect(t.adapter.last.options).not.toHaveProperty('effort');
+    expect(t.chat(chat.id)).not.toHaveProperty('effort');
+    expect(t.chat(chat.id).permission).toBe('plan');
+  });
+
+  it('rejects unsupported effort without starting a chat or changing an existing one', async () => {
+    await open();
+    t.adapter.modelList = [{ id: 'sonnet', label: 'Sonnet', efforts: ['low'] }];
+    const request = {
+      agent: 'claude',
+      model: 'sonnet',
+      text: 'Hello',
+      effort: 'max',
+    };
+    await expect(t.engine.createChat(request)).rejects.toMatchObject({
+      diagnostic: { code: 'unsupported-effort' },
+    });
+    await expect(
+      t.engine.createChat({ ...request, model: 'missing' }),
+    ).rejects.toMatchObject({ diagnostic: { code: 'unknown-model' } });
+    expect(t.engine.listChats()).toEqual([]);
+    const run = await start();
+    await finish(run);
+    await expect(
+      t.engine.sendChatMessage(run.chatId, { text: 'More', effort: 'max' }),
+    ).rejects.toMatchObject({ diagnostic: { code: 'unsupported-effort' } });
+    expect(t.chat(run.chatId)).not.toHaveProperty('effort');
+    expect(t.adapter.runs).toHaveLength(1);
+  });
+
   it('uses fixed model and only changes permission mode then saves and loads from next process', async () => {
     await open();
     const run = await start();

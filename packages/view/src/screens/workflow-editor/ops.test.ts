@@ -218,6 +218,11 @@ describe('replaceNode', () => {
 describe('triggers', () => {
   it('creates default shape based on start method if a list exists', () => {
     expect(newTrigger('manual', 't2')).toEqual({ id: 't2', on: 'manual' });
+    expect(newTrigger('list', 't2')).toEqual({
+      id: 't2',
+      on: 'list',
+      from: { values: [] },
+    });
     expect(newTrigger('cli', 't2')).toEqual({ id: 't2', on: 'cli' });
     expect(newTrigger('cron', 't2')).toEqual({
       id: 't2',
@@ -261,6 +266,11 @@ describe('setTriggerOn', () => {
       id: 't1',
       name: '새 메시지',
       on: 'manual',
+    });
+    expect(setTriggerOn(listed, 'list')).toEqual({
+      id: 't1',
+      name: '새 메시지',
+      on: 'list',
       from: { use: 'telegram/new-messages', profile: 'p-1' },
       inputs: { pr: 'item.url' },
     });

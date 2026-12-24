@@ -1,31 +1,71 @@
 import { useEffect, useRef, type ReactNode } from 'react';
-import type { FeedbackTarget, ValueRef } from '@yes-chef/core/api';
+import type { FeedbackTarget, StoredFile } from '@yes-chef/core/api';
 import { useT } from '../../../i18n';
 import { displayValue } from '../../../json';
 import { Icons, IconButton, isTyping } from '../../../ui';
-import { Download, Preview, Thumbnail } from './Preview';
+import { FileDownload } from '../../../files';
+import { Preview, Thumbnail } from './Preview';
 import type { Marks } from './locations';
-import { fileDetail, nameOf, matches, type Source } from './source';
+import { fileDetail, nameOf, matches, refKey, type Source } from './source';
 import './viewer.css';
 
-interface Props extends Marks {
+// Only move the thumbnail strip. The review instructions may extend past the fold.
+const revealTile = { block: 'nearest', inline: 'nearest', container: 'nearest' } as const;
+
+export type ViewerItem = Source | StoredFile;
+
+interface Props<T extends ViewerItem> extends Marks {
   task: string;
-  items: Source[];
-  source: Source;
+  items: readonly T[];
+  focusRail?: boolean;
+  source: T;
   targets?: FeedbackTarget[];
   tools?: ReactNode;
   children?: ReactNode;
-  navigate(ref: ValueRef): void;
+  navigate(item: T): void;
 }
 
-export function Viewer({ task, items, source, targets = [], tools, children, navigate, ...marks }: Props) {
+// Sent files have no run or output reference. Keep navigation in the caller's original list.
+export function Viewer<T extends ViewerItem>({
+  task,
+  items,
+  focusRail,
+  source,
+  targets = [],
+  tools,
+  children,
+  navigate,
+  ...marks
+}: Props<T>) {
   const t = useT();
   const selected = useRef<HTMLButtonElement>(null);
   const index = items.indexOf(source);
-  const grouped = items[0]?.record !== items.at(-1)?.record;
-  const title = (grouped ? source.record.nodeName + ' · ' : '') + nameOf(source);
+  const record = 'ref' in source ? source.record : undefined;
+  const grouped = record && items.some((item) => 'ref' in item && item.record !== record);
+  const multipleRounds =
+    grouped && items.some((item) => 'ref' in item && item.record.round?.number !== record.round?.number);
+  const entries = items.map((item: ViewerItem) => {
+    if (!('ref' in item)) return { key: item.path, name: item.filename, title: item.filename, file: item };
+    const { round, nodeName } = item.record;
+    const from = multipleRounds && round ? t('results.round', { number: round.number }) + ' · ' + nodeName : nodeName;
+    const name = nameOf(item);
+    return {
+      key: refKey(item.ref),
+      name,
+      title: from + ' · ' + name,
+      label: item.file?.name || name,
+      detail: grouped ? from : item.file ? fileDetail(item) : displayValue(item.value),
+      file: item.file,
+      count: targets.filter((target) => matches(target.ref, item.ref)).length,
+    };
+  });
+  const entry = entries[index]!;
+  const title = grouped ? entry.title : entry.name;
   useEffect(() => {
-    selected.current?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    if (focusRail) selected.current?.focus({ preventScroll: true });
+  }, [focusRail]);
+  useEffect(() => {
+    selected.current?.scrollIntoView?.(revealTile);
   }, [index]);
 
   return (
@@ -53,15 +93,15 @@ export function Viewer({ task, items, source, targets = [], tools, children, nav
         const next = items[index + step];
         if (step && next) {
           e.preventDefault();
-          navigate(next.ref);
+          navigate(next);
           if (rail) requestAnimationFrame(() => selected.current?.focus({ preventScroll: true }));
         }
       }}
     >
       {items.length > 1 && (
         <div className="rv-rail">
-          <IconButton label={t('review.prev')} disabled={!index} onClick={() => navigate(items[index - 1]!.ref)}>
-            <Icons.ChevronLeft />
+          <IconButton label={t('review.prev')} disabled={!index} onClick={() => navigate(items[index - 1]!)}>
+            <Icons.ChevronLeft size={16} />
           </IconButton>
           <nav
             className="rv-list w-scroll"
@@ -72,32 +112,29 @@ export function Viewer({ task, items, source, targets = [], tools, children, nav
                 list.scrollLeft += e.deltaY;
             }}
           >
-            {items.map((item) => {
-              const current = source === item;
-              const name = nameOf(item);
-              const count = targets.filter((target) => matches(target.ref, item.ref)).length;
-              const file = item.file;
-              const detail = file ? fileDetail(item) : displayValue(item.value);
+            {entries.map((item, i) => {
+              const current = index === i;
+              const { name, count = 0, file, detail } = item;
               return (
                 <button
-                  key={JSON.stringify(item.ref)}
+                  key={item.key}
                   type="button"
                   className="rv-tile"
                   aria-current={current}
                   aria-label={t('results.inspect', { name })}
                   aria-description={count ? t('review.commentCount', { count }) : undefined}
-                  title={item.record.nodeName + ' · ' + name}
+                  title={item.title}
                   ref={current ? selected : null}
                   onClick={() => {
-                    if (!current) navigate(item.ref);
+                    if (!current) navigate(items[i]!);
                   }}
                 >
                   <span className="rv-thumbnail">
-                    {file ? <Thumbnail task={task} source={item} /> : <Icons.Type size={19} />}
+                    {file ? <Thumbnail task={task} file={file} /> : <Icons.Type size={19} />}
                   </span>
                   <span className="rv-label">
-                    <strong>{file?.name || name}</strong>
-                    {(grouped || detail) && <span>{grouped ? item.record.nodeName : detail}</span>}
+                    <strong>{item.label ?? name}</strong>
+                    {detail && <span>{detail}</span>}
                   </span>
                   {count > 0 && (
                     <span className="rv-count" aria-label={t('review.commentCount', { count })}>
@@ -111,9 +148,9 @@ export function Viewer({ task, items, source, targets = [], tools, children, nav
           <IconButton
             label={t('review.next')}
             disabled={index === items.length - 1}
-            onClick={() => navigate(items[index + 1]!.ref)}
+            onClick={() => navigate(items[index + 1]!)}
           >
-            <Icons.ChevronRight />
+            <Icons.ChevronRight size={16} />
           </IconButton>
         </div>
       )}
@@ -129,10 +166,17 @@ export function Viewer({ task, items, source, targets = [], tools, children, nav
           )}
           <div className="rv-actions">
             {tools}
-            <Download source={source} task={task} />
+            {entry.file && <FileDownload owner="tasks" id={task} file={entry.file} />}
           </div>
         </div>
-        <Preview task={task} source={source} {...marks} />
+        <Preview
+          key={entry.key}
+          task={task}
+          name={entry.name}
+          file={entry.file}
+          value={'ref' in source ? source.value : undefined}
+          {...marks}
+        />
         {children}
       </div>
     </section>
