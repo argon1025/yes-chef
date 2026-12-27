@@ -78,6 +78,7 @@ async function openReview(): Promise<TestEngine> {
 /** Review → Is it a PR? → (True) Edit → Report, (False) Report */
 const prReview: WorkflowDefinition = {
   version: 1,
+  ui: { icon: { name: 'workflow', color: 'grey' } },
   name: 'PR review',
   input: {
     type: 'object',

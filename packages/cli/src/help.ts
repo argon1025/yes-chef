@@ -17,10 +17,20 @@ const app: Entry[] = [
   },
   { usage: 'workflows', summary: 'List workflows.' },
   {
+    usage: 'workflow summary <id>',
+    summary: 'Show triggers, start, nodes and connections without prompts or schemas.',
+  },
+  {
     usage: 'workflow <id> [--raw]',
     summary: 'Read a definition, errors and warnings.',
     detail:
       'Any validation error blocks all new tasks and list fetches for this workflow. Inspect errors[].node or errors[].trigger and the field path. Keep IDs to preserve history. Use one start mode per trigger. Use list for manual item selection and a separate cron for scheduled checks. Saving a corrected Cron trigger registers its schedule. If WORKFLOW_UNREADABLE prevents loading, --raw returns { id, source } with the original workflow.json text. Recover only clear intent, validate and save to the same ID when authorized.',
+  },
+  {
+    usage: 'workflow <id> --review',
+    summary: 'Inspect the workflow and recent task summaries. Keeps the current assistant turn read-only.',
+    detail:
+      'totalTasks and sample cover the current revision. priorTasks counts earlier runs. Use task <id> for individual results and task <id> --events for user messages. Task inputs and event text are omitted from summaries.',
   },
   {
     usage: 'workflow schema',
@@ -30,15 +40,14 @@ const app: Entry[] = [
   },
   {
     usage: 'workflow validate < workflow.json',
-    summary: 'Check a definition without saving or running.',
-    detail:
-      'Send the definition itself as JSON on stdin. Errors exit 1. Warnings may block execution. Check models and permissions with yes-chef agents. Validation alone cannot confirm availability.',
+    summary: 'Return errors and warnings without saving or running.',
+    detail: 'Send the definition as JSON on stdin. Errors exit 1. Validation cannot confirm live access permissions.',
   },
   {
     usage: 'workflow save [<id>] < workflow.json',
-    summary: 'Create or replace a workflow.',
+    summary: 'Validate and save once. Errors or warnings prevent saving. Returns {id}.',
     detail:
-      'Check with yes-chef workflow validate first. Send only the full definition on stdin. Omit the ID to create a workflow. Supplying an ID replaces that existing workflow for new tasks. Saving registers cron triggers in the running app’s local time. Resuming or rerunning a node uses the workflow saved at task creation.',
+      'Send the full definition on stdin. Omitting the ID creates a workflow. Supplying an ID replaces it for new tasks. Saving registers cron triggers in local time. Resuming a task uses its original workflow.',
   },
   {
     usage: 'plugins [id|use] [--summary]',
@@ -92,6 +101,15 @@ export function helpText(env: Record<string, string | undefined>, topic = '') {
     }
   }
   if (!inRun) section('Commands:', app);
+  if (!inRun && ['workflow', 'workflow schema', 'workflow save'].includes(topic)) {
+    lines.push(
+      '',
+      'Manual input defaults',
+      '  Save requested defaults in input.properties.<field>.default with their JSON types. Keep 0 and false. Use an existing enum value. Preserve existing defaults unless asked to change them.',
+      '  For example, put "limit":{"type":"integer","minimum":0,"default":5} in input.properties.',
+      '  For plain text, omit input and set ui.manualText. These values prefill the editable manual form only. List, cron and CLI triggers supply their own input.',
+    );
+  }
   if (assistant && (topic === 'ask' || topic === 'done')) {
     lines.push(
       '',
@@ -105,9 +123,12 @@ export function helpText(env: Record<string, string | undefined>, topic = '') {
   if (!inRun && topic === 'workflow') {
     lines.push(
       '',
-      'One agent can ask and resume mid-task. Use compose for fixed fields and review for approval. To continue an earlier agent session use "session":{"mode":"continue","from":"draft"}. Prefer an explicit end on each path. A leaf also succeeds implicitly.',
+      'Agree on what to reuse, replace or split. Separate independent triggers when useful. Pass stable IDs and approved data across workflows. The yes_chef node tool is scoped to the current task and shared files to one workflow.',
+      'Recommend a model and minimum permissions per role. Check prerequisites before invoking privileged steps. Verify nodeDefaultPermission in yes-chef agents.',
+      'Use consistent names and distinguish roles with ui.icon. Task titles default to workflow name and time. Use chef-core/set-title once a recognizable subject is available, even after a lookup. Input and the previous result arrive automatically. Preview files with relative workspace links.',
+      'One agent can ask and resume. Use compose for fixed fields and review for approval. Reuse a session with "session":{"mode":"continue","from":"draft"}. A leaf succeeds by default. Use an explicit end for a final result, memo or failure.',
       'For plugins check yes-chef plugins <use> and, if required, yes-chef profiles. Inputs use a reference "draft", a literal {"value":"Hello"} or a template {"template":"Report: {{draft}}"}.',
-      'Workflow examples. Use only the steps requested. Replace placeholders with available agent and model IDs.',
+      'Workflow examples. Use only the steps requested. Replace placeholders with available agent, model and permission IDs.',
       ...Object.entries(workflowExamples).flatMap(([key, { guide, definition }]) =>
         assistant ? [`  yes-chef help workflow ${key}  ${guide}`] : ['', guide, JSON.stringify(definition)],
       ),

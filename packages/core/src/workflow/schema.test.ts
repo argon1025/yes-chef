@@ -4,6 +4,7 @@ import { parseDefinition } from './schema.js';
 function example() {
   return {
     version: 1,
+    ui: { icon: { name: 'workflow', color: 'grey' } },
     name: 'PR review',
     input: { type: 'object', properties: { pr: { type: 'string' } } },
     triggers: [
@@ -106,6 +107,7 @@ describe('parseDefinition', () => {
       'start: This field is required.',
       'nodes: This field is required.',
       'edges: This field is required.',
+      'ui: This field is required.',
     ]);
     expect(errors.every((issue) => issue.code === 'field-required')).toBe(true);
   });
@@ -486,10 +488,20 @@ describe('parses node definition', () => {
       parseDefinition({ ...example(), ui }).errors.map(
         (issue) => issue.message,
       );
-    const input = { ...example(), ui: { start: { x: -360, y: 12.5 } } };
+    const input = {
+      ...example(),
+      ui: {
+        icon: { name: 'workflow', color: 'grey' },
+        start: { x: -360, y: 12.5 },
+      },
+    };
 
     expect(parseDefinition(input)).toEqual({ definition: input, errors: [] });
-    expect(messages({})).toEqual([]);
+    expect(messages({})).toEqual(['ui.icon: This field is required.']);
+    expect(messages({ icon: { name: 'unknown', color: 'purple' } })).toEqual([
+      expect.stringContaining('ui.icon.name: Choose one of'),
+      expect.stringContaining('ui.icon.color: Choose one of'),
+    ]);
     expect(
       messages({ icon: { name: 'git-pull-request', color: 'violet' } }),
     ).toEqual([]);
@@ -497,13 +509,12 @@ describe('parses node definition', () => {
       'ui.icon.color: This field is required.',
     ]);
     expect(messages({ icon: { name: '', color: 'violet' } })).toHaveLength(1);
-    expect(messages({ start: { x: 1 } })).toEqual([
+    expect(messages({ ...example().ui, start: { x: 1 } })).toEqual([
       'ui.start.y: This field is required.',
     ]);
-    expect(messages({ start: { x: 'a', y: 0 }, zoom: 1 })).toEqual([
-      'ui.zoom: Unknown field.',
-      'ui.start.x: Expected a number.',
-    ]);
+    expect(
+      messages({ ...example().ui, start: { x: 'a', y: 0 }, zoom: 1 }),
+    ).toEqual(['ui.zoom: Unknown field.', 'ui.start.x: Expected a number.']);
   });
 
   it('new session keeps unable to add continue item', () => {

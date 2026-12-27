@@ -310,6 +310,7 @@ export function testPlugin(patch: TestPluginPatch = {}): FakePlugin {
 /** A memory-based store for definitions. Returns a copy each time it is read. */
 export class MemoryWorkflowRepo implements WorkflowRepo {
   readonly #stored = new Map<string, StoredWorkflow>();
+  readonly #revisions = new Map<string, number>();
 
   constructor(definitions: Record<string, WorkflowDefinition> = {}) {
     for (const [id, definition] of Object.entries(definitions)) {
@@ -359,7 +360,11 @@ export class MemoryWorkflowRepo implements WorkflowRepo {
     );
   }
 
+  revision(id: string) {
+    return Promise.resolve(this.#revisions.get(id) ?? 0);
+  }
   save(id: string, definition: WorkflowDefinition): Promise<void> {
+    this.#revisions.set(id, (this.#revisions.get(id) ?? 0) + 1);
     this.put(id, definition);
     return Promise.resolve();
   }

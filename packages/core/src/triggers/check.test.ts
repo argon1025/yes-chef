@@ -11,6 +11,7 @@ import { checkTrigger } from './index.js';
 
 const definition = (input?: JsonSchema): WorkflowDefinition => ({
   version: 1,
+  ui: { icon: { name: 'workflow', color: 'grey' } },
   name: 'PR review',
   ...(input && { input }),
   triggers: [],

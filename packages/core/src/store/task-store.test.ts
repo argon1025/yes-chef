@@ -12,7 +12,8 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { parseDefinition } from '../workflow/schema.js';
+import { workflow, agentNode } from '../test-support/workflows.js';
+import { parseStoredDefinition } from '../workflow/schema.js';
 import { createTaskStore } from './task-store.js';
 import type { RunRecord, TaskEvent, TaskRecord } from '../records.js';
 
@@ -30,7 +31,11 @@ afterEach(async () => {
 });
 
 function open(now?: () => Date) {
-  return createTaskStore({ parseDefinition, workflowsDir, now });
+  return createTaskStore({
+    parseDefinition: parseStoredDefinition,
+    workflowsDir,
+    now,
+  });
 }
 
 /** Reads from a new repository as if the app were restarted. */
@@ -143,7 +148,9 @@ describe('load', () => {
     await seed(task('b', { status: 'finished', reason: 'done' }));
     await seed(task('c', { workflow: 'develop' }));
     const store = await reopen();
-    expect(store.get('a')).toEqual(task('a'));
+    expect(store.get('a')).toEqual(
+      task('a', { improvementAt: run('r2').endedAt }),
+    );
     expect(store.get('b')).toEqual(
       task('b', { status: 'finished', reason: 'done' }),
     );
@@ -153,6 +160,32 @@ describe('load', () => {
       run('r2', { status: 'failed' }),
     ]);
     expect(store.runs('b')).toEqual([]);
+  });
+
+  it('recovers a legacy intervention but excludes answers and unrequested stops', async () => {
+    for (const id of ['message', 'answer', 'rerun', 'interrupted']) {
+      await seed(task(id, { status: 'finished', reason: 'done' }));
+      const events = [
+        {
+          kind: 'status',
+          status: id === 'answer' ? 'action-required' : 'running',
+        },
+        id === 'rerun' || id === 'interrupted'
+          ? { kind: 'human', action: id === 'rerun' ? 'rerun' : 'interrupt' }
+          : { kind: 'user', text: 'example' },
+      ];
+      await writeFile(
+        eventsFile(id),
+        events
+          .map((e) => JSON.stringify({ ...e, at: task(id).createdAt }))
+          .join('\n'),
+      );
+    }
+    const store = await reopen();
+    expect(store.get('message')?.improvementAt).toBe(task('message').createdAt);
+    expect(store.get('rerun')?.improvementAt).toBe(task('rerun').createdAt);
+    expect(store.get('answer')?.improvementAt).toBeUndefined();
+    expect(store.get('interrupted')?.improvementAt).toBeUndefined();
   });
 
   it('fills in id and workflow from path, ignores values in task.json', async () => {
@@ -324,6 +357,16 @@ describe('create', () => {
     expect(store.get('a')).toEqual(task('a'));
     expect(store.list()).toEqual([task('a')]);
     await created;
+  });
+
+  it('restores a plan saved before workflow icons were required without rewriting it', async () => {
+    await seed(task('old'));
+    const file = join(taskDir('old'), 'plan.json');
+    const plan = workflow([agentNode('draft')]);
+    const saved = JSON.stringify({ ...plan, ui: undefined });
+    await writeFile(file, saved);
+    expect((await reopen()).plan('old')).toEqual(plan);
+    expect(await readFile(file, 'utf8')).toBe(saved);
   });
 
   it('returns the created task when reloaded', async () => {

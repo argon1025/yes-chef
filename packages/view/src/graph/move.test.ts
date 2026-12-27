@@ -43,7 +43,10 @@ describe('moveNodes', () => {
       {},
     );
 
-    expect(moved.ui).toEqual({ start: { x: -311, y: 20 } });
+    expect(moved.ui).toEqual({
+      icon: { name: 'workflow', color: 'grey' },
+      start: { x: -311, y: 20 },
+    });
     expect(moved.nodes[0]?.ui).toEqual({ x: 0, y: 0 });
   });
 
@@ -52,14 +55,24 @@ describe('moveNodes', () => {
     const shown = { a: { x: 0, y: 0 }, [START_BLOCK_ID]: { x: -360, y: 0 } };
 
     expect(moveNodes(definition, { a: { x: 10, y: 0 } }, shown).ui).toEqual({
+      icon: { name: 'workflow', color: 'grey' },
       start: { x: -360, y: 0 },
     });
     expect(
       moveNodes(
-        { ...definition, ui: { start: { x: -1, y: -2 } } },
+        {
+          ...definition,
+          ui: {
+            icon: { name: 'workflow', color: 'grey' },
+            start: { x: -1, y: -2 },
+          },
+        },
         { a: { x: 10, y: 0 } },
         shown,
       ).ui,
-    ).toEqual({ start: { x: -1, y: -2 } });
+    ).toEqual({
+      icon: { name: 'workflow', color: 'grey' },
+      start: { x: -1, y: -2 },
+    });
   });
 });

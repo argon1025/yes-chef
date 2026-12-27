@@ -12,11 +12,12 @@ import type { TaskRecord, TaskStatus } from '@yes-chef/core/api';
  * - `#/plugins` lists plugins. `#/plugins/:id` shows nodes, triggers and profiles.
  * - `#/settings` opens settings.
  * - `#/chats` starts a chat when the first message is sent. `#/chats/:id` opens an existing chat.
- * - `#/chats?repair=:id` or `#/chats?recover=:id` starts an editable, unsent draft for one workflow.
+ * - `#/chats?repair=:id`, `?recover=:id` or `?improve=:id` starts an editable, unsent draft for one workflow.
  */
 export type TaskList = 'tasks' | 'history';
 export type SettingsSection = 'plugins' | 'version';
-export type WorkflowDraft = { mode: 'repair' | 'recover'; workflow: string };
+const draftModes = ['repair', 'recover', 'improve'] as const;
+export type WorkflowDraft = { mode: (typeof draftModes)[number]; workflow: string };
 
 export type Route =
   | { name: 'home' }
@@ -88,7 +89,7 @@ export function parseRoute(hash: string): Route {
   }
   if (first === 'chats') {
     if (second === undefined) {
-      for (const mode of ['repair', 'recover'] as const) {
+      for (const mode of draftModes) {
         const workflow = query.get(mode);
         if (workflow) return { name: 'chats', draft: { mode, workflow } };
       }

@@ -62,14 +62,7 @@ export function NewChat({ draft }: { draft?: WorkflowDraft }) {
       </div>
       <div className="ch-column flex shrink-0 flex-col gap-2.5 px-5 pb-3.5">
         <ChatComposer
-          initial={
-            draft
-              ? {
-                  text: t(draft.mode === 'recover' ? 'screen.chat.recoverPrompt' : 'screen.chat.repairPrompt'),
-                  workflow: draft.workflow,
-                }
-              : undefined
-          }
+          initial={draft ? { text: t(`screen.chat.${draft.mode}Prompt`), workflow: draft.workflow } : undefined}
           renderPreview={renderMarkdownPreview}
           workflows={workflows}
           suggest={suggest}

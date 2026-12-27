@@ -56,6 +56,7 @@ function setup(
 ) {
   const app = createApp({
     engine: fake<EngineApi>('engine', {
+      isReviewing: () => false,
       ...engine,
       system: fake<SystemApi>('system', {
         version: '0.1.0',
@@ -104,6 +105,7 @@ const WORKFLOW: WorkflowDetail = {
   id: 'pr-review',
   definition: {
     version: 1,
+    ui: { icon: { name: 'workflow', color: 'grey' } },
     name: 'PR review',
     triggers: [{ id: 'manual', on: 'manual' }],
     start: 'n1',
@@ -1318,6 +1320,90 @@ describe('keeps workflow', () => {
     expect(await response.json()).toEqual([SUMMARY]);
   });
 
+  it('keeps review requests read-only for the calling turn and still permits validation', async () => {
+    const reviewWorkflow = vi.fn(async () => ({
+      ...WORKFLOW,
+      totalTasks: 0,
+      priorTasks: 0,
+      sample: [],
+    }));
+    const updateWorkflow = vi.fn(async () => WORKFLOW);
+    const validateWorkflow = vi.fn(async () => ({
+      errors: [],
+      warnings: [],
+      definition: WORKFLOW.definition,
+    }));
+    const { app } = setup({
+      reviewWorkflow,
+      updateWorkflow,
+      validateWorkflow,
+      isReviewing: (id) => id === 'chat_1',
+    });
+    const read = await fromChat(
+      app,
+      'GET',
+      '/api/workflows/pr-review/review',
+      undefined,
+    );
+    expect(read.status).toBe(200);
+    expect(reviewWorkflow).toHaveBeenCalledWith('pr-review', {
+      chat: 'chat_1',
+    });
+    const input = { definition: WORKFLOW.definition };
+    for (const [method, path] of [
+      ['PUT', '/api/workflows/pr-review'],
+      ['POST', '/api/workflows'],
+      ['POST', '/api/workflows/pr-review/trigger'],
+      ['POST', '/api/profiles'],
+    ] as const) {
+      const response = await fromChat(app, method, path, input);
+      expect(response.status).toBe(403);
+      expect(await response.json()).toMatchObject({
+        error: { reason: 'WORKFLOW_REVIEW_ONLY' },
+      });
+    }
+    expect(updateWorkflow).not.toHaveBeenCalled();
+    expect(
+      (await fromChat(app, 'POST', '/api/workflows/validate', input)).status,
+    ).toBe(200);
+    expect(
+      (await fromChat(app, 'PUT', '/api/workflows/pr-review', input, 'chat_2'))
+        .status,
+    ).toBe(200);
+  });
+
+  it('forwards strict checks for both creation and updates with the conversation ID', async () => {
+    const createWorkflow = vi.fn(async () => WORKFLOW);
+    const updateWorkflow = vi.fn(async () => WORKFLOW);
+    const { app } = setup({ createWorkflow, updateWorkflow });
+    for (const [method, suffix] of [
+      ['POST', ''],
+      ['PUT', '/pr-review'],
+    ] as const) {
+      const response = await app.request('/api/workflows' + suffix, {
+        method,
+        headers: {
+          ...LOCAL,
+          'Content-Type': 'application/json',
+          'X-Yes-Chef-Chat': 'chat-id',
+        },
+        body: JSON.stringify({ definition: WORKFLOW.definition, strict: true }),
+      });
+      expect(response.status).toBe(200);
+    }
+    const options = { strict: true, chat: 'chat-id' };
+    expect(createWorkflow).toHaveBeenCalledWith(
+      undefined,
+      WORKFLOW.definition,
+      options,
+    );
+    expect(updateWorkflow).toHaveBeenCalledWith(
+      'pr-review',
+      WORKFLOW.definition,
+      options,
+    );
+  });
+
   it('creates a workflow with ID and definition via POST /api/workflows', async () => {
     const createWorkflow = vi.fn(() => Promise.resolve(WORKFLOW));
     const { post } = setup({ createWorkflow });
@@ -1750,6 +1836,18 @@ describe('handles assistant conversation', () => {
       ).toBe(400);
     },
   );
+
+  it('saves and clears chat permissions without a message', async () => {
+    const setChatPermission = vi.fn(() => Promise.resolve(CHAT));
+    const { post } = setup({ setChatPermission });
+    for (const permission of ['plan', '']) {
+      expect(
+        (await post('/api/chats/chat_1/permission', { permission })).status,
+      ).toBe(200);
+      expect(setChatPermission).toHaveBeenCalledWith('chat_1', permission);
+    }
+    expect((await post('/api/chats/chat_1/permission', {})).status).toBe(400);
+  });
 
   it('passes text and target workflow, plus edit permission mode in POST /api/chats/:id/message', async () => {
     const sendChatMessage = vi.fn(() => Promise.resolve(CHAT));

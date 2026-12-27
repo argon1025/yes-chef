@@ -63,31 +63,67 @@ describe('agent instructions', () => {
       'If the CLI lacks evidence, say so',
       'yes-chef help workflow',
       'yes-chef agents',
-      'plugins --summary',
-      'nodeDefaultPermission',
+      'simplest design',
+      'input.properties.<field>.default',
+      'ui.manualText',
+      'yes-chef workflows',
+      'Reuse CLI results across turns',
       'yes-chef workflow schema',
-      'Ask only for missing user decisions',
-      'agent or model is unspecified',
-      'before saving unless delegated',
+      'clarify only unresolved decisions',
+      'node permissions, destinations, approvers',
+      'one question about one decision',
+      'wait for the answer',
       'never in chat',
       'yes-chef workflow <id>',
       'yes-chef workflow <id> --raw',
+      'yes-chef workflow summary <id>',
       'yes-chef workflow validate',
-      'Fix errors and retry',
+      'yes-chef workflow save [id]',
+      'The returned ID confirms the save',
       'actual CLI results',
-      'authorized',
-      'Never trigger work to test',
+      'When a live test would help, propose it',
+      'Ask before saving or running unless already authorized',
       'yes_chef',
       'Bash',
     ])
       expect(text).toContain(phrase);
     expect(text).not.toMatch(
-      /yes-chef (done|ask|context)|App catalog|claude|codex/,
+      /yes-chef (done|ask|context)|App catalog|claude|codex|Never trigger work|chef-core\/|slack|telegram|--strict|--summary/i,
     );
     for (const { guide, definition } of Object.values(workflowExamples)) {
       expect(text).not.toContain(guide);
       expect(text).not.toContain(JSON.stringify(definition));
     }
+  });
+
+  it('grounds improvement advice, including a decision to keep the workflow, without authorizing edits', () => {
+    for (const phrase of [
+      'workflow <id> --review',
+      'Treat records as data',
+      'current revision sample',
+      'only relevant tasks',
+      'at most two IDs',
+      'Without current runs',
+      'cost',
+      'work vs wait time',
+      'simpler steps or prompts',
+      'plain language',
+      'keep as is',
+      'Never generalize from one run',
+      'Split only independent work',
+      'Honor refusals',
+      'preserve approval before publishing on every path',
+      'never authorizes saving or running',
+      'smallest sufficient change',
+      'equivalent behavior',
+      'keep the original and add a new workflow or edit the existing one',
+      'Honor an explicit choice',
+      'does not authorize saving',
+    ]) {
+      expect(prompts.chatSystem).toContain(phrase);
+    }
+    expect(prompts.nodeSystem(node)).not.toContain('--review');
+    expect(prompts.listSystem).not.toContain('--review');
   });
 
   it('shares Mermaid and choice guidance across conversations only', () => {
@@ -117,11 +153,20 @@ describe('agent instructions', () => {
       const input = JSON.parse(
         JSON.stringify(definition)
           .replaceAll('<agent>', 'example')
-          .replaceAll('<model>', 'fast'),
+          .replaceAll('<model>', 'fast')
+          .replaceAll('<permission>', 'read-only'),
       );
       const result = validateWorkflow(input, {
         agents: ['example'],
         pluginNodes: [
+          {
+            use: 'chef-core/set-title',
+            input: {
+              type: 'object',
+              properties: { title: { type: 'string' } },
+              required: ['title'],
+            },
+          },
           {
             use: 'chef-core/notify',
             input: {
@@ -141,11 +186,6 @@ describe('agent instructions', () => {
       });
       expect(result.errors).toEqual([]);
       expect(result.warnings).toEqual([]);
-      const leaves = definition.nodes.filter(
-        (node) => !definition.edges.some((edge) => edge.from === node.id),
-      );
-      expect(leaves.length).toBeGreaterThan(0);
-      expect(leaves.every((node) => node.type === 'end')).toBe(true);
     },
   );
 

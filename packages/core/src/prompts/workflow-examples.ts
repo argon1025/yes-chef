@@ -1,7 +1,7 @@
 import type { WorkflowDefinition } from '@yes-chef/workflow';
 
 // The CLI indexes these examples by name so the assistant can request one definition at a time.
-const agent = { type: 'agent', agent: '<agent>', model: '<model>' } as const;
+const agent = { type: 'agent', agent: '<agent>', model: '<model>', permission: '<permission>' } as const;
 const review = {
   id: 'check',
   type: 'review',
@@ -23,6 +23,7 @@ export const workflowExamples = {
     definition: {
       version: 1,
       name: 'Weekly draft',
+      ui: { icon: { name: 'file-text', color: 'sky' } },
       triggers: [{ id: 'weekly', on: 'cron', cron: '0 13 * * 5' }],
       start: 'draft',
       nodes: [{ ...agent, id: 'draft', name: 'Draft', prompt: 'Draft a weekly report.' }, review, approved],
@@ -35,10 +36,24 @@ export const workflowExamples = {
     definition: {
       version: 1,
       name: 'Approved release announcement',
+      ui: { icon: { name: 'send', color: 'green' } },
       triggers: [{ id: 'manual', on: 'manual' }],
+      input: {
+        type: 'object',
+        properties: {
+          notes: { type: 'string', title: 'Release notes' },
+          audience: { type: 'string', title: 'Audience', enum: ['team', 'customers'], default: 'customers' },
+        },
+        required: ['notes', 'audience'],
+      },
       start: 'collect',
       nodes: [
-        { ...agent, id: 'collect', name: 'Collect facts', prompt: 'Extract verified changes from the supplied notes.' },
+        {
+          ...agent,
+          id: 'collect',
+          name: 'Collect facts',
+          prompt: 'Extract verified changes relevant to the selected audience from the supplied notes.',
+        },
         {
           ...agent,
           id: 'draft',
@@ -66,22 +81,41 @@ export const workflowExamples = {
   },
   routing: {
     guide:
-      'Independent work: taskMode "each" gives each selected item its own task. Check → switch on a typed output → done or failed. Connect every case and the default. A notification alone does not mark a failure.',
+      'Independent work: taskMode "each" gives each selected item its own task. Name the task → check → switch on a typed output → done or failed. Connect every case and the default. A notification alone does not mark a failure.',
     definition: {
       version: 1,
       name: 'Check each change',
+      ui: { icon: { name: 'clipboard-check', color: 'blue' } },
       taskMode: 'each',
       triggers: [items],
-      start: 'check',
+      start: 'title',
       nodes: [
+        {
+          id: 'title',
+          name: 'Name task',
+          type: 'plugin',
+          use: 'chef-core/set-title',
+          inputs: { title: { template: '{{input}} · Check change' } },
+        },
         {
           ...agent,
           id: 'check',
           name: 'Check',
-          prompt: 'Decide whether the change has a clear action and target. Explain your decision.',
+          prompt: 'Check whether the proposed change is actionable.',
           output: {
             type: 'object',
-            properties: { ready: { type: 'boolean' }, reason: { type: 'string' } },
+            properties: {
+              ready: {
+                type: 'boolean',
+                title: 'Actionable',
+                description: 'True when both the action and target are clear.',
+              },
+              reason: {
+                type: 'string',
+                title: 'Explanation',
+                description: 'One sentence identifying the action or missing detail.',
+              },
+            },
             required: ['ready', 'reason'],
             additionalProperties: false,
           },
@@ -97,6 +131,7 @@ export const workflowExamples = {
         },
       ],
       edges: [
+        { from: 'title', to: 'check' },
         { from: 'check', to: 'route' },
         { from: 'route', when: 'yes', to: 'ready' },
         { from: 'route', when: 'default', to: 'incomplete' },
@@ -105,10 +140,11 @@ export const workflowExamples = {
   },
   batch: {
     guide:
-      'One digest: taskMode "batch" sends the selected items in a single array, even for one item. Summarize → end. Keep a simple task in one agent unless separate steps have distinct responsibilities.',
+      'One digest: taskMode "batch" sends a single array, even for one item. The task finishes when the agent returns its summary.',
     definition: {
       version: 1,
       name: 'One change digest',
+      ui: { icon: { name: 'inbox', color: 'amber' } },
       taskMode: 'batch',
       triggers: [items],
       start: 'digest',
@@ -119,9 +155,8 @@ export const workflowExamples = {
           name: 'Summarize',
           prompt: 'Summarize all changes in the input array in one paragraph.',
         },
-        { id: 'finish', type: 'end', name: 'Done', outcome: 'done', result: 'digest' },
       ],
-      edges: [{ from: 'digest', to: 'finish' }],
+      edges: [],
     },
   },
 } satisfies Record<string, { guide: string; definition: WorkflowDefinition }>;

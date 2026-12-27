@@ -1,9 +1,10 @@
+import type { ComponentProps } from 'react';
 import ReactMarkdown, { type Components, type Options } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { cx } from './cx';
 
 const plugins = [remarkGfm];
-const link: Components['a'] = ({ href, children }) => (
+export const MarkdownLink = ({ href, children }: ComponentProps<'a'>) => (
   <a href={href} target="_blank" rel="noreferrer">
     {children}
   </a>
@@ -20,7 +21,7 @@ export function MarkdownText({
 }: {
   markdown: string;
   className?: string;
-  components?: Pick<Components, 'pre' | 'table'>;
+  components?: Pick<Components, 'pre' | 'table' | 'a'>;
   rehypePlugins?: Options['rehypePlugins'];
   preview?: boolean;
 }) {
@@ -29,7 +30,7 @@ export function MarkdownText({
       <ReactMarkdown
         remarkPlugins={plugins}
         rehypePlugins={rehypePlugins}
-        components={{ a: link, ...components, ...(preview && previewImages) }}
+        components={{ a: MarkdownLink, ...components, ...(preview && previewImages) }}
       >
         {markdown}
       </ReactMarkdown>

@@ -237,3 +237,50 @@
 .wt-node-filter svg:last-child {
   @apply ml-1 text-w-fg-3;
 }
+
+.wd-improvement,
+.wd-improvement-toggle {
+  @apply relative rounded-w-md border border-w-violet/35;
+  --glow-radius: var(--radius-w-md);
+  --glow-color: var(--color-w-sky);
+  --glow-trail: var(--color-w-violet);
+  --glow-secondary: color-mix(
+    in srgb,
+    var(--color-w-pink),
+    var(--color-w-violet) 22%
+  );
+  background: linear-gradient(
+      110deg,
+      --alpha(var(--color-w-blue) / 7%),
+      --alpha(var(--color-w-violet) / 6%)
+    )
+    var(--color-w-raised);
+}
+.wd-improvement > .w-border-glow,
+.wd-improvement-toggle > .w-border-glow {
+  filter: drop-shadow(0 0 3px --alpha(var(--color-w-violet) / 80%))
+    drop-shadow(0 0 6px --alpha(var(--color-w-blue) / 65%));
+}
+.wd-improvement-toggle {
+  @apply text-w-violet;
+}
+.wd-improvement {
+  @apply mt-3 flex w-full items-start gap-2 pt-2 pr-1 pb-2 pl-3 text-[13px] leading-5;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.wd-improvement > button {
+  @apply -mt-1 text-w-fg-3;
+}
+.wd-improvement-link {
+  @apply inline-flex min-h-6 cursor-pointer items-center gap-1 rounded-w-sm text-left text-w-sm font-medium text-w-violet;
+}
+.wd-improvement-link span {
+  transition: transform var(--w-motion);
+}
+.wd-improvement-link:is(:hover, :focus-visible) span {
+  transform: translateX(3px);
+}
+.wd-improvement + .wd-actions {
+  @apply mt-2.5;
+}

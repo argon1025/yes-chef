@@ -13,27 +13,30 @@ const EMPTY: JsonSchema = { type: 'object', properties: {} };
 export interface SchemaEditorProps {
   label: string;
   textLabel: string;
-  textHint: string;
+  textHint?: string;
   value: JsonSchema | undefined;
   onChange(value: JsonSchema | undefined): void;
   id?: string;
   note?: FieldNote;
-  showExample?: boolean;
   outputs?: boolean;
+  manualDefaults?: boolean;
 }
 
 /** Shows an example of the shape. Not used as a value passed to a task or as a default in a schema. */
-export function schemaExample(schema: JsonSchema): unknown {
+export function schemaExample(schema: JsonSchema, preferDefaults = false): unknown {
   if (isFileSchema(schema)) return { id: 'file_…', name: 'Cover', path: 'cover.png' };
   if ('const' in schema) return schema.const;
+  if (preferDefaults && 'default' in schema) return schema.default;
   if (Array.isArray(schema.enum) && schema.enum.length) return schema.enum[0];
   if (Array.isArray(schema.examples) && schema.examples.length) return schema.examples[0];
   if ('default' in schema) return schema.default;
   if (isObjectSchema(schema))
-    return Object.fromEntries(schemaProperties(schema).map(([key, child]) => [key, schemaExample(child)]));
+    return Object.fromEntries(
+      schemaProperties(schema).map(([key, child]) => [key, schemaExample(child, preferDefaults)]),
+    );
   if (schema.type === 'array') {
     const item = Array.isArray(schema.items) ? schema.items[0] : schema.items;
-    return item && typeof item === 'object' ? [schemaExample(item as JsonSchema)] : [];
+    return item && typeof item === 'object' ? [schemaExample(item as JsonSchema, preferDefaults)] : [];
   }
   if (schema.type === 'boolean') return true;
   if (schema.type === 'number' || schema.type === 'integer') return schema.minimum ?? 0;
@@ -52,8 +55,8 @@ export function SchemaEditor({
   value,
   onChange,
   id,
-  showExample = true,
   outputs = false,
+  manualDefaults = false,
   note = {},
 }: SchemaEditorProps) {
   const t = useT();
@@ -112,17 +115,17 @@ export function SchemaEditor({
         <OutputField schema={value ?? EMPTY} onChange={onChange} />
       )}
       {value ? (
-        showExample && (
-          <figure className="min-w-0 rounded-w border border-w-line bg-w-sunken px-3 py-2">
-            <figcaption className="w-hint mb-1">{t('screen.editor.schemaEdit.example', { label })}</figcaption>
-            <pre className="w-scroll w-mono max-h-44 overflow-auto text-w-sm break-words whitespace-pre-wrap text-w-fg-2">
-              {jsonText(schemaExample(value))}
-            </pre>
-          </figure>
-        )
-      ) : (
+        <figure className="min-w-0 rounded-w border border-w-line bg-w-sunken px-3 py-2">
+          <figcaption className="w-hint mb-1">
+            {manualDefaults ? t('start.itemExample') : t('screen.editor.schemaEdit.example', { label })}
+          </figcaption>
+          <pre className="w-scroll w-mono max-h-44 overflow-auto text-w-sm break-words whitespace-pre-wrap text-w-fg-2">
+            {jsonText(schemaExample(value, manualDefaults))}
+          </pre>
+        </figure>
+      ) : textHint ? (
         <p className="w-hint">{textHint}</p>
-      )}
+      ) : null}
       {note.warning || note.error ? (
         <div id={feedback}>
           {note.warning ? <p className="w-hint text-w-amber">{note.warning}</p> : null}
@@ -135,6 +138,7 @@ export function SchemaEditor({
           value={schema}
           isNew={!value}
           outputs={outputs}
+          manualDefaults={manualDefaults}
           onCancel={() => setEditing(false)}
           onApply={(next) => {
             setEditing(false);

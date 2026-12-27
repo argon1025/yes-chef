@@ -175,6 +175,7 @@ describe('formatRoute', () => {
     { name: 'chats' },
     { name: 'chats', draft: { mode: 'repair', workflow: 'a/b c' } },
     { name: 'chats', draft: { mode: 'recover', workflow: 'broken' } },
+    { name: 'chats', draft: { mode: 'improve', workflow: 'demo 1' } },
     { name: 'chat', id: 'c-1' },
     { name: 'chat', id: 'a/b c' },
   ])('opposite of parseRoute: %j', (route) => {

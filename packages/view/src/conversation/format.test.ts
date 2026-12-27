@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { shortToolName, toolSummary } from './format';
+import { createT } from '../i18n';
+import { shortToolName, toolPurpose, toolSummary } from './format';
+
+it('distinguishes inspecting a workflow from running it without exposing the input', () => {
+  const purpose = (...args: string[]) =>
+    toolPurpose(createT('en'), 'yes_chef', { args });
+  expect(purpose('workflow', 'summary', 'w')).toBe('Workflow structure');
+  expect(purpose('trigger', 'w', '--input', 'private')).toBe('Run workflow');
+});
 
 describe('toolSummary', () => {
   it('selects one representative value from tool input in a single line', () => {

@@ -1,5 +1,5 @@
 import { inputTitle } from '../json';
-import type { Issue, JsonSchema, ValidationResult, WorkflowDefinition } from '@yes-chef/core/api';
+import type { Issue, JsonSchema, WorkflowIssues, WorkflowDefinition } from '@yes-chef/core/api';
 import type { Translate } from '../i18n';
 import { nodeById } from '@yes-chef/workflow';
 import { triggerNodeId, START_BLOCK_ID, nodeName } from './definition';
@@ -57,7 +57,7 @@ function locate(issue: Issue, severity: Severity, definition: WorkflowDefinition
 
 /** Places warnings after errors, in the order the server reports them. */
 export function locateIssues(
-  result: Pick<ValidationResult, 'errors' | 'warnings'>,
+  result: WorkflowIssues,
   definition: WorkflowDefinition,
   schema?: InputSchema,
 ): LocatedIssue[] {

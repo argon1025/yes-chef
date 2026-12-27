@@ -20,6 +20,7 @@ interface Chats {
   start(): Promise<void>;
   stop(): void;
   api: ChatApi;
+  beginWorkflowReview(id: string): void;
   recordSaved(
     chatId: string | undefined,
     body: Extract<ChatEventBody, { kind: 'workflow-saved' | 'profile-saved' }>,
@@ -35,6 +36,8 @@ export function chatTitle(text: string): string {
 
 export function createChats(ctx: ChatServices, store: EngineDeps['chats']): Chats {
   const procs = new Map<string, AgentTurn>();
+  // The review belongs to a single assistant turn, independent of the UI entry point.
+  const reviews = new WeakSet<AgentTurn>();
 
   function requireChat(id: string): ChatRecord {
     const chat = store.get(id);
@@ -108,7 +111,14 @@ export function createChats(ctx: ChatServices, store: EngineDeps['chats']): Chat
     if (issue) throw new CoreError('INVALID', issue);
   }
 
-  function applyOptions(chat: ChatRecord, request: ChatMessageRequest) {
+  function applyOptions(chat: ChatRecord, request: Pick<ChatMessageRequest, 'permission' | 'effort'>) {
+    if (
+      request.permission !== undefined &&
+      request.permission !== (chat.permission ?? '') &&
+      (chat.status !== 'idle' || procs.has(chat.id))
+    ) {
+      throw conflict(chat, 'change permissions for');
+    }
     let changed = false;
     for (const key of ['permission', 'effort'] as const) {
       const value = request[key];
@@ -223,7 +233,15 @@ export function createChats(ctx: ChatServices, store: EngineDeps['chats']): Chat
       for (const turn of procs.values()) turn.close();
     },
 
+    beginWorkflowReview(id) {
+      const turn = procs.get(id);
+      if (turn) reviews.add(turn);
+    },
     api: {
+      isReviewing(id) {
+        const turn = procs.get(id);
+        return !!turn && reviews.has(turn);
+      },
       listChats: () => store.list().sort(byRecentChat),
       getChat: requireChat,
       async getChatEvents(id, after) {
@@ -274,6 +292,12 @@ export function createChats(ctx: ChatServices, store: EngineDeps['chats']): Chat
         });
       },
 
+      setChatPermission(id, permission) {
+        return act(id, (chat) => {
+          if (applyOptions(chat, { permission })) save(chat);
+        });
+      },
+
       sendChatMessage(id, request, uploads) {
         // When reading the target workflow, it checks the queue of the same conversation to ensure the later
         // message is not delivered prematurely.
@@ -295,9 +319,10 @@ export function createChats(ctx: ChatServices, store: EngineDeps['chats']): Chat
               throw new CoreError('CONFLICT', diagnostic('CHAT_ACTION_EXPIRED', 'This question is no longer active.'));
             }
           }
+          const changed = applyOptions(chat, request);
           const attachments = uploads?.length ? await store.saveAttachments(id, uploads) : undefined;
-          // A running turn keeps its launch options. Apply changes on the next process.
-          if (applyOptions(chat, request) && procs.has(id)) save(chat);
+          // Effort changes during a run take effect on the next process.
+          if (changed && procs.has(id)) save(chat);
           deliver(chat, request, targets, attachments);
         });
       },

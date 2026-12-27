@@ -87,6 +87,10 @@ export function registerConversationRoutes(app: Hono, engine: ConversationApi) {
   });
   app.get('/api/chats/:id', (c) => c.json(engine.getChat(c.req.param('id'))));
   app.get('/api/chats/:id/events', async (c) => c.json(await engine.getChatEvents(c.req.param('id'), after(c))));
+  app.post('/api/chats/:id/permission', async (c) => {
+    const { permission } = await body(c, z.strictObject({ permission: text }));
+    return c.json(await engine.setChatPermission(c.req.param('id'), permission));
+  });
   app.post('/api/chats/:id/message', uploadLimit, async (c) => {
     const { data, uploads } = await bodyWithFiles(c, followUp);
     return c.json(await engine.sendChatMessage(c.req.param('id'), data, ...uploads));

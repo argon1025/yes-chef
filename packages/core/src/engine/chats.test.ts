@@ -54,6 +54,35 @@ async function eventsOf<K extends ChatEvent['kind']>(
   );
 }
 
+describe('workflow improvement review', () => {
+  it.each([true, false])(
+    'uses one review policy with or without an attached workflow (attached: %s)',
+    async (attached) => {
+      await open();
+      const chat = await t.engine.createChat({
+        agent: 'claude',
+        model: 'sonnet',
+        text: attached ? 'Review the selected workflow' : 'Improve PR review',
+        workflows: attached ? ['review'] : [],
+      });
+      const run = t.adapter.last;
+      expect(run.options.systemPrompt).toBe(prompts.chatSystem);
+      expect(t.engine.isReviewing(chat.id)).toBe(false);
+      await t.engine.reviewWorkflow('review', { chat: chat.id });
+      expect(t.engine.isReviewing(chat.id)).toBe(true);
+      expect(t.engine.isReviewing('another')).toBe(false);
+      expect(t.engine.listTasks()).toHaveLength(0);
+      run.session('same');
+      await finish(run);
+      await t.engine.sendChatMessage(chat.id, {
+        text: 'Use my approved version',
+      });
+      expect(t.adapter.last.options.resumeSessionId).toBe('same');
+      expect(t.engine.isReviewing(chat.id)).toBe(false);
+    },
+  );
+});
+
 describe('creates conversation', () => {
   it('creates conversation with first message, opens workflow assistant in conversation workspace, and sends message', async () => {
     await open();
@@ -336,6 +365,7 @@ describe('handles turn and continuation', () => {
       agent: 'claude',
       model: 'sonnet',
       effort: 'high',
+      permission: 'plan',
       text: 'First',
     });
     const first = t.adapter.last;
@@ -343,7 +373,6 @@ describe('handles turn and continuation', () => {
     expect(first.options.effort).toBe('high');
     await t.engine.sendChatMessage(chat.id, {
       text: 'Still running',
-      permission: 'plan',
       effort: 'low',
     });
     expect(first.options.effort).toBe('high');
@@ -395,18 +424,30 @@ describe('handles turn and continuation', () => {
     await open();
     const run = await start();
 
-    await t.engine.sendChatMessage('chat_1', {
-      text: 'Continue',
-      permission: 'plan',
-    });
-    await t.engine.idle();
-    expect(t.chat('chat_1')).toMatchObject({
-      model: 'sonnet',
-      permission: 'plan',
-    });
-    expect(run.options.model).toBe('sonnet');
-
+    await expect(
+      t.engine.setChatPermission('chat_1', 'plan'),
+    ).rejects.toMatchObject({ code: 'CONFLICT' });
+    await expect(
+      t.engine.sendChatMessage('chat_1', {
+        text: 'Continue',
+        permission: 'plan',
+      }),
+    ).rejects.toMatchObject({ code: 'CONFLICT' });
+    expect(t.chat('chat_1').permission).toBeUndefined();
     await finish(run);
+    await t.engine.setChatPermission('chat_1', 'plan');
+    await t.engine.idle();
+    expect(
+      JSON.parse(
+        await readFile(join(t.paths.chats, 'chat_1', 'chat.json'), 'utf8'),
+      ),
+    ).toMatchObject({
+      model: 'sonnet',
+      status: 'idle',
+      permission: 'plan',
+    });
+    expect(t.adapter.last).toBe(run);
+
     await t.engine.sendChatMessage('chat_1', { text: 'Next' });
     await t.engine.idle();
     expect(t.adapter.last.options).toMatchObject({

@@ -112,6 +112,22 @@ const verdict: JsonSchema = {
 };
 
 describe('WorkflowEditorScreen: input and output schemas', () => {
+  it('saves manual text on the start block without imposing a string schema on other triggers', async () => {
+    const requests = await editing();
+    await pickBlock();
+    const text = inPanel().getByRole('textbox', { name: '기본값' });
+    await userEvent.type(text, 'Draft{Enter}Notes');
+    await userEvent.click(save());
+    await waitFor(() =>
+      expect(requests.find((r) => r.method === 'PUT')?.body).toMatchObject({
+        definition: { ui: { manualText: 'Draft\nNotes' } },
+      }),
+    );
+    expect(requests.find((r) => r.method === 'PUT')?.body).not.toHaveProperty(
+      'definition.input',
+    );
+  });
+
   async function open(group: HTMLElement, label: string) {
     await userEvent.click(
       within(group).getByRole('radio', { name: 'JSON 객체' }),
@@ -135,13 +151,23 @@ describe('WorkflowEditorScreen: input and output schemas', () => {
     await userEvent.click(add.getByRole('checkbox', { name: '필수' }));
     await userEvent.type(add.getByRole('textbox', { name: '설명' }), 'PR 주소');
     await userEvent.click(add.getByRole('button', { name: '추가' }));
+    if (!editor.queryByRole('textbox', { name: '기본값' }))
+      await userEvent.click(
+        await editor.findByRole('button', { name: '펼치기' }),
+      );
+    await userEvent.type(
+      await editor.findByRole('textbox', { name: '기본값' }),
+      'PR-42',
+    );
     await userEvent.click(editor.getByRole('button', { name: '적용' }));
-    expect(panel()).toHaveTextContent('"pr": "string"');
+    expect(panel()).toHaveTextContent('"pr": "PR-42"');
     expect(within(group).queryByRole('textbox')).not.toBeInTheDocument();
 
     const input = {
       type: 'object',
-      properties: { pr: { type: 'string', description: 'PR 주소' } },
+      properties: {
+        pr: { type: 'string', description: 'PR 주소', default: 'PR-42' },
+      },
       required: ['pr'],
     };
     await lastChecked(requests, (definition) =>

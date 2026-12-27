@@ -15,33 +15,32 @@ import { readUsage } from './usage.js';
 import { CodexRequestError, CodexServer, RPC_TIMEOUT_MS } from './server.js';
 import { cliTool, handleRequest, type Cli } from './tools.js';
 
-const DEFAULT_MODE = 'workspace-write';
-const NODE_MODE = 'danger-full-access';
+const FULL_ACCESS = 'danger-full-access';
 const SANDBOX_TYPES = new Map([
   ['read-only', 'readOnly'],
-  [DEFAULT_MODE, 'workspaceWrite'],
-  [NODE_MODE, 'dangerFullAccess'],
+  ['workspace-write', 'workspaceWrite'],
+  [FULL_ACCESS, 'dangerFullAccess'],
 ]);
 
 export function createCodexAdapter(cli: Cli, env: Env = process.env): AgentAdapter {
   return {
     id: 'codex',
     name: 'Codex',
-    nodeDefaultPermission: NODE_MODE,
+    nodeDefaultPermission: FULL_ACCESS,
     supports: { compact: true, stopHook: false },
     models: createModelList(env),
     usage: (signal) => readUsage(env, signal),
     permissionModes: () => [
-      { id: DEFAULT_MODE, label: 'Workspace write', default: true },
+      { id: 'workspace-write', label: 'Workspace write' },
       { id: 'read-only', label: 'Read only' },
-      { id: NODE_MODE, label: 'Full access (no approvals)' },
+      { id: FULL_ACCESS, label: 'Full access (no approvals)', default: true },
     ],
     start: (options, handlers) => start(cli, mergeEnv(env, options.env), options, handlers),
   };
 }
 
 function start(cli: Cli, env: Env, options: StartOptions, handlers: Handlers): AgentRun {
-  const { cwd, model, resumeSessionId, permissionMode: sandbox = DEFAULT_MODE } = options;
+  const { cwd, model, resumeSessionId, permissionMode: sandbox = FULL_ACCESS } = options;
   if (!model?.trim() || model === 'default') throw new AgentUnavailableError('Specify a model.');
   const mode = SANDBOX_TYPES.get(sandbox);
   if (!mode) throw new AgentUnavailableError(`Codex does not support the ${sandbox} permission mode.`);
@@ -90,7 +89,7 @@ function start(cli: Cli, env: Env, options: StartOptions, handlers: Handlers): A
       model,
       developerInstructions: options.systemPrompt,
       sandbox,
-      approvalPolicy: sandbox === NODE_MODE ? 'never' : 'on-request',
+      approvalPolicy: sandbox === FULL_ACCESS ? 'never' : 'on-request',
       config: { 'features.default_mode_request_user_input': true },
       approvalsReviewer: 'user',
     };

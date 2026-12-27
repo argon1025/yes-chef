@@ -145,6 +145,7 @@ export function workflowDefinition(
 ): WorkflowDefinition {
   return {
     version: 1,
+    ui: { icon: { name: 'workflow', color: 'grey' } },
     name: 'PR review',
     triggers: [{ id: 'manual', on: 'manual' }],
     start: 'n1',

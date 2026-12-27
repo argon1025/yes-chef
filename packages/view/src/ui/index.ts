@@ -2,6 +2,7 @@
 export { AgentIcon } from './AgentIcon';
 export { NodeBadge, nodeSymbols, type NodeKind } from './NodeBadge';
 export { Badge, type Tone } from './Badge';
+export { BorderGlow } from './BorderGlow';
 export { Button, IconButton } from './Button';
 export { ChoiceCardGroup } from './ChoiceCardGroup';
 export { cx } from './cx';

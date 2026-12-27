@@ -1,6 +1,7 @@
 import type { StoredFile } from '@yes-chef/core/api';
 import { useState, type ReactNode } from 'react';
 import { FileDownload, TextFile } from '../../files';
+import { useFileMetadata } from '../../api';
 import { workspaceFileUrl } from '../../api/paths';
 import { ConversationLayout } from '../../conversation';
 import { useT } from '../../i18n';
@@ -8,9 +9,30 @@ import { Icons } from '../../ui';
 import { Dialog } from '../../ui/Dialog';
 import { renderMarkdownPreview } from '../../ui/MarkdownText';
 
+function relativePath(href: string) {
+  try {
+    const path = decodeURIComponent(href.split(/[?#]/, 1)[0]!).replace(/^\.\//, '');
+    if (
+      !path ||
+      path.startsWith('/') ||
+      path.includes('\\') ||
+      path.includes('\0') ||
+      /^[a-z]+:/i.test(path) ||
+      path.split('/').includes('..')
+    )
+      return;
+    return path;
+  } catch {
+    return;
+  }
+}
+
 export function ChatFiles({ chat, children }: { chat: string; children: ReactNode }) {
   const t = useT();
-  const [file, open] = useState<StoredFile>();
+  const [selected, open] = useState<{ path?: string; file?: StoredFile }>();
+  function openWorkspaceFile(href: string) {
+    open({ path: relativePath(href) });
+  }
   function renderFiles(files: readonly StoredFile[]) {
     return (
       <ul aria-label={t('attachment.list')} className="mt-2 flex flex-wrap gap-2">
@@ -20,7 +42,7 @@ export function ChatFiles({ chat, children }: { chat: string; children: ReactNod
               type="button"
               aria-label={t('task.preview', { name: file.filename })}
               title={file.filename}
-              onClick={() => open(file)}
+              onClick={() => open({ path: file.path, file })}
               className="flex h-full max-w-full min-w-0 items-center gap-1.5 rounded-w border border-w-line bg-w-panel p-1.5 text-[12.5px] text-w-fg-2 hover:border-w-line-2 hover:bg-w-hover"
             >
               {file.mediaType.startsWith('image/') ? (
@@ -41,20 +63,43 @@ export function ChatFiles({ chat, children }: { chat: string; children: ReactNod
     );
   }
   return (
-    <ConversationLayout value={{ renderFiles }}>
+    <ConversationLayout value={{ renderFiles, openWorkspaceFile }}>
       {children}
-      {file && (
-        <Dialog
-          open
-          size="lg"
-          title={file.filename}
-          onClose={() => open(undefined)}
-          actions={<FileDownload owner="chats" id={chat} file={file} />}
-        >
-          <FileContent file={file} url={workspaceFileUrl('chats', chat, file.path)} />
-        </Dialog>
-      )}
+      {selected && <FilePreview chat={chat} {...selected} close={() => open(undefined)} />}
     </ConversationLayout>
+  );
+}
+
+function FilePreview({
+  chat,
+  path,
+  file: attachment,
+  close,
+}: {
+  chat: string;
+  path?: string;
+  file?: StoredFile;
+  close(): void;
+}) {
+  const t = useT();
+  const url = path ? workspaceFileUrl('chats', chat, path) : undefined;
+  const metadata = useFileMetadata(attachment ? undefined : url);
+  const filename = attachment?.filename ?? path?.split('/').at(-1);
+  const file = attachment ?? (path && filename && metadata.data ? { path, filename, ...metadata.data } : undefined);
+  return (
+    <Dialog
+      open
+      size="lg"
+      title={filename || t('attachment.list')}
+      onClose={close}
+      actions={file && <FileDownload owner="chats" id={chat} file={file} />}
+    >
+      {file && url ? (
+        <FileContent key={url} file={file} url={url} />
+      ) : (
+        <p className="text-w-fg-2">{t(url && metadata.isPending ? 'common.loading' : 'chat.fileUnavailable')}</p>
+      )}
+    </Dialog>
   );
 }
 

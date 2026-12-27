@@ -51,11 +51,11 @@ export function StartPanel({
   const t = useT();
   const note = (field: string) => Fields.noteAt(t, located, {}, field);
   const general = at(located, {}).filter((item) => item.field === 'start' || item.field === 'ui');
-  const batch = definition.taskMode === 'batch';
-  const [count, setCount] = useState(3);
-  const value = definition.input ? schemaExample(definition.input) : t('form.text');
   return (
-    <section className="flex min-w-0 flex-col gap-4 px-4 pb-4" aria-labelledby={blockFieldDomId('title')}>
+    <section
+      className="flex min-w-0 flex-col gap-4 px-4 pb-4 [&>[role=radiogroup]]:text-balance"
+      aria-labelledby={blockFieldDomId('title')}
+    >
       <header className="sticky top-0 z-10 -mx-4 flex items-center gap-2 border-b border-w-line bg-w-panel px-4 py-3">
         <NodeIcon start />
         <h2 className="flex-1 text-w-md font-semibold" tabIndex={-1} id={blockFieldDomId('title')}>
@@ -73,71 +73,53 @@ export function StartPanel({
           {
             value: 'each',
             title: t('start.each'),
-            description: t('start.eachHint'),
+            description: t('start.eachDescription'),
             icon: <Icons.ListChecks size={18} />,
           },
           {
             value: 'batch',
             title: t('start.batch'),
-            description: t('start.batchHint'),
+            description: t('start.batchDescription'),
             icon: <Icons.Layers size={18} />,
           },
         ]}
         onChange={(mode) =>
           onChange((current) => ops.omitUndefined({ ...current, taskMode: mode === 'batch' ? mode : undefined }))
         }
-        {...Fields.feedback(note('taskMode'), t(batch ? 'start.scopeBatch' : 'start.scopeEach'))}
+        {...Fields.feedback(note('taskMode'))}
       />
-      <div className="flex flex-col gap-2 rounded-w-lg border border-w-line bg-w-sunken p-3">
-        <div className="flex items-center justify-between gap-2">
-          <span className="w-label">{t('start.preview')}</span>
-          <div role="group" aria-label={t('start.count')} className="flex gap-1">
-            {[0, 1, 3].map((n) => (
-              <Button
-                key={n}
-                aria-pressed={count === n}
-                variant={count === n ? 'primary' : 'quiet'}
-                onClick={() => setCount(n)}
-              >
-                {t('start.n', { count: n })}
-              </Button>
-            ))}
-          </div>
-        </div>
-        <div className="text-w-md font-semibold text-w-blue" aria-live="polite">
-          {t('start.result', { count, tasks: batch ? Math.min(count, 1) : count })}
-        </div>
-        {count ? (
-          <>
-            <span className="w-hint">
-              {t('start.payload', {
-                type: batch
-                  ? t('graph.type.array')
-                  : definition.input
-                    ? schemaTypeLabel(definition.input, t)
-                    : t('form.text'),
-              })}
-            </span>
-            <pre className="w-mono w-scroll max-h-44 overflow-auto text-w-sm break-words whitespace-pre-wrap">
-              {json.jsonText(batch ? Array(count).fill(value) : value)}
-            </pre>
-          </>
-        ) : (
-          <span className="w-hint">{t('start.empty')}</span>
-        )}
-      </div>
       <div className="border-t border-w-line pt-3">
         <SchemaEditor
-          showExample={false}
+          manualDefaults
           id={blockFieldDomId('input')}
           label={t('schema.input')}
           textLabel={t('form.text')}
-          textHint={t('screen.editor.schemaEdit.inputTextHint')}
           value={definition.input}
-          onChange={(input) => onChange((current) => ops.omitUndefined({ ...current, input }))}
+          onChange={(input) =>
+            onChange((current) =>
+              ops.omitUndefined({
+                ...current,
+                input,
+                ui: input ? ops.omitUndefined({ ...current.ui, manualText: undefined }) : current.ui,
+              }),
+            )
+          }
           note={note('input')}
         />
-        <p className="w-hint mt-2">{t('start.schema')}</p>
+        {!definition.input && (
+          <Textarea
+            className="mt-3"
+            label={t('screen.editor.defaultValue')}
+            placeholder={t('screen.editor.defaultPlaceholder')}
+            rows={3}
+            style={{ fieldSizing: 'content', maxHeight: '30vh' }}
+            value={definition.ui.manualText ?? ''}
+            onChange={(event) => {
+              const manualText = event.target.value || undefined;
+              onChange((current) => ({ ...current, ui: ops.omitUndefined({ ...current.ui, manualText }) }));
+            }}
+          />
+        )}
       </div>
       <section className="flex flex-col gap-1 border-t border-w-line pt-3">
         <h3 id={blockFieldDomId('triggers')} tabIndex={-1} className="w-label">

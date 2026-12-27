@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { MAX_ATTACHMENT_BYTES } from '@yes-chef/workflow';
 import { afterEach, beforeEach, expect, it } from 'vitest';
@@ -38,6 +38,25 @@ async function post(path: string, body: unknown, ...files: File[]) {
 }
 const image = (name = '한글 이미지.png') =>
   new File(['pixels'], name, { type: 'image/png' });
+
+it('returns metadata for a chat file preview without downloading the generated file', async () => {
+  const chat = await post('/api/chats', {
+    agent: 'claude',
+    model: 'sonnet',
+    text: 'Draft',
+  });
+  const id = chat.json.id as string;
+  const filename = '개선된 지원서.md';
+  await writeFile(join(t.chats.workspaceDir(id), filename), 'draft');
+  const path =
+    '/api/chats/' + id + '/workspace/file?path=' + encodeURIComponent(filename);
+  const response = await app.request(path, { method: 'HEAD', headers });
+  expect(response.status).toBe(200);
+  expect(response.headers.get('content-type')).toBe('text/markdown');
+  expect(response.headers.get('content-length')).toBe('5');
+  expect(await response.text()).toBe('');
+  expect(await (await app.request(path, { headers })).text()).toBe('draft');
+});
 
 it('accepts a message and its files in one request on every endpoint that takes them', async () => {
   const chat = await post(

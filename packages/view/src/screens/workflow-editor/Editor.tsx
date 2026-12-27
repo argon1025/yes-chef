@@ -161,16 +161,8 @@ export function Editor({ detail, tasks }: EditorProps) {
         inert={save.isPending}
         leading={
           <IconPicker
-            icon={definition.ui?.icon}
-            onChange={(icon) => {
-              const ui = { ...definition.ui };
-              if (icon) ui.icon = icon;
-              else delete ui.icon;
-              const next = { ...definition };
-              if (Object.keys(ui).length) next.ui = ui;
-              else delete next.ui;
-              setDefinition(next);
-            }}
+            icon={definition.ui.icon}
+            onChange={(icon) => setDefinition({ ...definition, ui: { ...definition.ui, icon } })}
           />
         }
         title={

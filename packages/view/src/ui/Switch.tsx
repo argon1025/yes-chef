@@ -3,6 +3,7 @@ import { cx } from './cx';
 
 interface SwitchProps {
   label: string;
+  labelAction?: ReactNode;
   hideLabel?: boolean;
   hint?: ReactNode;
   checked: boolean;
@@ -13,7 +14,17 @@ interface SwitchProps {
 }
 
 /** Toggle setting. Can be triggered by space or Enter key since it's a button. */
-export function Switch({ label, hideLabel, hint, checked, onChange, disabled, id, className }: SwitchProps) {
+export function Switch({
+  label,
+  labelAction,
+  hideLabel,
+  hint,
+  checked,
+  onChange,
+  disabled,
+  id,
+  className,
+}: SwitchProps) {
   const generated = useId();
   const switchId = id ?? generated;
   const hintId = hint ? `${switchId}-hint` : undefined;
@@ -40,6 +51,7 @@ export function Switch({ label, hideLabel, hint, checked, onChange, disabled, id
           </p>
         ) : null}
       </div>
+      {labelAction && <div className="ml-auto">{labelAction}</div>}
     </div>
   );
 }

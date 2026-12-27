@@ -1,10 +1,11 @@
-import type { Hono } from 'hono';
+import type { Context, Hono } from 'hono';
 import { z } from 'zod';
 import type { WorkflowApi, TriggerApi } from '../engine/types.js';
 import { body, bodyWithFiles, originOf, text, uploadLimit, value } from './body.js';
 
 const workflow = z.object({ definition: value });
-const create = workflow.extend({ id: text.optional() });
+const save = workflow.extend({ strict: z.boolean().optional() });
+const create = save.extend({ id: text.optional() });
 const history = z.object({ taskIds: z.array(text.min(1)).min(1) });
 const instant = z.iso.datetime({ offset: true });
 const pause = z.strictObject({ startAt: instant, endAt: instant.nullable() });
@@ -13,21 +14,29 @@ const changePause = z.strictObject({ pause: pause.nullable(), firstAt: instant.o
 const task = z.object({ trigger: text, items: z.array(text).min(1).optional(), input: value.optional() });
 const cliTask = z.object({ trigger: text.min(1).optional(), input: value.optional() });
 
+function saveOptions(c: Context, strict?: boolean) {
+  const origin = originOf(c);
+  return strict ? ([{ ...origin[0], strict }] as const) : origin;
+}
+
 export function registerWorkflowRoutes(app: Hono, engine: WorkflowApi & TriggerApi) {
   app.get('/api/workflow-schema', (c) => c.json(engine.getWorkflowSchema()));
   app.get('/api/workflows', async (c) => c.json(await engine.listWorkflows()));
   app.post('/api/workflows', async (c) => {
-    const { id, definition } = await body(c, create);
-    return c.json(await engine.createWorkflow(id, definition, ...originOf(c)));
+    const { id, definition, strict } = await body(c, create);
+    return c.json(await engine.createWorkflow(id, definition, ...saveOptions(c, strict)));
   });
   app.post('/api/workflows/validate', async (c) =>
     c.json(await engine.validateWorkflow((await body(c, workflow)).definition)),
   );
   app.get('/api/workflows/:id', async (c) => c.json(await engine.getWorkflow(c.req.param('id'))));
+  app.get('/api/workflows/:id/review', async (c) =>
+    c.json(await engine.reviewWorkflow(c.req.param('id'), ...originOf(c))),
+  );
   app.get('/api/workflows/:id/source', async (c) => c.json(await engine.getWorkflowSource(c.req.param('id'))));
   app.put('/api/workflows/:id', async (c) => {
-    const { definition } = await body(c, workflow);
-    return c.json(await engine.updateWorkflow(c.req.param('id'), definition, ...originOf(c)));
+    const { definition, strict } = await body(c, save);
+    return c.json(await engine.updateWorkflow(c.req.param('id'), definition, ...saveOptions(c, strict)));
   });
   app.delete('/api/workflows/:id', async (c) => {
     await engine.deleteWorkflow(c.req.param('id'));

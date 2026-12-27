@@ -55,6 +55,69 @@ const nested: JsonSchema = {
 };
 
 describe('SchemaEditor', () => {
+  it('edits typed defaults without changing other constraints or losing zero and false', async () => {
+    const original = {
+      type: 'object',
+      required: ['mode'],
+      properties: {
+        title: { type: 'string' },
+        mode: { type: 'string', enum: ['fast', 'slow'] },
+        count: { type: 'integer', minimum: 0 },
+        nested: {
+          type: 'object',
+          properties: { enabled: { type: 'boolean' } },
+        },
+      },
+    };
+    const { value } = setup(original, { manualDefaults: true });
+    expect(screen.queryByRole('button', { name: '기본값' })).toBeNull();
+    await userEvent.click(button('구조 편집'));
+    const editor = await modal();
+    const field = (name: string) => within(editor.getByRole('group', { name }));
+    for (const expand of await editor.findAllByRole('button', {
+      name: '펼치기',
+    }))
+      await userEvent.click(expand);
+    await userEvent.click(
+      await editor.findByRole('button', { name: '펼치기' }),
+    );
+    await userEvent.type(
+      field('title').getByRole('textbox', { name: '기본값' }),
+      'Summary',
+    );
+    const mode = field('mode').getByRole('combobox', { name: '기본값' });
+    const option = await editor.findByText('fast', { selector: 'span' });
+    expect(option).toAppearBefore(mode);
+    await userEvent.selectOptions(mode, 'slow');
+    const count = field('count').getByRole('textbox', { name: '기본값' });
+    await userEvent.type(count, 'bad');
+    expect(button('적용')).toBeDisabled();
+    await userEvent.clear(count);
+    await userEvent.type(count, '0');
+    await userEvent.selectOptions(
+      field('nested.enabled').getByRole('combobox', { name: '기본값' }),
+      'false',
+    );
+    await userEvent.clear(
+      field('title').getByRole('textbox', { name: '기본값' }),
+    );
+    await userEvent.click(button('실행 취소'));
+    await userEvent.click(button('적용'));
+    expect(value()).toEqual({
+      type: 'object',
+      required: ['mode'],
+      properties: {
+        title: { type: 'string', default: 'Summary' },
+        mode: { type: 'string', enum: ['fast', 'slow'], default: 'slow' },
+        count: { type: 'integer', minimum: 0, default: 0 },
+        nested: {
+          type: 'object',
+          properties: { enabled: { type: 'boolean', default: false } },
+        },
+      },
+    });
+  });
+
   it('applies changes only to original after editing nested property, undo, retry, and JSON edit', async () => {
     const original = {
       type: 'object',
@@ -81,6 +144,7 @@ describe('SchemaEditor', () => {
       await editor.findByRole('button', { name: '펼치기' }),
     );
     expect(await editor.findByText('roles')).toBeInTheDocument();
+    expect(editor.queryByText(/기본값/)).toBeNull();
     const optional = editor.getAllByRole('button', { name: '선택' });
     await userEvent.click(optional[1]!);
     expect(onChange).not.toHaveBeenCalled();

@@ -73,6 +73,7 @@ describe('cronKind', () => {
   const definition = (input?: WorkflowDefinition['input']) =>
     ({
       version: 1,
+      ui: { icon: { name: 'workflow', color: 'grey' } },
       name: 'Daily check',
       ...(input && { input }),
       triggers: [],

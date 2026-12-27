@@ -56,12 +56,14 @@ export interface WorkflowDefinition {
   start: string;
   nodes: NodeDefinition[];
   edges: EdgeDefinition[];
-  ui?: WorkflowUi;
+  ui: WorkflowUi;
 }
 
 export interface WorkflowUi {
-  icon?: { name: string; color: string };
+  icon: { name: string; color: string };
   start?: { x: number; y: number };
+  /** Prefill for manual text input when no input schema is set. */
+  manualText?: string;
 }
 
 export type NodeType = NodeDefinition['type'];

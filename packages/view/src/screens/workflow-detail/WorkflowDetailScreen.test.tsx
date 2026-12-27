@@ -84,6 +84,135 @@ describe('keeps the header visible in WorkflowDetailScreen', () => {
     ).not.toBeInTheDocument();
   });
 
+  it('dismisses only the observed signal and opens the same unsent draft for new activity', async () => {
+    const key = 'yes-chef.workflow.improvement.pr-review';
+    localStorage.removeItem(key);
+    const first = task({ improvementAt: '2026-12-10T10:00:00.000Z' });
+    const requests = setup({ tasks: [first] });
+    const title = '이 워크플로, 점검해 볼까요?';
+    await screen.findByText(title);
+    await userEvent.click(
+      screen.getByRole('button', { name: '개선 제안 닫기' }),
+    );
+    expect(window.location.hash).toBe('');
+    expect(localStorage.getItem(key)).toBe(first.improvementAt);
+    const update = (rows: TaskRecord[]) =>
+      act(() => {
+        client.setQueryData(
+          queryKeys.tasks.list({ workflow: 'pr-review' }),
+          rows,
+        );
+      });
+    update([{ ...first, updatedAt: '2026-12-10T10:05:00.000Z' }]);
+    expect(screen.queryByText(title)).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /실행 기록으로 개선점 찾기/ }),
+    ).not.toBeInTheDocument();
+    update([
+      first,
+      task({ id: 'other', improvementAt: '2026-12-10T11:00:00.000Z' }),
+    ]);
+    await screen.findByText(title);
+    await userEvent.click(
+      screen.getByRole('button', { name: '실행 기록으로 개선점 찾기' }),
+    );
+    expect(window.location.hash).toBe('#/chats?improve=pr-review');
+    expect(requests.filter((r) => r.method !== 'GET')).toEqual([]);
+    localStorage.removeItem(key);
+  });
+
+  it('hides both controls until the first matching activity, then opens the full suggestion', async () => {
+    const key = 'yes-chef.workflow.improvement.pr-review';
+    localStorage.removeItem(key);
+    const requests = setup();
+    const title = '이 워크플로, 점검해 볼까요?';
+    await screen.findByRole('button', { name: '작업 목록' });
+    const expectHidden = () => {
+      expect(screen.queryByText(title)).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole('button', { name: '개선 제안 펼치기' }),
+      ).not.toBeInTheDocument();
+    };
+    expectHidden();
+    const update = (improvementAt: string | null) =>
+      act(() => {
+        client.setQueryData(queryKeys.tasks.list({ workflow: 'pr-review' }), [
+          task({ improvementAt }),
+        ]);
+      });
+    update(null);
+    expectHidden();
+    update('2026-12-10T12:00:00.000Z');
+    expect(await screen.findByText(title)).toBeVisible();
+    expect(requests.filter((r) => r.method !== 'GET')).toEqual([]);
+    expect(localStorage.getItem(key)).toBeNull();
+  });
+
+  it('removes a dismissed icon after an edit and opens only for a fresh signal on a new run', async () => {
+    const key = 'yes-chef.workflow.improvement.pr-review';
+    localStorage.removeItem(key);
+    const before = task({
+      workflowRevision: 1,
+      improvementAt: '2026-12-10T10:00:00.000Z',
+    });
+    const detail = workflowDetail({
+      revision: 1,
+      definition: reviewDefinition(),
+    });
+    setup({ tasks: [before], detail });
+    await userEvent.click(
+      await screen.findByRole('button', { name: '개선 제안 닫기' }),
+    );
+    expect(
+      screen.getByRole('button', { name: '개선 제안 펼치기' }),
+    ).toBeVisible();
+    act(() => {
+      client.setQueryData(queryKeys.workflows.detail('pr-review'), {
+        ...detail,
+        revision: 2,
+      });
+    });
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('button', { name: '개선 제안 펼치기' }),
+      ).not.toBeInTheDocument(),
+    );
+    const next = (improvementAt: string | null) =>
+      act(() => {
+        client.setQueryData(queryKeys.tasks.list({ workflow: 'pr-review' }), [
+          { ...before, improvementAt: '2026-12-10T12:00:00.000Z' },
+          task({ id: 'edited', workflowRevision: 2, improvementAt }),
+        ]);
+      });
+    next(null);
+    expect(
+      screen.queryByText('이 워크플로, 점검해 볼까요?'),
+    ).not.toBeInTheDocument();
+    next('2026-12-10T11:00:00.000Z');
+    expect(
+      await screen.findByText('이 워크플로, 점검해 볼까요?'),
+    ).toBeVisible();
+    localStorage.removeItem(key);
+  });
+
+  it('only shows the icon after dismissal and reopens in place before navigating to a draft', async () => {
+    const key = 'yes-chef.workflow.improvement.pr-review';
+    const at = '2026-12-10T12:00:00.000Z';
+    localStorage.setItem(key, at);
+    const requests = setup({ tasks: [task({ improvementAt: at })] });
+    await userEvent.click(
+      await screen.findByRole('button', { name: '개선 제안 펼치기' }),
+    );
+    expect(screen.getByText('이 워크플로, 점검해 볼까요?')).toBeVisible();
+    expect(window.location.hash).toBe('');
+    await userEvent.click(
+      screen.getByRole('button', { name: '실행 기록으로 개선점 찾기' }),
+    );
+    expect(window.location.hash).toBe('#/chats?improve=pr-review');
+    expect(requests.filter((r) => r.method !== 'GET')).toEqual([]);
+    localStorage.removeItem(key);
+  });
+
   it('keeps the workflow summary and controls in place when the task list is toggled by keyboard', async () => {
     setup();
     const toggle = await screen.findByRole('button', { name: '작업 목록' });

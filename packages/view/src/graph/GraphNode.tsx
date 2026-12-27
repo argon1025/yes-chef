@@ -1,7 +1,7 @@
 import { Handle, Position, type NodeProps } from '@xyflow/react';
 import { createContext, Fragment, useContext, useState, type ReactNode, type SyntheticEvent } from 'react';
 import { useT } from '../i18n';
-import { cx, Icons } from '../ui';
+import { BorderGlow, cx, Icons } from '../ui';
 import { CardSections } from './CardSections';
 import { Dialog } from '../ui/Dialog';
 import { nodeName, type Output } from '../workflow';
@@ -111,6 +111,7 @@ export function GraphNode({ id, type: flowType, data, selected, isConnectable, d
       data-selected={selected || undefined}
     >
       <div className="yc-node-box" title={session?.label}>
+        {below && <BorderGlow />}
         {/* Nodes used together are announced to screen readers via the node's name (aria-label). */}
         {session ? <span className="yc-node-stripe" data-tone={session.tone} aria-hidden="true" /> : null}
         {(node || start) && <Handle type="target" position={Position.Left} isConnectable={!start && isConnectable} />}

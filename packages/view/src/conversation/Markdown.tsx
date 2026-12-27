@@ -1,7 +1,8 @@
-import { memo, type ComponentProps } from 'react';
+import { ConversationLayout } from './ConversationLayout';
+import { memo, useContext, type ComponentProps } from 'react';
 import type { ExtraProps } from 'react-markdown';
 import { DiagramView } from '../mermaid/DiagramView';
-import { MarkdownText } from '../ui/MarkdownText';
+import { MarkdownLink, MarkdownText } from '../ui/MarkdownText';
 import { CodeCard } from './CodeCard';
 
 type HastNode = NonNullable<ExtraProps['node']>;
@@ -39,7 +40,18 @@ function Table({ children }: ComponentProps<'table'>) {
   );
 }
 
-const blocks = { pre: CodeBlock, table: Table };
+function ConversationLink({ href, children }: ComponentProps<'a'>) {
+  const { openWorkspaceFile } = useContext(ConversationLayout);
+  if (openWorkspaceFile && href && !/^(https?:|mailto:|#)/i.test(href)) {
+    return (
+      <button type="button" className="cursor-pointer text-left underline" onClick={() => openWorkspaceFile(href)}>
+        {children}
+      </button>
+    );
+  }
+  return <MarkdownLink href={href}>{children}</MarkdownLink>;
+}
+const blocks = { pre: CodeBlock, table: Table, a: ConversationLink };
 export const Markdown = memo(function Markdown({ text, preview }: { text: string; preview?: boolean }) {
   return (
     <MarkdownText markdown={text} className="td-md min-w-0 text-w-md text-w-fg" components={blocks} preview={preview} />

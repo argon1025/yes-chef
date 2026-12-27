@@ -39,7 +39,10 @@ export function useWorkflowTriggers({ workflowId, definition, plugins, errors }:
   let dialog = null;
   if (definition && trigger && active) {
     const props = { trigger, workflowId, onClose: close };
-    if (trigger.on === 'manual') dialog = <ManualDialog {...props} title={active.title} schema={definition.input} />;
+    if (trigger.on === 'manual')
+      dialog = (
+        <ManualDialog {...props} title={active.title} schema={definition.input} manualText={definition.ui.manualText} />
+      );
     if (trigger.on === 'list')
       dialog = <ListDialog {...props} title={active.title} batch={definition.taskMode === 'batch'} />;
     if (trigger.on === 'cron' && status) dialog = <CronDialog {...props} name={active.label} status={status} />;

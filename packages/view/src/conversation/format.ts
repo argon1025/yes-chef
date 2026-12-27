@@ -42,9 +42,11 @@ export function toolPurpose(t: Translate, name: string, input: unknown) {
       case 'agents':
       case 'plugins':
       case 'profiles':
+      case 'trigger':
         return t(`task.tool.${command}`);
       case 'workflow':
-        if (action === 'validate' || action === 'save' || action === 'schema') return t(`task.tool.${action}`);
+        if (action === 'validate' || action === 'save' || action === 'schema' || action === 'summary')
+          return t(`task.tool.${action}`);
         return t('task.tool.workflow');
       case 'workflows':
         return t('task.tool.workflow');

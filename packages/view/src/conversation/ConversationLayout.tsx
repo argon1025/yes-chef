@@ -15,6 +15,7 @@ export interface RequestPanelProps {
 // The surrounding screen owns the file viewer and the presentation of interactive requests.
 export const ConversationLayout = createContext<{
   renderFiles?(files: readonly StoredFile[]): ReactNode;
+  openWorkspaceFile?(href: string): void;
   panel?: ComponentType<RequestPanelProps>;
   compactChoices?: boolean;
 }>({});

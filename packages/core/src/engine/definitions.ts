@@ -9,17 +9,20 @@ type Services = Pick<EngineDeps, 'validate' | 'checkCron'> &
   Pick<InstalledPlugins, 'pluginRules'> & {
     getWorkflow: WorkflowRepo['get'];
     agentIds: string[];
+    permissionModes: ValidateContext['permissionModes'];
     agentInfo: ValidateContext['agentInfo'];
   };
 
 type DefinitionRead = { ok: true; definition: WorkflowDefinition } | { ok: false; error: Diagnostic };
 export type Definitions = ReturnType<typeof createDefinitions>;
 
-/** Inspection keeps the original definition. Saving and starting new work use the same validation result. */
+/** Stored definitions still need runtime checks, but form defaults only matter when editing. */
 export function createDefinitions(ctx: Services) {
-  function validateWorkflow(input: unknown): ValidationResult {
+  function validateWorkflow(input: unknown, mode: 'edit' | 'stored' = 'edit'): ValidationResult {
     return ctx.validate(input, {
+      ...(mode === 'stored' && { stored: true }),
       agents: ctx.agentIds,
+      permissionModes: ctx.permissionModes,
       agentInfo: ctx.agentInfo,
       ...ctx.pluginRules(),
       checkCron: ctx.checkCron,
@@ -27,8 +30,8 @@ export function createDefinitions(ctx: Services) {
     });
   }
 
-  function requireValid(input: unknown) {
-    const { definition, errors, warnings } = validateWorkflow(input);
+  function requireValid(input: unknown, mode: 'edit' | 'stored' = 'edit') {
+    const { definition, errors, warnings } = validateWorkflow(input, mode);
     if (errors.length || !definition)
       throw new CoreError(
         'INVALID',
@@ -42,7 +45,7 @@ export function createDefinitions(ctx: Services) {
     const stored = await ctx.getWorkflow(workflow);
     if (!stored) throw new CoreError('NOT_FOUND', problems.workflowMissing(workflow));
     if (!stored.definition) throw new CoreError('INVALID', problems.workflowUnreadable(workflow, stored.error));
-    return requireValid(stored.definition).definition;
+    return requireValid(stored.definition, 'stored').definition;
   }
 
   async function readDefinition(workflow: string): Promise<DefinitionRead> {

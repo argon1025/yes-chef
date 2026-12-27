@@ -2,9 +2,9 @@ import { ID_PATTERN } from '@yes-chef/workflow';
 import { errorMessage } from '../errors.js';
 import { isAbsent, readOptional, entryNames, writeFileAtomic, jsonFile, prepareWorkflowShared } from '../files.js';
 import { parseJson } from '../json.js';
-import { lstat, readFile, rm } from 'node:fs/promises';
+import { lstat, readFile, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
-import { parseDefinition } from './schema.js';
+import { parseStoredDefinition } from './schema.js';
 import type { StoredWorkflow, WorkflowRepo } from './types.js';
 
 const DEFINITION_FILE = 'workflow.json';
@@ -21,7 +21,7 @@ function parseStored(id: string, file: string, text: string): StoredWorkflow {
   const parsed = parseJson(text.replace(/^\uFEFF/, ''));
   if ('error' in parsed)
     return { id, definition: null, error: `Invalid JSON in ${DEFINITION_FILE}: ${parsed.error}`, file };
-  const { definition, errors } = parseDefinition(parsed.value, 'inspect');
+  const { definition, errors } = parseStoredDefinition(parsed.value, 'inspect');
   if (definition) return { id, definition };
   const reasons = errors.map((issue) => issue.message).join(' ');
   return { id, definition: null, error: `Invalid ${DEFINITION_FILE} format. ${reasons}`, file };
@@ -63,6 +63,11 @@ export function createWorkflowRepo(dir: string): WorkflowRepo {
         if (isAbsent(error)) return null;
         throw error;
       }
+    },
+
+    async revision(id) {
+      assertId(id);
+      return (await stat(path.join(dir, id, DEFINITION_FILE))).mtimeMs;
     },
 
     async save(id, definition) {

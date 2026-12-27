@@ -105,6 +105,41 @@ const atHour = (hour: number) =>
   new Date(Date.UTC(2026, 11, 11, hour)).toISOString();
 
 describe('groupWorkflowTasks', () => {
+  it('preserves every task but only invites reviews for the current saved definition', () => {
+    const revision = Date.parse(atHour(4));
+    const previous = task({
+      workflowRevision: revision - 0.5,
+      createdAt: atHour(4),
+      improvementAt: atHour(8),
+    });
+    const legacy = task({
+      id: 'legacy',
+      createdAt: atHour(3),
+      improvementAt: atHour(9),
+    });
+    const clean = task({
+      id: 'clean',
+      workflowRevision: revision,
+      improvementAt: null,
+    });
+    const rows = [previous, legacy, clean];
+    const grouped = groupWorkflowTasks(rows, revision);
+    expect(grouped.open.length + grouped.finished.length).toBe(3);
+    expect(grouped.improvementAt).toBeUndefined();
+    expect(
+      groupWorkflowTasks(
+        [...rows, task({ createdAt: atHour(5), improvementAt: atHour(6) })],
+        revision,
+      ).improvementAt,
+    ).toBe(atHour(6));
+    expect(
+      groupWorkflowTasks(
+        [...rows, { ...clean, improvementAt: atHour(7) }],
+        revision,
+      ).improvementAt,
+    ).toBe(atHour(7));
+  });
+
   it('unfinished tasks are ordered by attention, running and waiting status', () => {
     const { open } = groupWorkflowTasks([
       task({ id: 'old', status: 'running', updatedAt: atHour(1) }),

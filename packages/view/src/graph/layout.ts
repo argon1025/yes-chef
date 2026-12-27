@@ -100,7 +100,7 @@ export function entryPositions(
   sizes: Record<string, Size>,
   arrange = false,
 ) {
-  const start = (!arrange && definition.ui?.start) || blockPosition(definition, positions);
+  const start = (!arrange && definition.ui.start) || blockPosition(definition, positions);
   const entries = triggerNodes(definition);
   const height = (id: string) => own(sizes, id)?.height ?? NODE_HEIGHT;
   const gap = entries.length ? (entries.length - 1) * ROW_GAP : 0;

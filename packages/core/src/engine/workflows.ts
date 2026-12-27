@@ -14,12 +14,13 @@ import { definitionSchema } from '../workflow/schema.js';
 import type { Definitions } from './definitions.js';
 import { defined } from '../json.js';
 import { triggerKey, workflowLock, type Execution, type Runtime } from './runtime.js';
-import { type WorkflowApi, type RequestOrigin } from './types.js';
+import { type WorkflowApi, type WorkflowSaveOptions } from './types.js';
 import type { EngineDeps, OnSave } from './ports.js';
 
 type WorkflowServices = Pick<Execution, 'emit' | 'lock' | 'newId' | 'signal'> &
   Pick<Runtime, 'getWorkflow'> &
   Pick<Definitions, 'validateWorkflow' | 'requireValid'> & {
+    beginWorkflowReview(chat: string): void;
     onRemoved(id: string): Promise<void>;
     removeCron(workflow: string, trigger: string): Promise<void>;
     workflows: Omit<EngineDeps['workflows'], 'get'>;
@@ -40,16 +41,27 @@ function notFound(id: string): CoreError {
 const NEW_ID_TRIES = 100;
 
 export function createWorkflows(ctx: WorkflowServices, lists: WorkflowLists, onSaved: OnSave<WorkflowDetail>) {
-  async function save(id: string, input: unknown, created: boolean, origin?: RequestOrigin): Promise<WorkflowDetail> {
+  async function save(
+    id: string,
+    input: unknown,
+    created: boolean,
+    options?: WorkflowSaveOptions,
+  ): Promise<WorkflowDetail> {
     const { definition, warnings } = await ctx.lock('plugins:write', async () => {
       const { definition, warnings } = ctx.requireValid(input);
+      if (options?.strict && warnings.length)
+        throw new CoreError(
+          'INVALID',
+          diagnostic('WORKFLOW_WARNINGS', 'Workflow not saved. Review validation warnings before proceeding.'),
+          warnings,
+        );
       await ctx.workflows.save(id, definition);
       return { definition, warnings };
     });
     await syncCron();
     ctx.emit({ type: 'workflows' });
-    const detail = { id, definition, errors: [], warnings };
-    onSaved(origin, detail, created);
+    const detail = { id, definition, revision: await ctx.workflows.revision(id), errors: [], warnings };
+    onSaved(options, detail, created);
     return detail;
   }
 
@@ -66,7 +78,7 @@ export function createWorkflows(ctx: WorkflowServices, lists: WorkflowLists, onS
       const entries: CronEntry[] = [];
       for (const { id, definition } of stored) {
         if (!definition?.triggers.some((trigger) => trigger.on === 'cron')) continue;
-        const checked = ctx.validateWorkflow(definition);
+        const checked = ctx.validateWorkflow(definition, 'stored');
         if (!checked.definition || checked.errors.length) continue;
         for (const trigger of checked.definition.triggers) {
           const cron = kindOf(trigger).schedule?.(trigger);
@@ -96,7 +108,7 @@ export function createWorkflows(ctx: WorkflowServices, lists: WorkflowLists, onS
         defined({
           id,
           name: definition?.name.trim() ? definition.name : id,
-          icon: definition?.ui?.icon || undefined,
+          icon: definition?.ui.icon,
           error: error === undefined ? undefined : problems.workflowUnreadable(id, error),
           file,
           triggers: definition?.triggers ?? [],
@@ -112,15 +124,46 @@ export function createWorkflows(ctx: WorkflowServices, lists: WorkflowLists, onS
       }
       // After saving, it's possible that plugins, plugin profiles, or adapters have changed, so we reevaluate the
       // current issue.
-      const { errors, warnings } = ctx.validateWorkflow(stored.definition);
-      return { id, definition: stored.definition, errors, warnings };
+      const { errors, warnings } = ctx.validateWorkflow(stored.definition, 'stored');
+      return { id, definition: stored.definition, revision: await ctx.workflows.revision(id), errors, warnings };
+    },
+    async reviewWorkflow(id, origin) {
+      if (origin?.chat) ctx.beginWorkflowReview(origin.chat);
+      const detail = await api.getWorkflow(id);
+      const history = ctx.tasks.list().filter((task) => task.workflow === id);
+      const tasks = history.filter((task) => {
+        // Older tasks predate revision stamps. Use start time, never the time a late failure arrived.
+        if (task.workflowRevision === undefined) return Date.parse(task.createdAt) >= Math.floor(detail.revision ?? 0);
+        return task.workflowRevision === detail.revision;
+      });
+      // Keep the review small but include the newest signal even if its task started earlier.
+      const recent = tasks.slice(-8).reverse();
+      const latest = tasks.reduce<(typeof tasks)[number] | undefined>(
+        (last, task) => ((task.improvementAt ?? '') > (last?.improvementAt ?? '') ? task : last),
+        undefined,
+      );
+      if (latest && !recent.includes(latest)) recent.push(latest);
+      const sample = recent.map(
+        ({ id, status, reason, createdAt, updatedAt, trigger, totalTokens, costUsd, improvementAt }) => ({
+          id,
+          status,
+          reason,
+          createdAt,
+          updatedAt,
+          trigger: trigger.on,
+          totalTokens,
+          costUsd,
+          improvementAt,
+        }),
+      );
+      return { ...detail, totalTasks: tasks.length, priorTasks: history.length - tasks.length, sample };
     },
     async getWorkflowSource(id) {
       const source = await ctx.workflows.getSource(id);
       if (source === null) throw notFound(id);
       return { id, source };
     },
-    async createWorkflow(id, definition, origin) {
+    async createWorkflow(id, definition, options) {
       if (id !== undefined && !ID_PATTERN.test(id)) {
         throw new CoreError(
           'INVALID',
@@ -136,7 +179,7 @@ export function createWorkflows(ctx: WorkflowServices, lists: WorkflowLists, onS
         // The existence and storage of automatically generated IDs are handled within the same critical section.
         const saved = await ctx.lock(workflowLock(key), async () => {
           if (await ctx.getWorkflow(key)) return null;
-          return save(key, definition, true, origin);
+          return save(key, definition, true, options);
         });
         if (saved) return saved;
         if (id !== undefined)
@@ -144,11 +187,11 @@ export function createWorkflows(ctx: WorkflowServices, lists: WorkflowLists, onS
       }
       throw new Error(`Could not generate a unique workflow ID in ${NEW_ID_TRIES} attempts.`);
     },
-    updateWorkflow(id, definition, origin) {
+    updateWorkflow(id, definition, options) {
       return ctx.lock(workflowLock(id), async () => {
         const previous = await ctx.getWorkflow(id);
         if (!previous) throw notFound(id);
-        const detail = await save(id, definition, false, origin);
+        const detail = await save(id, definition, false, options);
         const kept = new Set(detail.definition.triggers.filter((t) => t.on === 'cron').map((t) => t.id));
         for (const trigger of previous.definition?.triggers ?? []) {
           if (trigger.on === 'cron' && !kept.has(trigger.id)) await ctx.removeCron(id, trigger.id);

@@ -15,6 +15,30 @@ import * as sync from './sync';
 
 export const FILE_PREVIEW_BYTES = 64 * 1024;
 
+export function useFileMetadata(url: string | undefined) {
+  return useQuery({
+    queryKey: ['file-metadata', url],
+    gcTime: 0,
+    retry: false,
+    queryFn: url
+      ? async ({ signal }) => {
+          const response = await fetch(url, { method: 'HEAD', signal });
+          const mediaType = response.headers.get('content-type')?.split(';')[0];
+          const length = response.headers.get('content-length');
+          if (
+            !response.ok ||
+            !mediaType ||
+            length === null ||
+            !Number.isSafeInteger(Number(length)) ||
+            Number(length) < 0
+          )
+            throw new Error('File unavailable.');
+          return { mediaType, size: Number(length) };
+        }
+      : skipToken,
+  });
+}
+
 export function useFileText(url: string) {
   return useQuery({
     queryKey: ['file-preview', url],
@@ -222,6 +246,12 @@ export const useCreateChat = () =>
       const newest = listed && isOlder(chat, listed) ? listed : chat;
       client.setQueryData<Api.ChatRecord>(keys.chats.detail(chat.id), (old) => old ?? newest);
     },
+  );
+export const useSetChatPermission = () =>
+  useWrite(
+    ({ id, permission }: WithId<{ permission: string }>) => api.setChatPermission(id, permission),
+    sync.applyChat,
+    (client, { id }) => sync.invalidate(client, keys.chats.list, keys.chats.detail(id)),
   );
 export const useSendChatMessage = () =>
   useWrite(

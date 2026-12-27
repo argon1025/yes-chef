@@ -36,6 +36,7 @@ function flow(
   );
   return {
     version: 1,
+    ui: { icon: { name: 'workflow', color: 'grey' } },
     name: 'test',
     triggers: [],
     start,

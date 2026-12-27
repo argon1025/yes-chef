@@ -17,7 +17,18 @@ export default defineConfig({
     strictPort: true,
     // In development, Vite serves the UI and proxies requests to Core running in Node, including `/api/stream`
     // (SSE).
-    proxy: { '/api': { target: `http://127.0.0.1:${buildConfig.apiPort}` } },
+    proxy: {
+      '/api': {
+        target: `http://127.0.0.1:${buildConfig.apiPort}`,
+        configure(proxy) {
+          // A Core restart can leave the browser connected to a dead SSE proxy.
+          // Close the downstream stream so EventSource reconnects and refreshes missed events.
+          proxy.on('proxyRes', (upstream, request, response) => {
+            if (request.url === '/api/stream') upstream.once('aborted', () => response.destroy());
+          });
+        },
+      },
+    },
   },
   test: { pool: 'threads', environment: 'jsdom', setupFiles: ['./src/test/setup.ts'], unstubGlobals: true },
 });

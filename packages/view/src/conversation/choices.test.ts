@@ -29,6 +29,21 @@ describe('fallback for plain choice prompts', () => {
     );
   });
 
+  it('keeps an open question next to the choices without turning a paragraph into a form', () => {
+    const question = '새 채널 ID는 무엇인가요? 이름도 입력할 수 있습니다.';
+    expect(choiceList(question)).toBeUndefined();
+    const value = choiceList(
+      question + '\n\n권한을 어떻게 할까요?\n- 읽기\n- 쓰기',
+    )!;
+    expect(value.questions).toMatchObject([
+      { question, options: [], allowCustom: true },
+      { question: '권한을 어떻게 할까요?', allowCustom: true },
+    ]);
+    expect(choiceReply(value.questions, [['CTEST4567'], ['읽기']])).toBe(
+      'CTEST4567\n읽기',
+    );
+  });
+
   it('keeps a separate list of notes after the numbered choices', () => {
     const notes =
       '- **Recommendation** Use the first model for speed.\n- **Permissions** Read only.';
@@ -41,6 +56,27 @@ describe('fallback for plain choice prompts', () => {
       'Thorough',
     ]);
     expect(value.after).toBe(notes);
+  });
+
+  it('keeps the approver choice between the channel and save questions', () => {
+    const value = choiceList(
+      [
+        '어느 채널에서 사용할까요? 채널 ID를 알려주세요.',
+        '',
+        '승인할 수 있는 사람은 누구인가요?',
+        '- **팀원 모두** (`QA` 그룹 추천)',
+        '- 요청자만',
+        '',
+        '어떤 방식으로 저장할까요?',
+        '- 새로 저장',
+        '- 기존 항목 변경',
+      ].join('\n'),
+    );
+    expect(value?.questions.map((q) => q.options.length)).toEqual([0, 2, 2]);
+    expect(value?.questions[1]?.options[0]?.label).toBe(
+      '팀원 모두 (QA 그룹 추천)',
+    );
+    expect(value?.source).toContain('**팀원 모두**');
   });
 
   it('recognizes localized answer keys even after a fenced diagram', () => {
@@ -67,6 +103,9 @@ describe('fallback for plain choice prompts', () => {
     expect(value.questions[0]!.options[0]?.description).toBe(
       '응답이 빠릅니다.',
     );
+    expect(choiceReply(value.questions, [['고급 모델'], ['우리 팀']])).toBe(
+      'A2. 고급 모델\nB. 우리 팀',
+    );
     expect(choiceReply(value.questions, [['고급 모델'], ['전체']])).toBe(
       'A2. 고급 모델\nB1. 전체',
     );
@@ -79,6 +118,10 @@ describe('fallback for plain choice prompts', () => {
     ['What format do you prefer?', 'What format do you prefer?'],
     ['**보고 범위를 어디까지 할까요?**', '보고 범위를 어디까지 할까요?'],
     ['어떤 형식을 원하시나요?', '어떤 형식을 원하시나요?'],
+    [
+      '**테스트를 진행할까요?** 작업 한 건이 생성됩니다.',
+      '테스트를 진행할까요? 작업 한 건이 생성됩니다.',
+    ],
   ])('uses just the question as the label for %s', (heading, expected) => {
     const value = choiceList(heading + '\n- A\n- B');
     expect(value?.questions[0]?.question).toBe(expected);

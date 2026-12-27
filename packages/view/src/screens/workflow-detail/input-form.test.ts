@@ -64,6 +64,27 @@ describe('inputForm', () => {
 });
 
 describe('initialDraft', () => {
+  it('keeps defaults for a whole object and for fields that need raw JSON', () => {
+    const form = inputForm({
+      ...PR_SCHEMA,
+      default: { count: 0, mode: 'slow' },
+    });
+    expect(initialDraft(form).values).toMatchObject({ count: '0', mode: '1' });
+    const raw = inputForm({
+      type: 'object',
+      properties: {
+        name: { type: ['string', 'null'] },
+        count: { type: 'integer', default: 0 },
+        flag: { type: 'boolean', default: false },
+      },
+    });
+    expect(raw.kind).toBe('json');
+    expect(readInput(raw, initialDraft(raw))).toEqual({
+      ok: true,
+      value: { count: 0, flag: false },
+    });
+  });
+
   it('populates input fields with default values from schema, otherwise leaves empty', () => {
     const form = inputForm({
       type: 'object',

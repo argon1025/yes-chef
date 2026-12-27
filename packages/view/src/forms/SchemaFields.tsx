@@ -81,6 +81,7 @@ export function SchemaFields({
 
 interface Props extends Control {
   label: string;
+  labelAction?: ReactNode;
   id?: string;
   hint?: ReactNode;
   disabled?: boolean;
@@ -206,6 +207,7 @@ export function DraftControl({
     );
   if (kind === 'number' || kind === 'integer')
     return <Input {...input} inputMode={kind === 'number' ? 'decimal' : 'numeric'} autoComplete="off" />;
-  if (renderPreview) return <MarkdownField {...input} rows={3} onChange={onChange} renderPreview={renderPreview} />;
+  if (renderPreview)
+    return <MarkdownField {...input} rows={rows ?? 3} onChange={onChange} renderPreview={renderPreview} />;
   return <Input {...input} />;
 }

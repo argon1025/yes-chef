@@ -111,6 +111,7 @@ const notify = (id: string, inputs: PluginNode['inputs']): PluginNode =>
 function example(): WorkflowDefinition {
   return {
     version: 1,
+    ui: { icon: { name: 'workflow', color: 'grey' } },
     name: 'PR review',
     input: { type: 'object', properties: { pr: { type: 'string' } } },
     triggers: [
@@ -165,6 +166,63 @@ function withNode(node: NodeDefinition): WorkflowDefinition {
 const codes = (issues: Issue[]) => issues.map((issue) => issue.code);
 
 describe('validateWorkflow', () => {
+  it('validates explicit defaults without requiring the rest of the input', () => {
+    const def = example();
+    def.input = {
+      type: 'object',
+      required: ['url', 'enabled', 'limit'],
+      properties: {
+        url: { type: 'string' },
+        enabled: { type: 'boolean', default: false },
+        limit: { type: 'integer', default: 0 },
+        mode: { enum: ['fast', 'slow'], default: 'slow' },
+      },
+    };
+    expect(validateWorkflow(def, context).errors).toEqual([]);
+  });
+
+  it.each([
+    [{ type: 'integer', default: '0' }, 'value-type'],
+    [{ type: 'number', minimum: 1, default: 0 }, 'value-range'],
+    [{ enum: ['fast', 'slow'], default: 'other' }, 'value-choice'],
+    [{ type: 'string', default: '  ' }, 'value-required'],
+    [{ $ref: '#/definitions/count', default: false }, 'value-type'],
+  ])(
+    'rejects invalid defaults at the right input path (%j)',
+    (property, code) => {
+      const def = example();
+      def.input = {
+        type: 'object',
+        definitions: { count: { type: 'integer' } },
+        properties: {
+          'opt.key': {
+            type: 'object',
+            required: ['a/b~c'],
+            properties: { 'a/b~c': property },
+          },
+        },
+      };
+      expect(validateWorkflow(def, context).errors).toMatchObject([
+        {
+          code: 'input-default',
+          path: ['input'],
+          params: { detail: { code, params: { path: ['opt.key', 'a/b~c'] } } },
+        },
+      ]);
+    },
+  );
+
+  it('keeps plain text defaults outside the input contract', () => {
+    const def = example();
+    delete def.input;
+    def.ui.manualText = 'Summarize the changes.';
+    expect(validateWorkflow(def, context).errors).toEqual([]);
+    def.ui.manualText = '  ';
+    expect(codes(validateWorkflow(def, context).errors)).toEqual([
+      'manual-text-blank',
+    ]);
+  });
+
   it('returns definition when no issues and no errors or warnings', () => {
     const input = example();
 
@@ -1575,6 +1633,7 @@ describe('validates workflow: plugin profile', () => {
 describe('sequential input, switch and end nodes', () => {
   const definition = () => ({
     version: 1,
+    ui: { icon: { name: 'workflow', color: 'grey' } },
     name: 'Review',
     start: 'answer',
     triggers: [{ id: 'manual', on: 'manual' }],

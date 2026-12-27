@@ -19,6 +19,7 @@ interface ChatComposerProps {
   agent?: AgentInfo;
   selection: Selection;
   fixedModel?: boolean;
+  permissionLocked?: boolean;
   onChange(patch: Partial<Selection>): void;
   optionHint?: string;
   onSend(message: ChatMessageRequest & { files: readonly File[] }, onSent: () => void): void;
@@ -37,6 +38,7 @@ export function ChatComposer({
   agent,
   selection,
   fixedModel,
+  permissionLocked,
   onChange,
   optionHint,
   unavailableMessage,
@@ -102,13 +104,22 @@ export function ChatComposer({
   const option = (key: AgentOption) => {
     if (!agent && !fixedModel) return null;
     const { label, ...options } = agentOption(t, agent, key, selection.model);
+    if (key === 'permission') {
+      const mode = agent?.permissionModes.find((item) => item.default);
+      if (mode) options.placeholder = `${mode.label} · ${options.placeholder}`;
+    }
     const value = selection[key];
     if (key === 'effort' && !options.options.length && !value) return null;
     return (
       <OptionSelect
-        disabled={status.sending || !agent || (key === 'model' && (fixedModel || !isUsable(agent)))}
+        disabled={
+          status.sending ||
+          !agent ||
+          (key === 'permission' && permissionLocked) ||
+          (key === 'model' && (fixedModel || !isUsable(agent)))
+        }
         label={label}
-        hint={optionHint}
+        hint={key === 'permission' ? undefined : optionHint}
         value={value}
         onChange={(next) => onChange({ [key]: next })}
       >

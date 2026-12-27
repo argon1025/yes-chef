@@ -11,7 +11,8 @@ import { realpath, rm } from 'node:fs/promises';
 import { Journal } from './journal.js';
 import { appendJsonl, readJsonl, type JsonlTail } from './jsonl.js';
 import { stageOutput } from './workspace-files.js';
-import type { TaskPlan, RunRecord, TaskEventInput, TaskLast, TaskRecord, Upload } from '../records.js';
+import { previousImprovement } from '../records/improvement.js';
+import type { TaskPlan, RunRecord, TaskEvent, TaskEventInput, TaskLast, TaskRecord, Upload } from '../records.js';
 import type { TaskStore } from './types.js';
 
 interface TaskStoreOptions {
@@ -48,8 +49,13 @@ class Tasks extends Journal<TaskRecord, TaskEventInput, Runs> implements TaskSto
   protected readRecord(saved: Record<string, unknown>, id: string, workflow: string) {
     return { ...saved, id, workflow } as TaskRecord;
   }
-  protected override async readData(dir: string): Promise<Runs> {
+  protected override async readData(dir: string, task: TaskRecord): Promise<Runs> {
     const runs = await readJsonl<RunRecord>(join(dir, 'runs.jsonl'));
+    if (task.improvementAt === undefined) {
+      const events = await readJsonl<TaskEvent>(join(dir, 'events.jsonl')).catch(() => ({ records: [] }));
+      const at = previousImprovement(task, runs.records, events.records);
+      if (at) task.improvementAt = at;
+    }
     const plan = await readOptional(join(dir, 'plan.json'));
     if (plan) {
       try {

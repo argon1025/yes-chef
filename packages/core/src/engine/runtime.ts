@@ -49,7 +49,7 @@ export function createRuntime(deps: EngineDeps, signal: AbortSignal) {
 
   // The execution capability shared among tasks, lists, and assistant conversations. Access to settings and stored
   // definitions is injected individually.
-  const { get, ids, last, info, list: listAgents, usage } = registerAgents(deps.adapters, signal);
+  const { get, ids, last, permissionModes, info, list: listAgents, usage } = registerAgents(deps.adapters, signal);
   const execution = {
     signal,
     cliBinDir: deps.cliBinDir,
@@ -88,6 +88,7 @@ export function createRuntime(deps: EngineDeps, signal: AbortSignal) {
     listAgents,
     getAgentUsage: (id: string) => track(usage(id)),
     agentInfo: last,
+    permissionModes,
     track,
     getWorkflow,
     async workflowName(id: string) {

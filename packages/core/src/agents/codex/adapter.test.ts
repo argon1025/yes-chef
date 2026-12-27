@@ -92,8 +92,8 @@ function setup() {
   const session = {
     thread: { id: 't' },
     model: 'chosen',
-    sandbox: { type: 'workspaceWrite' },
-    approvalPolicy: 'on-request',
+    sandbox: { type: 'dangerFullAccess' },
+    approvalPolicy: 'never',
     approvalsReviewer: 'user',
   };
   async function open(patch: Partial<StartOptions> = {}, reply: Fields = {}) {
@@ -422,16 +422,15 @@ describe('runs Codex', () => {
   );
 
   it.each([false, true])(
-    'applies node base permissions to start and resume (resume %s)',
+    'applies the shared chat and node default to start and resume (resume %s)',
     async (resume) => {
       const t = setup();
       expect(t.adapter.nodeDefaultPermission).toBe('danger-full-access');
       expect(t.adapter.permissionModes().find((m) => m.default)?.id).toBe(
-        'workspace-write',
+        'danger-full-access',
       );
       const run = await t.open(
         {
-          permissionMode: t.adapter.nodeDefaultPermission,
           resumeSessionId: resume ? 't' : undefined,
         },
         { sandbox: { type: 'dangerFullAccess' }, approvalPolicy: 'never' },
@@ -449,7 +448,7 @@ describe('runs Codex', () => {
     const t = setup();
     await t.open(
       { permissionMode: 'danger-full-access' },
-      { sandbox: { type: 'dangerFullAccess' } },
+      { approvalPolicy: 'on-request' },
     );
     expect(t.events).toMatchObject([{ type: 'turn-end', ok: false }]);
   });
@@ -498,7 +497,10 @@ describe('runs Codex', () => {
   });
   it('fixes task folder, model, instructions, and permissions and only advances turns after send', async () => {
     const t = setup();
-    const run = await t.open();
+    const run = await t.open(
+      { permissionMode: 'workspace-write' },
+      { sandbox: { type: 'workspaceWrite' }, approvalPolicy: 'on-request' },
+    );
     expect(spawn).toHaveBeenCalledWith(
       expect.any(String),
       ['app-server'],
@@ -543,7 +545,7 @@ describe('runs Codex', () => {
     const t = setup();
     const run = await t.open(
       { resumeSessionId: 't', permissionMode: 'read-only' },
-      { sandbox: { type: 'readOnly' } },
+      { sandbox: { type: 'readOnly' }, approvalPolicy: 'on-request' },
     );
     expect(t.messages.at(-1)).toMatchObject({
       method: 'thread/resume',
@@ -569,7 +571,7 @@ describe('runs Codex', () => {
   it.each([
     { model: 'different' },
     { thread: { id: 'other' } },
-    { sandbox: { type: 'dangerFullAccess' } },
+    { sandbox: { type: 'workspaceWrite' } },
     { approvalsReviewer: 'auto_review' },
   ])(
     'stops if session opens differently from specified before transmission %j',

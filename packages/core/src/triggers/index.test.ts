@@ -78,6 +78,7 @@ describe('input for trigger without list', () => {
 describe('checkTrigger', () => {
   const definition: WorkflowDefinition = {
     version: 1,
+    ui: { icon: { name: 'workflow', color: 'grey' } },
     name: 'PR review',
     input: { type: 'object', required: ['pr'] },
     triggers: [],

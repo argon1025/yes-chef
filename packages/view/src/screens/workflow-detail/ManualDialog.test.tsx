@@ -21,6 +21,7 @@ const trigger: TriggerDefinition = { id: 'manual', on: 'manual' };
 function setup(
   schema: JsonSchema | undefined,
   reply: unknown = task({ id: 'new', current: agentRun({ node: 'n1' }) }),
+  manualText?: string,
 ) {
   const onClose = vi.fn();
   const requests = stubFetch({ [CREATE]: reply });
@@ -30,6 +31,7 @@ function setup(
       title="직접 입력"
       trigger={trigger}
       schema={schema}
+      manualText={manualText}
       onClose={onClose}
     />,
     client,
@@ -43,6 +45,91 @@ const created = (requests: FakeRequest[]) =>
   requests.filter((request) => request.method === 'POST');
 
 describe('ManualDialog', () => {
+  it('submits the exact initial text and can restore it after clearing', async () => {
+    const text = 'First line\n  - second line';
+    const { dialog, submit, requests, onClose } = setup(
+      undefined,
+      undefined,
+      text,
+    );
+    const input = within(dialog).getByRole('textbox', { name: '입력' });
+    expect(input).toHaveValue(text);
+    await userEvent.clear(input);
+    await userEvent.click(submit);
+    expect(created(requests)).toEqual([]);
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: '입력 기본값으로 복원' }),
+    );
+    expect(input).toHaveValue(text);
+    await userEvent.click(submit);
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(created(requests)[0]?.body).toEqual({
+      trigger: 'manual',
+      input: text,
+    });
+  });
+
+  it('omits cleared optional fields instead of reapplying a default on submit', async () => {
+    const { dialog, submit, requests, onClose } = setup({
+      type: 'object',
+      properties: {
+        note: { type: 'string', default: 'Review' },
+        priority: { enum: ['low', 'high'], default: 'high' },
+      },
+    });
+    const ui = within(dialog);
+    await userEvent.clear(ui.getByRole('textbox', { name: 'note' }));
+    await userEvent.selectOptions(ui.getByRole('combobox'), '');
+    await userEvent.click(submit);
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(created(requests)[0]?.body).toEqual({
+      trigger: 'manual',
+      input: {},
+    });
+  });
+
+  it('only offers to restore changed fields and keeps the latest selections', async () => {
+    const { dialog, submit, requests, onClose } = setup({
+      type: 'object',
+      required: ['count', 'mode', 'allow'],
+      properties: {
+        count: { type: 'integer', default: 0 },
+        mode: { enum: ['fast', 'slow'], default: 'slow' },
+        allow: { type: 'boolean', default: false },
+        other: { type: 'boolean' },
+        notes: { type: 'string', default: 'Check' },
+      },
+    });
+    const ui = within(dialog);
+    expect(ui.queryByText('기본값')).toBeNull();
+    expect(ui.queryByRole('button', { name: /기본값으로 복원/ })).toBeNull();
+    const count = ui.getByRole('textbox', { name: 'count (필수)' });
+    await userEvent.clear(count);
+    await userEvent.type(count, '7');
+    await userEvent.selectOptions(ui.getByRole('combobox'), 'fast');
+    await userEvent.click(
+      ui.getByRole('button', { name: 'count 기본값으로 복원' }),
+    );
+    expect(count).toHaveValue('0');
+    expect(
+      ui.getByRole('button', { name: /기본값으로 복원/ }),
+    ).toHaveAccessibleName('mode 기본값으로 복원');
+    await userEvent.click(ui.getByRole('button', { name: '마크다운 서식' }));
+    expect(ui.getByRole('button', { name: '굵게' })).toBeVisible();
+    await userEvent.click(submit);
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(created(requests)[0]?.body).toEqual({
+      trigger: 'manual',
+      input: {
+        count: 0,
+        mode: 'fast',
+        allow: false,
+        other: false,
+        notes: 'Check',
+      },
+    });
+  });
+
   it('returns multi-line text task and closes window when no input schema', async () => {
     const { dialog, submit, onClose, requests } = setup(undefined);
     const input = within(dialog).getByRole('textbox', { name: '입력' });

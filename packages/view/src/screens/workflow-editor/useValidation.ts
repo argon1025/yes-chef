@@ -1,10 +1,8 @@
 import type { PluginIndex } from '../../plugins/model';
-import type { ValidationResult, WorkflowDefinition } from '@yes-chef/core/api';
+import type { WorkflowDefinition, WorkflowIssues } from '@yes-chef/core/api';
 import { useEffect, useMemo, useState } from 'react';
 import { ApiRequestError, useValidateWorkflow } from '../../api';
 import { locateIssues, marksOf } from '../../workflow';
-
-type Issues = Pick<ValidationResult, 'errors' | 'warnings'>;
 
 export function rejected(error: unknown) {
   return error instanceof ApiRequestError && error.code === 'INVALID' && error.issues.length ? error.issues : undefined;
@@ -14,7 +12,7 @@ export function useValidation(
   definition: WorkflowDefinition,
   missingName: boolean,
   plugins: PluginIndex,
-  initial?: Issues,
+  initial?: WorkflowIssues,
   agentsUpdatedAt?: number,
 ) {
   const [issues, setIssues] = useState(initial);

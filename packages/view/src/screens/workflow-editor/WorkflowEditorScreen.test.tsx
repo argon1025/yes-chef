@@ -245,6 +245,7 @@ describe('WorkflowEditorScreen: creates', () => {
     expect(body).toEqual({
       definition: {
         version: 1,
+        ui: { icon: { name: 'workflow', color: 'grey' } },
         name: 'Daily review',
         triggers: [{ id: expect.stringMatching(TRIGGER_ID), on: 'manual' }],
         start: nodeId,
@@ -339,7 +340,9 @@ describe('returns workflow list from task list', () => {
     const start = { x: -120, y: 30 };
     const requests = await editing({
       detail: workflowDetail({
-        definition: workflowDefinition({ ui: { start } }),
+        definition: workflowDefinition({
+          ui: { icon: { name: 'workflow', color: 'grey' }, start },
+        }),
       }),
     });
     await userEvent.click(
@@ -363,7 +366,7 @@ describe('returns workflow list from task list', () => {
     );
   });
 
-  it('maintains icon on cancel and removes only icon setting on reset', async () => {
+  it('maintains icon on cancel and restores the default icon on reset', async () => {
     const icon = { name: 'bot', color: 'sky' };
     const requests = await editing({
       detail: workflowDetail({
@@ -1744,20 +1747,49 @@ describe('WorkflowEditorScreen: workflow settings and triggers', () => {
     ).toBeInTheDocument();
   });
 
-  it('shows pre-filled task count and input format based on start block type and items', async () => {
-    const requests = await editing();
-    await pickBlock();
-    const form = within(panel());
-    expect(form.getByText('대상 3건 → 작업 3개')).toBeInTheDocument();
-    await userEvent.click(form.getByRole('radio', { name: '한 번에' }));
-    await lastChecked(requests, { taskMode: 'batch' });
-    expect(form.getByText('대상 3건 → 작업 1개')).toBeInTheDocument();
-    await userEvent.click(form.getByRole('button', { name: '1건' }));
-    expect(form.getByText('작업 1개의 입력 · 배열')).toBeInTheDocument();
-    await userEvent.click(form.getByRole('button', { name: '0건' }));
-    expect(form.getByText('대상 0건 → 작업 0개')).toBeInTheDocument();
-    expect(form.queryByText('작업 1개의 입력 · 배열')).toBeNull();
-  });
+  it.each([
+    ['manual', workflowDefinition()],
+    ['list', workflowDefinition({ triggers: [listTrigger()] })],
+    [
+      'mixed',
+      workflowDefinition({
+        triggers: [{ id: 'manual', on: 'manual' }, listTrigger()],
+      }),
+    ],
+  ] as const)(
+    'offers the same grouping choices for %s triggers',
+    async (_kind, definition) => {
+      const requests = await editing({
+        detail: workflowDetail({ definition }),
+      });
+      await pickBlock();
+      const form = within(panel());
+      const mode = form.getByRole('radiogroup', {
+        name: '트리거가 여러 항목을 전달하면',
+      });
+      expect(mode).not.toHaveAccessibleDescription();
+      const group = within(mode);
+      expect(form.queryByRole('button', { name: /^[013]건$/ })).toBeNull();
+      const each = group.getByRole('radio', { name: '항목별로' });
+      const batch = group.getByRole('radio', { name: '한 번에' });
+      expect(each).toHaveAccessibleDescription(
+        '항목마다 작업을 하나씩 만듭니다.',
+      );
+      expect(batch).toHaveAccessibleDescription(
+        '모든 항목을 묶어 작업 하나를 만듭니다.',
+      );
+      expect(each).toBeChecked();
+      await userEvent.click(batch);
+      await lastChecked(requests, {
+        taskMode: 'batch',
+        triggers: definition.triggers,
+      });
+      expect(batch).toBeChecked();
+      expect(mode).not.toHaveAccessibleDescription();
+      await userEvent.click(each);
+      await lastChecked(requests, (next) => expect(next).toEqual(definition));
+    },
+  );
 
   it('when selecting start block displays input schema and trigger list in settings, no trigger ID input field', async () => {
     await editing();
@@ -2626,9 +2658,7 @@ describe('WorkflowEditorScreen: workflow settings and triggers', () => {
     await userEvent.paste('}');
     await userEvent.click(editor.getByRole('button', { name: '적용' }));
     await lastChecked(requests, { input: { type: 'object' } });
-    expect(
-      within(panel()).getByText('작업 1개의 입력 · 객체'),
-    ).toBeInTheDocument();
+    expect(within(panel()).getByText('입력 예시')).toBeInTheDocument();
     expect(
       within(panel()).queryByRole('button', { name: 'JSON으로 편집' }),
     ).not.toBeInTheDocument();

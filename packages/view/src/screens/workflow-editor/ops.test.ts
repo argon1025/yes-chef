@@ -27,6 +27,7 @@ describe('newDefinition', () => {
   it('starts a new workflow directly with one trigger and no node, with a randomly generated trigger id', () => {
     expect(newDefinition(() => char(0))).toEqual({
       version: 1,
+      ui: { icon: { name: 'workflow', color: 'grey' } },
       name: '',
       triggers: [{ id: 'trigger_aaaaaaaa', on: 'manual' }],
       start: '',
@@ -174,7 +175,13 @@ describe('addNode', () => {
 
   it('places the node to the right of the start block if only the start block has a position', () => {
     const next = addNode(
-      { ...newDefinition(), ui: { start: { x: -300, y: 20 } } },
+      {
+        ...newDefinition(),
+        ui: {
+          icon: { name: 'workflow', color: 'grey' },
+          start: { x: -300, y: 20 },
+        },
+      },
       agent('a'),
     );
 

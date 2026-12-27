@@ -63,6 +63,7 @@ describe('sendMessage', () => {
       'Review this too',
     );
     expect(task.status).toBe('running');
+    expect(task.improvementAt).toBeTruthy();
     expect(t.adapter.runs).toHaveLength(1);
     expect(t.adapter.last.sent.at(-1)).toBe('Review this too');
     await t.engine.idle();
@@ -71,6 +72,8 @@ describe('sendMessage', () => {
       text: 'Review this too',
       run: 'run_1',
     });
+    await finish();
+    expect(t.task(id).improvementAt).toBe(task.improvementAt);
   });
 
   it('keeps the session open in a new process with the same run ID', async () => {
@@ -84,6 +87,7 @@ describe('sendMessage', () => {
     expect(task.status).toBe('running');
     const next = t.adapter.last;
     expect(t.adapter.runs).toHaveLength(2);
+    expect(task.improvementAt).toBeNull();
     expect(next.options.resumeSessionId).toBe('S1');
     expect(next.runId).toBe('run_1');
     expect(next.sent).toEqual(['Here is my answer']);
@@ -281,6 +285,7 @@ describe('rerun', () => {
     // If a node is not present in the loaded plugin, the node fails with an error.
     const id = await open(workflow([pluginNode('s1', 'nope/send')]));
     expect(t.task(id)).toMatchObject({ status: 'stopped', reason: 'error' });
+    expect(t.task(id).improvementAt).toBeTruthy();
     await t.engine.rerun(id);
     await t.engine.idle();
     expect(t.tasks.runs(id)).toMatchObject([
@@ -295,7 +300,9 @@ describe('rerun', () => {
   it('keeps as cancelled and restarts with new execution on same node', async () => {
     const id = await open(two());
     await ask('S1');
+    expect(t.task(id).improvementAt).toBeNull();
     await t.engine.rerun(id);
+    expect(t.task(id).improvementAt).toBeTruthy();
     expect(t.tasks.runs(id)).toMatchObject([
       { run: 'run_1', node: 'n1', status: 'cancelled', session: 'S1' },
     ]);

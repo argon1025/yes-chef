@@ -23,6 +23,7 @@ export interface Health {
 }
 
 export interface SaveWorkflowRequest {
+  strict?: boolean;
   id?: string;
   definition: unknown;
 }

@@ -75,7 +75,10 @@ describe('pinNodes', () => {
 
     const pinned = pinNodes(definition, shown);
 
-    expect(pinned.ui).toEqual({ start: { x: -360, y: 0 } });
+    expect(pinned.ui).toEqual({
+      icon: { name: 'workflow', color: 'grey' },
+      start: { x: -360, y: 0 },
+    });
     expect(pinned.nodes).toBe(definition.nodes);
     expect(
       pinNodes(pinned, { ...shown, [START_BLOCK_ID]: { x: 9, y: 9 } }),
@@ -111,7 +114,10 @@ describe('arrangeNodes', () => {
   it("reassigns start block's position to ui.start", () => {
     const definition = {
       ...definitionOf({ nodes: [agent('a', { ui: { x: 0, y: 0 } })] }),
-      ui: { start: { x: 500, y: 500 } },
+      ui: {
+        icon: { name: 'workflow', color: 'grey' },
+        start: { x: 500, y: 500 },
+      },
     };
 
     const arranged = arrangeNodes(definition, {
@@ -119,7 +125,10 @@ describe('arrangeNodes', () => {
       [START_BLOCK_ID]: { x: -360, y: 0 },
     });
 
-    expect(arranged.ui).toEqual({ start: { x: -360, y: 0 } });
+    expect(arranged.ui).toEqual({
+      icon: { name: 'workflow', color: 'grey' },
+      start: { x: -360, y: 0 },
+    });
     expect(
       arrangeNodes(arranged, {
         a: { x: 0, y: 0 },

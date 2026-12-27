@@ -164,6 +164,8 @@ export const createChat = (body: Api.CreateChatRequest, files?: readonly File[])
 export const getChat = (id: string) => request<Api.ChatRecord>('GET', chatPath(id));
 export const getChatEvents = (id: string, after?: number) =>
   request<Api.ChatEvent[]>('GET', eventsPath(chatPath(id), after));
+export const setChatPermission = (id: string, permission: string) =>
+  request<Api.ChatRecord>('POST', `${chatPath(id)}/permission`, { permission });
 export const sendChatMessage = (id: string, body: Api.ChatMessageRequest, files?: readonly File[]) =>
   request<Api.ChatRecord>('POST', `${chatPath(id)}/message`, body, files);
 export const answerChatApproval = (id: string, body: Api.ApprovalRequest) =>

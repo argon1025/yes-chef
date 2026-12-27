@@ -16,7 +16,7 @@ import { createChatStore } from '../store/chat-store.js';
 import { createListStore } from '../store/list-store.js';
 import { createCronStore } from '../store/cron-store.js';
 import { createPluginDataStore } from '../store/plugin-data.js';
-import { parseDefinition } from '../workflow/schema.js';
+import { parseStoredDefinition } from '../workflow/schema.js';
 import { createTaskStore } from '../store/task-store.js';
 import type {
   ChatEvent,
@@ -138,7 +138,7 @@ export async function createTestEngine(
       : new FakePluginRepo(options.plugins ?? [testPlugin()]);
   const adapters = options.adapters ?? [new FakeAdapter()];
   const tasks = createTaskStore({
-    parseDefinition,
+    parseDefinition: parseStoredDefinition,
     workflowsDir: paths.workflows,
     now: clock.now,
   });

@@ -1,3 +1,4 @@
+import { intervened } from '../../records/improvement.js';
 import { assemble } from './composition.js';
 import { validateFeedback } from './feedback.js';
 import type { Draft, ReviewDecision } from '@yes-chef/workflow';
@@ -16,7 +17,7 @@ import {
   type Upload,
 } from '../../records.js';
 import { clearDeclaration, launchAgent, liveProcess, recordAgent } from './agent.js';
-import { attachedPaths, stopLive, recordFor, setStatus, type TaskContext } from './state.js';
+import { attachedPaths, saveTask, stopLive, recordFor, setStatus, type TaskContext } from './state.js';
 import { advance, completeNodeRun, cancelCurrent, startNode } from './run.js';
 import { resumePolling } from './plugin.js';
 
@@ -33,7 +34,9 @@ function conflict(task: TaskRecord, what: string): CoreError {
 }
 
 function human(ctx: TaskContext, task: TaskRecord, action: HumanAction) {
-  recordFor(ctx, task, { kind: 'human', action });
+  const event = { kind: 'human' as const, action };
+  if (intervened(task.status, event)) task.improvementAt = ctx.now();
+  recordFor(ctx, task, event);
 }
 
 /** Find the process or saved session that receives a message. */
@@ -74,6 +77,10 @@ export async function sendMessage(
     // If sent during a turn, the agent reads it sequentially.
     clearDeclaration(ctx, task, target.proc);
     recordAgent(ctx, target.proc, event);
+    if (intervened(task.status, event)) {
+      task.improvementAt = ctx.now();
+      saveTask(ctx, task);
+    }
     target.proc.turn.followUp(message);
     return;
   }

@@ -35,6 +35,7 @@ const DETAIL: WorkflowDetail = {
   id: 'pr-review',
   definition: {
     version: 1,
+    ui: { icon: { name: 'workflow', color: 'grey' } },
     name: 'PR review',
     triggers: [],
     start: 'n1',

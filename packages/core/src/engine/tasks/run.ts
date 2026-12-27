@@ -1,3 +1,4 @@
+import { repeatedReview } from '../../records/improvement.js';
 import { defaultDraft, textAnswer, type AgentNode, type NodeDefinition, type Round } from '@yes-chef/workflow';
 import { diagnostic } from '../../errors.js';
 import { defined, type JsonValue } from '../../json.js';
@@ -51,6 +52,7 @@ function append(
     repeat: details?.repeat,
     error: status === 'failed' ? task.error : undefined,
   });
+  if (repeatedReview(entry)) task.improvementAt = entry.endedAt;
   ctx
     .track(ctx.tasks.appendRun(task.id, entry))
     .catch((error: unknown) => ctx.log('Unable to record run ' + c.run + '.', error));
@@ -108,6 +110,16 @@ function begin(ctx: TaskContext, task: TaskRecord, plan: Plan, node: NodeDefinit
   return { current, session };
 }
 
+// A field already rendered in the prompt needs no second copy in the automatic input.
+// Keep the rest, including the full parent of nested references and literal keys containing dots.
+function remainingInput(input: JsonValue | undefined, refs: readonly string[]) {
+  if (refs.includes('input')) return;
+  if (!input || typeof input !== 'object' || Array.isArray(input) || !refs.some((ref) => ref.startsWith('input.')))
+    return input;
+  const remaining = Object.entries(input).filter(([key]) => !refs.includes('input.' + key));
+  return remaining.length ? Object.fromEntries(remaining) : undefined;
+}
+
 async function runAgent(
   ctx: TaskContext,
   task: TaskRecord,
@@ -133,9 +145,9 @@ async function runAgent(
       prompt: rendered.value,
       previous: previous && !refs.includes(previous.id) ? previous : undefined,
       input:
-        resumedEntry || refs.includes('input') || (refs.includes('$round.input') && feedback === undefined)
+        resumedEntry || (refs.includes('$round.input') && feedback === undefined)
           ? undefined
-          : task.input,
+          : remainingInput(task.input, refs),
       attachments: resumedEntry || refs.includes('$task.attachments') ? undefined : attachments,
       roundInput: refs.includes('$round.input') ? undefined : feedback,
     });

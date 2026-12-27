@@ -30,8 +30,8 @@ export function moveNodes(definition: WorkflowDefinition, moved: Positions, show
     const ui = point(node.id, node.ui);
     return ui === node.ui ? node : { ...node, ui };
   });
-  const start = point(START_BLOCK_ID, definition.ui?.start);
-  const startChanged = start !== definition.ui?.start;
+  const start = point(START_BLOCK_ID, definition.ui.start);
+  const startChanged = start !== definition.ui.start;
   const changed = nodes.some((node, i) => node !== definition.nodes[i]);
   const sources = triggerNodes(definition).map(({ id, trigger }) => {
     const ui = point(id, trigger.ui);
@@ -53,7 +53,7 @@ export const arrangeNodes = (definition: WorkflowDefinition, positions: Position
 // The first node added becomes the start node. Later nodes go to the right of the rightmost one, and the user
 // connects them.
 export function addNode(definition: WorkflowDefinition, node: NodeDefinition): WorkflowDefinition {
-  let right = definition.ui?.start;
+  let right = definition.ui.start;
   for (const { ui } of definition.nodes) if (ui && (!right || ui.x > right.x)) right = ui;
   const added = right ? { ...node, ui: { x: right.x + NODE_WIDTH + COLUMN_GAP, y: right.y } } : node;
   return {

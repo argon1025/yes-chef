@@ -478,22 +478,24 @@ describe('buildChatTimeline: assistant conversation', () => {
       text: 'Checking the current settings.',
     });
     const end = chatEvent(4, { kind: 'turn-end', ok: true });
-    expect(chatReply([prompt, used(2), update, used(4)], true)).toEqual({
+    expect(chatReply([prompt, used(2), update, used(4)])).toEqual({
       question: 1,
       replyTo: 3,
     });
-    expect(chatReply([prompt, used(2), update, end], false)).toEqual({
-      question: 3,
+    expect(chatReply([prompt, used(2), update, end])).toEqual({
+      question: 1,
       replyTo: 3,
     });
     expect(
-      chatReply(
-        [prompt, end, chatEvent(5, { kind: 'user', text: 'All' }), said(6)],
-        true,
-      ),
+      chatReply([
+        prompt,
+        end,
+        chatEvent(5, { kind: 'user', text: 'All' }),
+        said(6),
+      ]),
     ).toBeUndefined();
     expect(
-      chatReply([prompt, chatEvent(2, { kind: 'turn-end', ok: false })], false),
+      chatReply([prompt, chatEvent(2, { kind: 'turn-end', ok: false })]),
     ).toBeUndefined();
   });
 });

@@ -7,6 +7,7 @@ import * as Icons from 'lucide-react';
 interface FieldProps {
   /** Input field name, required for accessibility. */
   label: string;
+  labelAction?: ReactNode;
   /** Hides the label from view, though remains accessible to screen readers. */
   hideLabel?: boolean;
   hint?: ReactNode;
@@ -19,7 +20,7 @@ interface FieldProps {
 type Control = Pick<ComponentProps<'input'>, 'id' | 'aria-describedby' | 'aria-invalid'>;
 
 function useField<P extends FieldProps & Control>(props: P) {
-  const { label, hideLabel, hint, error, className, ...attrs } = props;
+  const { label, labelAction, hideLabel, hint, error, className, ...attrs } = props;
   const generated = useId();
   const id = attrs.id ?? generated;
   const hintId = hint ? `${id}-hint` : undefined;
@@ -30,11 +31,21 @@ function useField<P extends FieldProps & Control>(props: P) {
     'aria-describedby': [attrs['aria-describedby'], hintId, errorId].filter(Boolean).join(' ') || undefined,
     'aria-invalid': error ? true : attrs['aria-invalid'],
   };
+  const title = (
+    <label htmlFor={id} className={hideLabel ? 'sr-only' : 'w-label'}>
+      {label}
+    </label>
+  );
   const wrap = (input: ReactNode) => (
     <div className={cx('flex flex-col gap-1.5', className)}>
-      <label htmlFor={id} className={hideLabel ? 'sr-only' : 'w-label'}>
-        {label}
-      </label>
+      {labelAction ? (
+        <div className="flex flex-wrap items-center justify-between gap-x-2">
+          {title}
+          {labelAction}
+        </div>
+      ) : (
+        title
+      )}
       {input}
       {hint ? (
         <p id={hintId} className="w-hint">
@@ -89,7 +100,11 @@ export function MarkdownField(props: FieldProps & MarkdownEditorProps) {
       )}
     >
       <MarkdownEditor
-        className="w-scroll block max-h-[40vh] min-h-18 w-full resize-y overflow-auto bg-transparent px-2.5 py-2 leading-[20px] outline-none"
+        compactTools={control.rows === 1}
+        className={cx(
+          'w-scroll block max-h-[40vh] w-full overflow-auto bg-transparent px-2.5 py-2 leading-[20px] outline-none',
+          control.rows === 1 ? 'field-sizing-content min-h-9 resize-none pr-10' : 'min-h-18 resize-y',
+        )}
         {...control}
       />
     </div>,

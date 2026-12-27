@@ -498,6 +498,20 @@ describe('returns an error', () => {
     expect(output.stderr).not.toContain('private plugin');
   });
 
+  it.each([
+    [['validate'], { errors: [] }],
+    [['save'], { id: 7 }],
+    [['summary', 'review'], { id: 'review' }],
+  ] as const)(
+    'rejects incomplete workflow responses for %j',
+    async (args, data) => {
+      const { io, output } = setup({ stdin: '{}', respond: () => json(data) });
+      expect(await run(['workflow', ...args], io)).toBe(1);
+      expect(output.stdout).toBe('');
+      expect(JSON.parse(output.stderr).error.code).toBe('BAD_RESPONSE');
+    },
+  );
+
   it('does not forward an unrelated JSON error from a different server', async () => {
     const { io, output } = setup({
       respond: () => json({ error: 'Unexpected server response' }, 404),
@@ -574,101 +588,120 @@ describe('workflow', () => {
     expect(output.stdout).toBe(`${JSON.stringify(schema, null, 2)}\n`);
   });
 
-  it('validates standard input definition and exits with 0 if no errors', async () => {
-    const result = { definition: DEFINITION, errors: [], warnings: [] };
-    const { io, calls, output } = setup({
-      stdin: JSON.stringify(DEFINITION),
-      respond: () => json(result),
-    });
-
-    expect(await run(['workflow', 'validate'], io)).toBe(0);
-
-    expect(calls).toEqual([
+  it('requests a workflow review with the assistant origin and no stdin', async () => {
+    const { io, calls, output } = setup({ env: { YES_CHEF_CHAT_ID: 'c1' } });
+    expect(await run(['workflow', 'demo', '--review'], io)).toBe(0);
+    expect(calls).toMatchObject([
       {
-        url: `${api}/api/workflows/validate`,
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: { definition: DEFINITION },
+        method: 'GET',
+        url: api + '/api/workflows/demo/review',
+        headers: { 'x-yes-chef-chat': 'c1' },
       },
     ]);
-    expect(output.stdout).toBe(`${JSON.stringify(result, null, 2)}\n`);
+    expect(output.stdinReads).toBe(0);
+    expect(await run(['workflow', 'demo', '--review', '--raw'], io)).not.toBe(
+      0,
+    );
+    expect(calls).toHaveLength(1);
   });
-
-  it('outputs error details and exits with 1 if validation fails', async () => {
-    const result = {
-      definition: null,
-      errors: [{ code: 'no-start', message: 'Missing start node.' }],
-      warnings: [],
-    };
-    const { io, output } = setup({
-      stdin: '{}',
-      respond: () => json(result),
-    });
-
-    expect(await run(['workflow', 'validate'], io)).toBe(1);
-
-    expect(output.stdout).toContain('no-start');
-  });
-
-  it('creates workflow if no ID provided and outputs save result with warning', async () => {
-    const saved = {
-      id: 'workflow_k3f9x2ab',
-      definition: DEFINITION,
-      errors: [],
-      warnings: [
-        { code: 'profile-missing', message: 'Plugin profile not found' },
+  it('reads the saved graph without returning prompts, bindings or validation results', async () => {
+    const definition = workflowExamples.review.definition;
+    const detail = { id: 'review', definition, errors: [], warnings: [] };
+    const { io, calls, output } = setup({ respond: () => json(detail) });
+    expect(await run(['workflow', 'summary', 'review'], io)).toBe(0);
+    expect(calls).toMatchObject([
+      { method: 'GET', url: api + '/api/workflows/review' },
+    ]);
+    expect(output.stdinReads).toBe(0);
+    expect(JSON.parse(output.stdout)).toEqual({
+      id: detail.id,
+      name: definition.name,
+      triggers: [{ id: 'weekly', on: 'cron' }],
+      start: 'draft',
+      nodes: [
+        { id: 'draft', name: 'Draft', type: 'agent' },
+        { id: 'check', name: 'Review', type: 'review' },
+        { id: 'finish', name: 'Accepted', type: 'end' },
       ],
-    };
-    const { io, calls, output } = setup({
-      stdin: JSON.stringify(DEFINITION),
-      respond: () => json(saved),
-    });
-
-    expect(await run(['workflow', 'save'], io)).toBe(0);
-
-    expect(calls).toEqual([
-      {
-        url: `${api}/api/workflows`,
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: { definition: DEFINITION },
-      },
-    ]);
-    expect(output.stdout).toContain('workflow_k3f9x2ab');
-    expect(output.stdout).toContain('profile-missing');
-  });
-
-  it('updates workflow by given ID', async () => {
-    const { io, calls } = setup({ stdin: JSON.stringify(DEFINITION) });
-
-    expect(await run(['workflow', 'save', 'pr-review'], io)).toBe(0);
-
-    expect(calls[0]).toMatchObject({
-      url: `${api}/api/workflows/pr-review`,
-      method: 'PUT',
-      body: { definition: DEFINITION },
+      edges: definition.edges,
     });
   });
 
-  it('outputs invalid locations and exits with 1 on validation rejection', async () => {
-    const error = {
-      error: {
-        code: 'INVALID',
-        reason: 'WORKFLOW_INVALID',
-        message: 'Invalid workflow definition',
-        issues: [{ code: 'no-start', message: 'Missing start node.' }],
-      },
-    };
-    const { io, output } = setup({
-      stdin: '{"canShip":"yes"}',
-      respond: () => json(error, 422),
-    });
+  it.each([0, 1])(
+    'prints only errors and warnings when validation exits %i',
+    async (status) => {
+      const errors = status
+        ? [{ code: 'no-start', message: 'Missing start node.' }]
+        : [];
+      const warnings = [{ code: 'no-trigger', message: 'Add a trigger.' }];
+      const { io, calls, output } = setup({
+        stdin: JSON.stringify(DEFINITION),
+        respond: () =>
+          json({ definition: status ? null : DEFINITION, errors, warnings }),
+      });
+      expect(await run(['workflow', 'validate'], io)).toBe(status);
+      expect(calls).toMatchObject([
+        {
+          method: 'POST',
+          url: api + '/api/workflows/validate',
+          body: { definition: DEFINITION },
+        },
+      ]);
+      expect(JSON.parse(output.stdout)).toEqual({ errors, warnings });
+    },
+  );
 
-    expect(await run(['workflow', 'save'], io)).toBe(1);
+  it.each([
+    ['POST', [], ''],
+    ['PUT', ['pr-review'], '/pr-review'],
+  ] as const)(
+    'saves in one strict %s request and prints only the ID',
+    async (method, args, suffix) => {
+      const saved = {
+        id: 'pr-review',
+        definition: DEFINITION,
+        errors: [],
+        warnings: [],
+      };
+      const { io, calls, output } = setup({
+        stdin: JSON.stringify(DEFINITION),
+        respond: () => json(saved),
+      });
+      expect(await run(['workflow', 'save', ...args], io)).toBe(0);
+      expect(calls).toEqual([
+        {
+          method,
+          url: api + '/api/workflows' + suffix,
+          headers: { 'content-type': 'application/json' },
+          body: { definition: DEFINITION, strict: true },
+        },
+      ]);
+      expect(JSON.parse(output.stdout)).toEqual({ id: saved.id });
+    },
+  );
 
-    expect(output.stderr).toBe(`${JSON.stringify(error, null, 2)}\n`);
-    expect(output.stdout).toBe('');
-  });
+  it.each(['WORKFLOW_INVALID', 'WORKFLOW_WARNINGS'])(
+    'reports %s on stderr without a save receipt',
+    async (reason) => {
+      const error = {
+        error: {
+          code: 'INVALID',
+          reason,
+          message: 'Workflow not saved.',
+          issues: [{ code: 'no-start', message: 'Missing start node.' }],
+        },
+      };
+      const { io, output } = setup({
+        stdin: '{"canShip":"yes"}',
+        respond: () => json(error, 422),
+      });
+
+      expect(await run(['workflow', 'save'], io)).toBe(1);
+
+      expect(output.stderr).toBe(`${JSON.stringify(error, null, 2)}\n`);
+      expect(output.stdout).toBe('');
+    },
+  );
 
   it('exits with 1 if standard input is not JSON', async () => {
     const { io, calls, output } = setup({ stdin: '{ name: Review' });
@@ -875,6 +908,10 @@ describe('workflow assistant discovery', () => {
       outcome: 'done',
       result: 'draft',
     });
+    expect(delivery.input.properties.audience).toMatchObject({
+      enum: ['team', 'customers'],
+      default: 'customers',
+    });
     expect(delivery.edges).toEqual([
       { from: 'collect', to: 'draft' },
       { from: 'draft', to: 'check' },
@@ -966,8 +1003,11 @@ describe('workflow assistant discovery', () => {
   );
 
   it.each([
+    ['workflow summary', 'triggers', 'connections'],
     ['workflow validate', 'without saving', 'permissions'],
     ['workflow save', 'replaces', 'Resuming'],
+    ['workflow save', 'input.properties.<field>.default', 'ui.manualText'],
+    ['workflow schema', '"default":5', 'manual form only'],
     ['profile save', 'values', 'secrets'],
     ['agents', 'models[].id', 'permissionModes[].id'],
     ['agents', 'models[].efforts', 'CLI default'],
@@ -1250,6 +1290,12 @@ describe('returns usage error', () => {
     { name: 'missing workflow ID for trigger', argv: ['trigger'] },
     { name: 'missing task ID outside a node', argv: ['task'] },
     { name: 'missing workflow subcommand', argv: ['workflow'] },
+    { name: 'missing workflow summary ID', argv: ['workflow', 'summary'] },
+    {
+      name: 'workflow summary flag',
+      argv: ['workflow', 'validate', '--summary'],
+    },
+    { name: 'workflow strict flag', argv: ['workflow', 'save', '--strict'] },
     { name: 'extra argument after workflow ID', argv: ['workflow', 'w', 'x'] },
     {
       name: 'extra argument to workflow schema',

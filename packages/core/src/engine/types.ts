@@ -20,12 +20,18 @@ export interface RequestOrigin {
   chat?: string;
 }
 
+export interface WorkflowSaveOptions extends RequestOrigin {
+  strict?: boolean;
+}
+
 export interface ChatApi {
+  isReviewing(chat: string): boolean;
   /** Ordered by most recent changes. */
   listChats(): Api.ChatRecord[];
   getChat(id: string): Api.ChatRecord;
   getChatEvents(id: string, after?: number): Promise<Api.ChatEvent[]>;
   createChat(request: Api.CreateChatRequest, uploads?: readonly Upload[]): Promise<Api.ChatRecord>;
+  setChatPermission(id: string, permission: string): Promise<Api.ChatRecord>;
   sendChatMessage(id: string, request: Api.ChatMessageRequest, uploads?: readonly Upload[]): Promise<Api.ChatRecord>;
   /** `path` is relative to the conversation workspace. */
   getChatFile(id: string, path: string): Promise<WorkspaceFile>;
@@ -52,12 +58,17 @@ export interface PluginApi {
 }
 
 export interface WorkflowApi {
+  reviewWorkflow(id: string, origin?: RequestOrigin): Promise<Api.WorkflowReview>;
   listWorkflows(): Promise<Api.WorkflowSummary[]>;
   getWorkflow(id: string): Promise<Api.WorkflowDetail>;
   getWorkflowSource(id: string): Promise<{ id: string; source: string }>;
   validateWorkflow(definition: unknown): Promise<Api.ValidationResult>;
-  createWorkflow(id: string | undefined, definition: unknown, origin?: RequestOrigin): Promise<Api.WorkflowDetail>;
-  updateWorkflow(id: string, definition: unknown, origin?: RequestOrigin): Promise<Api.WorkflowDetail>;
+  createWorkflow(
+    id: string | undefined,
+    definition: unknown,
+    options?: WorkflowSaveOptions,
+  ): Promise<Api.WorkflowDetail>;
+  updateWorkflow(id: string, definition: unknown, options?: WorkflowSaveOptions): Promise<Api.WorkflowDetail>;
   getWorkflowSchema(): Api.JsonSchema;
   deleteTaskHistory(workflow: string, taskIds: readonly string[]): Promise<void>;
   deleteWorkflow(id: string): Promise<void>;

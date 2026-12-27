@@ -78,7 +78,10 @@ function Detail({
   const { plugins } = useCatalog();
   const triggers = useWorkflowTriggers({ workflowId: id, definition, plugins, errors: detail?.errors });
   const tasks = useTasks({ workflow: id });
-  const activity = useMemo(() => tasks.data && groupWorkflowTasks(tasks.data), [tasks.data]);
+  const activity = useMemo(
+    () => tasks.data && groupWorkflowTasks(tasks.data, detail?.revision),
+    [tasks.data, detail?.revision],
+  );
   const located = useMemo(
     () => (detail ? locateIssues(detail, detail.definition, plugins.inputSchema) : []),
     [detail, plugins],

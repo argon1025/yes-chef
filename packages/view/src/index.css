@@ -358,6 +358,33 @@
     outline-offset: 1px;
   }
 
+  /* One shared offset moves both highlights exactly one perimeter per cycle. */
+  .w-border-glow {
+    @apply pointer-events-none absolute overflow-visible;
+    inset: -0.5px;
+    width: calc(100% + 1px);
+    height: calc(100% + 1px);
+    filter: drop-shadow(0 0 3px --alpha(var(--glow-color) / 85%))
+      drop-shadow(0 0 7px --alpha(var(--glow-color) / 55%));
+    animation: w-orbit 3.5s linear infinite;
+  }
+  .w-border-glow g:last-child {
+    --glow-color: var(--glow-secondary);
+  }
+  .w-border-glow rect {
+    rx: calc(var(--glow-radius, var(--radius-w-lg)) - 0.5px);
+    stroke: var(--glow-color);
+    stroke-opacity: 0.125;
+  }
+  .w-border-glow rect:nth-child(-n + 6) {
+    stroke: var(--glow-trail, var(--glow-color));
+    stroke-opacity: 0.065;
+  }
+  .w-border-glow rect:nth-last-child(-n + 3) {
+    stroke: color-mix(in srgb, var(--glow-color), white 28%);
+    stroke-opacity: 0.32;
+  }
+
   /* Display. */
   .w-chip {
     @apply inline-flex h-5.5 shrink-0 items-center gap-[5px] rounded-w-sm border border-w-line px-[7px] py-0;
@@ -668,6 +695,12 @@
 
   .md th {
     @apply font-medium text-w-fg-2;
+  }
+}
+
+@keyframes w-orbit {
+  to {
+    stroke-dashoffset: -100;
   }
 }
 

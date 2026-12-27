@@ -66,9 +66,19 @@ export function modelIssue(info: AgentCatalog, model: string, effort?: string) {
     return diagnostic('unsupported-effort', `Model ${model} does not support effort "${effort}".`, { model, effort });
 }
 
-export function agentIssues({ agent, model, effort }: AgentSettings, context: ValidateContext): RuleIssue[] {
+export function agentIssues(
+  { agent, model, effort, permission }: AgentSettings,
+  context: ValidateContext,
+): RuleIssue[] {
   if (!context.agents.includes(agent))
     return [warning('unknown-agent', `Unregistered agent: ${agent}`, ['agent'], { agent })];
+  if (permission !== undefined && context.permissionModes?.(agent)?.every((mode) => mode.id !== permission))
+    return [
+      error('unsupported-permission', `Unsupported permission "${permission}" for ${agent}.`, ['permission'], {
+        agent,
+        permission,
+      }),
+    ];
   const info = context.agentInfo?.get(agent);
   if (!info) return [];
   if (info.error !== undefined || !info.models.length)

@@ -48,6 +48,7 @@ export function createEngine(deps: EngineDeps): Engine {
   const { validateWorkflow, requireValid, ...definitions } = createDefinitions({
     getWorkflow,
     agentIds: agents.ids,
+    permissionModes: runtime.permissionModes,
     agentInfo: runtime.agentInfo,
     pluginRules: plugins.pluginRules,
     validate,
@@ -62,7 +63,7 @@ export function createEngine(deps: EngineDeps): Engine {
     slots: new Semaphore(() => getConfig().maxConcurrentAgents),
     live: new Map<string, Live>(),
   };
-  const triggers = { ...ctx, ...definitions, lists: deps.lists };
+  const triggers = { ...ctx, ...definitions, lists: deps.lists, workflows: deps.workflows };
   const lists = createLists(
     { ...services, listTasks: () => tasks.list(), pluginSource: plugins.pluginSource },
     (workflow, trigger, selection) => callTrigger(triggers, workflow, { caller: 'schedule', trigger, selection }),
@@ -82,6 +83,7 @@ export function createEngine(deps: EngineDeps): Engine {
     {
       signal,
       removeCron: schedules.remove,
+      beginWorkflowReview: chats.beginWorkflowReview,
       async onRemoved(id) {
         schedules.forget(id);
         // The workflow was already removed. Its deletion cannot be retried.

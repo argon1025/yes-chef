@@ -60,6 +60,7 @@ export function definitionOf(
   const nodes = patch.nodes ?? [];
   return {
     version: 1,
+    ui: { icon: { name: 'workflow', color: 'grey' } },
     name: 'Test',
     triggers: [{ id: 't1', on: 'manual' }],
     start: nodes[0]?.id ?? '',

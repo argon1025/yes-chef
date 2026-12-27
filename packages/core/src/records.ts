@@ -133,6 +133,10 @@ export interface TaskRecord extends Snapshot {
   workflow: string;
   /** Sum of tokens reported by agent sessions. Absent when no usage was reported. */
   totalTokens?: number;
+  /** Definition revision captured under the workflow lock at task creation. */
+  workflowRevision?: number;
+  /** Latest invitation to review the workflow. Null if no qualifying activity, absent in legacy records. */
+  improvementAt?: string | null;
   trigger: {
     id: string;
     on: TriggerOn;

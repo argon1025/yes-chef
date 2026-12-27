@@ -9,6 +9,25 @@
 .jsonjoy.w-schema-structure > .grow {
   overflow: visible;
 }
+/* The builder resets native controls inside its slots. Match the other constraint inputs. */
+.jsonjoy.w-schema-structure .w-schema-default {
+  @apply mt-4 min-w-0 border-t border-w-line pt-3 pb-1;
+}
+.jsonjoy.w-schema-structure .w-input {
+  @apply w-full rounded-md border border-w-line-2 bg-w-raised px-3 text-sm focus:border-w-blue focus:shadow-(--w-focus-ring);
+}
+.jsonjoy.w-schema-structure textarea.w-input {
+  @apply py-1.5;
+}
+.jsonjoy.w-schema-structure select.w-input {
+  @apply appearance-none pr-8;
+}
+.jsonjoy.w-schema-structure .w-label {
+  @apply text-sm font-medium text-w-fg;
+}
+.jsonjoy.w-schema-structure .w-input[aria-invalid='true'] {
+  @apply border-w-red;
+}
 .jsonjoy.w-schema-structure,
 .jsonjoy.fixed {
   /* The required status and background for property types are adjusted to match the workflow skin. */

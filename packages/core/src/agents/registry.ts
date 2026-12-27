@@ -48,6 +48,15 @@ export function registerAgents(adapters: readonly AgentAdapter[], signal: AbortS
   }
   return {
     ids: [...byId.keys()],
+    // Local permission choices are available even before model discovery.
+    permissionModes(id: string) {
+      try {
+        return byId.get(id)?.permissionModes();
+      } catch {
+        // Discovery reports adapter failures. Do not reject an ID against an unavailable catalog.
+        return undefined;
+      }
+    },
     get: (id: string) => byId.get(id),
     last,
     // Scheduled runs and CLI requests can start before the UI ever lists agents.

@@ -15,7 +15,8 @@ import type { CreateTaskRequest } from '../contracts.js';
 import type { EngineDeps } from '../ports.js';
 import type { Upload } from '../../records.js';
 
-type TriggerContext = TaskContext & WorkflowExecution & { lists: Pick<EngineDeps['lists'], 'get'> };
+type TriggerContext = TaskContext &
+  WorkflowExecution & { lists: Pick<EngineDeps['lists'], 'get'>; workflows: Pick<EngineDeps['workflows'], 'revision'> };
 
 type TriggerRequest =
   | ({ caller: 'ui'; uploads?: readonly Upload[] } & CreateTaskRequest)
@@ -135,6 +136,8 @@ async function prepareTask(ctx: TriggerContext, workflow: string, request: Trigg
     trigger: defined({ id: trigger.id, on: trigger.on, selection }),
     input,
     status: 'queued',
+    workflowRevision: await ctx.workflows.revision(workflow),
+    improvementAt: null,
     current: null,
     createdAt: now,
     updatedAt: now,

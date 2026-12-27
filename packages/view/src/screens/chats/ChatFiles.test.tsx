@@ -2,6 +2,7 @@ import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it } from 'vitest';
 import { createQueryClient } from '../../api';
+import { Markdown } from '../../conversation/Markdown';
 import { SentFiles } from '../../conversation';
 import { stubFetch } from '../../test/fetch';
 import { renderWithClient } from '../../test/query';
@@ -65,3 +66,55 @@ it('offers a download for files the browser cannot show', async () => {
   expect(dialog.getByText(/미리 볼 수 없습니다/)).toBeInTheDocument();
   expect(dialog.getByRole('link')).toHaveAttribute('download', 'data.bin');
 });
+
+function renderLink(href: string) {
+  renderWithClient(
+    <ChatFiles chat="c1">
+      <Markdown
+        text={'[Read draft](' + href + ') [Web](https://example.org/)'}
+      />
+    </ChatFiles>,
+    createQueryClient(),
+  );
+}
+
+it('previews a linked workspace file in its own chat and keeps web links external', async () => {
+  const path = 'reports/초안 1.txt';
+  const url =
+    '/api/chats/c1/workspace/file?path=' +
+    encodeURIComponent(path).replace('%20', '+');
+  const requests = stubFetch({
+    ['HEAD ' + url]: new Response(null, {
+      headers: {
+        'Content-Type': 'text/plain; charset=utf-8',
+        'Content-Length': '5',
+      },
+    }),
+    ['GET ' + url]: new Response('Draft'),
+  });
+  renderLink('./reports/초안%201.txt');
+  expect(screen.getByRole('link', { name: 'Web' })).toHaveAttribute(
+    'target',
+    '_blank',
+  );
+  expect(requests).toHaveLength(0);
+  await userEvent.click(screen.getByRole('button', { name: 'Read draft' }));
+  const dialog = within(screen.getByRole('dialog', { name: '초안 1.txt' }));
+  expect(await dialog.findByText('Draft')).toBeVisible();
+  expect(dialog.getByRole('link')).toHaveAttribute('href', url + '&download=1');
+  expect(requests.map((r) => r.method)).toEqual(['HEAD', 'GET']);
+});
+it.each(['../outside.txt', '%2e%2e/out.txt', '/abs.txt', './missing.txt'])(
+  'keeps unavailable workspace target %s inside the app',
+  async (href) => {
+    const requests = stubFetch();
+    renderLink(href);
+    await userEvent.click(screen.getByRole('button', { name: 'Read draft' }));
+    const dialog = within(screen.getByRole('dialog'));
+    expect(
+      (await dialog.findAllByText('이 대화에서 파일을 열 수 없습니다.')).length,
+    ).toBeGreaterThan(0);
+    expect(dialog.queryByRole('link')).toBeNull();
+    expect(requests).toHaveLength(href === './missing.txt' ? 1 : 0);
+  },
+);

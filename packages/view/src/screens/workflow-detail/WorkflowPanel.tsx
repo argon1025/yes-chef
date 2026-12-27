@@ -4,6 +4,7 @@ import { useT } from '../../i18n';
 import { Link, navigate, type TaskList } from '../../router';
 import { Icons, useEscape } from '../../ui';
 import { WorkflowIcon } from '../../workflow/WorkflowIcon';
+import { useImprovement } from './useImprovement';
 import type { WorkflowActivity } from './tasks';
 
 interface Props {
@@ -33,6 +34,7 @@ export function WorkflowPanel({
 }: Props) {
   const t = useT();
   const panelId = useId();
+  const improvement = useImprovement(id, activity?.improvementAt);
   // Mount the list on first use, then keep its search and scroll position across toggles.
   const [panel, setPanel] = useState({ list, node, task, expanded: list ? true : undefined });
   const open = !!task || !!panel.expanded;
@@ -98,7 +100,7 @@ export function WorkflowPanel({
     <div className="wd-panel">
       <header ref={header} className="wd-header">
         <div className="wd-identity">
-          <WorkflowIcon icon={definition?.ui?.icon} size={32} />
+          <WorkflowIcon icon={definition?.ui.icon} size={32} />
           {task ? (
             <Link to={{ name: 'workflow', id }} title={name} className="wd-title w-focus hover:underline">
               {title}
@@ -108,7 +110,9 @@ export function WorkflowPanel({
               {title}
             </h1>
           )}
+          {definition && improvement.toggle}
         </div>
+        {definition && improvement.notice}
         {definition && (
           <div className="wd-actions">
             {triggerControl}

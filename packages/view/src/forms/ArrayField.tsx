@@ -9,6 +9,7 @@ import { readItems, type ArrayItems } from './schema';
  */
 export function ArrayField({
   label,
+  labelAction,
   items,
   rows,
   onChange,
@@ -20,6 +21,7 @@ export function ArrayField({
   id,
 }: {
   label: string;
+  labelAction?: ReactNode;
   items: ArrayItems;
   rows: string[] | undefined;
   onChange(rows: string[] | undefined): void;
@@ -47,7 +49,13 @@ export function ArrayField({
       aria-describedby={hint ? base + '-hint' : undefined}
       className="flex min-w-0 flex-col gap-2"
     >
-      <legend className={hideLabel ? 'sr-only' : 'w-label mb-1.5'}>{label}</legend>
+      <legend className={hideLabel || labelAction ? 'sr-only' : 'w-label mb-1.5'}>{label}</legend>
+      {labelAction && (
+        <div className="flex flex-wrap items-center justify-between gap-x-2">
+          <span className="w-label">{label}</span>
+          {labelAction}
+        </div>
+      )}
       {list.map((text, i) => {
         const common = {
           id: base + i,

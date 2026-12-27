@@ -7,7 +7,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from 'react';
-import { Bold, Code, Eye, Heading2, Italic, List, Pencil, TextQuote } from 'lucide-react';
+import { Bold, Code, Eye, Heading2, Italic, List, Pencil, TextQuote, Type } from 'lucide-react';
 import { useT } from '../i18n';
 import { Button, IconButton } from './Button';
 
@@ -62,6 +62,7 @@ export type MarkdownEditorProps = Omit<ComponentProps<'textarea'>, 'value' | 'on
   onChange(text: string): void;
   renderPreview(text: string): ReactNode;
   toolbarEnd?: ReactNode;
+  compactTools?: boolean;
 };
 
 export function MarkdownEditor({
@@ -72,12 +73,14 @@ export function MarkdownEditor({
   className,
   renderPreview,
   toolbarEnd,
+  compactTools,
   ...attrs
 }: MarkdownEditorProps) {
   const t = useT();
   const input = useRef<HTMLTextAreaElement>(null);
   useImperativeHandle(ref, () => input.current!, []);
   const [preview, setPreview] = useState<string>();
+  const [expanded, setExpanded] = useState(false);
   const showing = preview !== undefined;
   // A sent message, a new run or an inserted suggestion can replace the draft from outside.
   if (showing && preview !== value) setPreview(undefined);
@@ -104,7 +107,7 @@ export function MarkdownEditor({
   }
 
   return (
-    <div className="min-w-0">
+    <div className={compactTools ? 'relative min-w-0' : 'min-w-0'}>
       <textarea
         {...attrs}
         className={className}
@@ -119,7 +122,22 @@ export function MarkdownEditor({
           {renderPreview(preview)}
         </div>
       )}
+      {compactTools && !showing && !value.includes('\n') && (
+        <IconButton
+          className="absolute top-1 right-1 size-7"
+          label={t('markdown.tools')}
+          aria-expanded={expanded}
+          disabled={attrs.disabled}
+          onClick={() => {
+            setExpanded(!expanded);
+            input.current?.focus();
+          }}
+        >
+          <Type size={15} />
+        </IconButton>
+      )}
       <div
+        hidden={compactTools && !expanded && !showing && !value.includes('\n')}
         role="group"
         aria-label={t('markdown.tools')}
         className="flex flex-wrap items-center gap-0.5 border-t border-w-line px-1.5 py-1"

@@ -1,3 +1,4 @@
+import { DEFAULT_WORKFLOW_ICON } from '@yes-chef/workflow';
 import type { Translate } from '../../i18n';
 import type * as Api from '@yes-chef/core/api';
 import { INPUT_REF, type NodeChoice } from '../../workflow';
@@ -5,6 +6,7 @@ import { INPUT_REF, type NodeChoice } from '../../workflow';
 export function newDefinition(random: () => number = Math.random): Api.WorkflowDefinition {
   return {
     version: 1,
+    ui: { icon: { ...DEFAULT_WORKFLOW_ICON } },
     name: '',
     triggers: [{ id: newTriggerId([], random), on: 'manual' }],
     start: '',

@@ -1,4 +1,4 @@
-import { propertySchema } from '../json-schema.js';
+import { inputDefaultProblems, propertySchema } from '../json-schema.js';
 import { defined } from '../json.js';
 import {
   textAnswer,
@@ -236,6 +236,21 @@ export const validateWorkflow: ValidateWorkflow = (input, context) => {
   const graph = new WorkflowGraph(definition);
   const plugins = new Map(context.pluginNodes.map((p) => [p.use, p]));
   checkGraph(graph, collect);
+  if (!context.stored) {
+    if (definition.input) {
+      for (const detail of inputDefaultProblems(definition.input)) {
+        const key = detail.params?.path;
+        const path = Array.isArray(key) ? key.join('.') : '';
+        collect(
+          error('input-default', `Invalid default for input${path ? '.' + path : ''}: ${detail.message}`, ['input'], {
+            detail,
+          }),
+        );
+      }
+    } else if (definition.ui.manualText !== undefined && !definition.ui.manualText.trim()) {
+      collect(error('manual-text-blank', 'Enter a non-blank default or clear it.', ['input']));
+    }
+  }
   for (const [id, group] of Map.groupBy(definition.triggers, (t) => t.id)) {
     if (group.length > 1) collect(error('duplicate-id', `Multiple triggers share ID ${id}.`), undefined, id);
   }

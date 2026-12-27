@@ -967,6 +967,7 @@ describe('WorkflowGraph edits a task', () => {
 
       const next = onChange.mock.lastCall?.[0] as WorkflowDefinition;
       expect(next.ui).toEqual({
+        icon: { name: 'workflow', color: 'grey' },
         start: {
           x: -STEP - Math.round(40 / zoom),
           y: Math.round(60 / zoom),
@@ -1035,7 +1036,10 @@ describe('keeps node positions in WorkflowGraph', () => {
       { x: STEP * 2, y: NODE_HEIGHT + ROW_GAP },
     ]);
     // The start block is positioned at the far left in automatic layout, to the left of the first node.
-    expect(pinned.ui).toEqual({ start: { x: -STEP, y: 0 } });
+    expect(pinned.ui).toEqual({
+      icon: { name: 'workflow', color: 'grey' },
+      start: { x: -STEP, y: 0 },
+    });
     expect(REVIEW.nodes[0]!.ui).toBeUndefined();
   });
 
@@ -1049,7 +1053,10 @@ describe('keeps node positions in WorkflowGraph', () => {
         ],
         edges: edges('a>b'),
       }),
-      ui: { start: { x: 900, y: 900 } },
+      ui: {
+        icon: { name: 'workflow', color: 'grey' },
+        start: { x: 900, y: 900 },
+      },
     };
     await draw(<Host initial={scattered} editable onChange={onChange} />);
 
@@ -1060,7 +1067,10 @@ describe('keeps node positions in WorkflowGraph', () => {
       { x: 0, y: 0 },
       { x: STEP, y: 0 },
     ]);
-    expect(next.ui).toEqual({ start: { x: -STEP, y: 0 } });
+    expect(next.ui).toEqual({
+      icon: { name: 'workflow', color: 'grey' },
+      start: { x: -STEP, y: 0 },
+    });
   });
 
   it('read-only has no align button', async () => {

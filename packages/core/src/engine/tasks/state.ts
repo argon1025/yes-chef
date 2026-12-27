@@ -1,3 +1,4 @@
+import { failedStep } from '../../records/improvement.js';
 import { join } from 'node:path';
 import { CoreError, diagnostic, type Diagnostic } from '../../errors.js';
 import { defined, type JsonValue } from '../../json.js';
@@ -122,6 +123,7 @@ export function setStatus(
   else task.reason = state.reason;
   if (error === undefined) delete task.error;
   else task.error = error;
+  if (failedStep(state)) task.improvementAt = ctx.now();
   saveTask(ctx, task);
   const awaitingAnswer = state.reason === 'approval' && task.current?.approval?.questions ? true : undefined;
   recordFor(ctx, task, defined({ kind: 'status', ...state, statusMemo: task.statusMemo, error, awaitingAnswer }));

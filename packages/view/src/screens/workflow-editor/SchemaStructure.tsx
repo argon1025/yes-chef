@@ -3,6 +3,7 @@ import { lazy, useState } from 'react';
 import { isObjectSchema, jsonText, parseJsonText, sameJson } from '../../json';
 import { useT } from '../../i18n';
 import { Button, RenderGuard, Textarea } from '../../ui';
+import { ProblemContext, useProblems } from '../../forms';
 import { OutputField } from './OutputField';
 import { Dialog } from '../../ui/Dialog';
 
@@ -13,6 +14,7 @@ interface Props {
   value: JsonSchema;
   isNew: boolean;
   outputs?: boolean;
+  manualDefaults?: boolean;
   onApply(value: JsonSchema): void;
   onCancel(): void;
 }
@@ -21,8 +23,9 @@ interface Props {
  * Nested properties and constraints are edited on wider screens. The original schema is preserved before
  * application.
  */
-export default function SchemaStructure({ label, value, onApply, onCancel, isNew, outputs }: Props) {
+export default function SchemaStructure({ label, value, onApply, onCancel, isNew, outputs, manualDefaults }: Props) {
   const t = useT();
+  const { report, count } = useProblems();
   const [raw, setRaw] = useState<string | null>(() => (isObjectSchema(value) ? null : jsonText(value)));
   const [{ steps, index }, setHistory] = useState({ steps: [value], index: 0 });
   const current = steps[index]!;
@@ -52,7 +55,11 @@ export default function SchemaStructure({ label, value, onApply, onCancel, isNew
       title={t('screen.editor.schemaEdit.builder', { label })}
       onClose={onCancel}
       actions={
-        <Button variant="quiet" onClick={switchMode} disabled={raw !== null && (!!error || !isObjectSchema(schema))}>
+        <Button
+          variant="quiet"
+          onClick={switchMode}
+          disabled={count > 0 || (raw !== null && (!!error || !isObjectSchema(schema)))}
+        >
           {t(raw === null ? 'screen.editor.schemaEdit.json' : 'screen.editor.schemaEdit.back')}
         </Button>
       }
@@ -74,7 +81,7 @@ export default function SchemaStructure({ label, value, onApply, onCancel, isNew
       }
       confirm={{
         label: t('action.apply'),
-        disabled: !!error || (!isNew && sameJson(schema, value)),
+        disabled: count > 0 || !!error || (!isNew && sameJson(schema, value)),
         onClick: () => onApply(schema),
       }}
     >
@@ -91,7 +98,9 @@ export default function SchemaStructure({ label, value, onApply, onCancel, isNew
         />
       ) : (
         <RenderGuard message={t('screen.editor.schemaEdit.fallback')}>
-          <SchemaFields value={current} onChange={change} />
+          <ProblemContext value={report}>
+            <SchemaFields value={current} onChange={change} manualDefaults={manualDefaults} />
+          </ProblemContext>
           {outputs && (
             <div className="mt-3">
               <OutputField schema={current} onChange={change} />

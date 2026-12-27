@@ -39,7 +39,7 @@ export abstract class Journal<
 
   protected abstract dirOf(record: R): string;
   protected abstract readRecord(saved: Record<string, unknown>, id: string, owner?: string): R | undefined;
-  protected readData?(dir: string): Promise<Data>;
+  protected readData?(dir: string, record: R): Promise<Data>;
   protected abstract folders(): Promise<{ dir: string; owner?: string }[]>;
 
   get skipped() {
@@ -63,7 +63,7 @@ export abstract class Journal<
           this.invalid.push(owner ? `${owner}/${id}` : id);
           continue;
         }
-        this.entries.set(id, { dir, record, data: await this.readData?.(dir), dirty: false, torn: false });
+        this.entries.set(id, { dir, record, data: await this.readData?.(dir, record), dirty: false, torn: false });
       }
     }
     // Guarantees creation order regardless of disk order. Subsequent creations are appended to the end of the Map.

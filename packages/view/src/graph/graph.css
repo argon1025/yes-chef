@@ -70,35 +70,21 @@
     color-mix(in srgb, var(--color-w-amber), var(--color-w-orange)),
     var(--color-w-amber)
   );
-  --yc-cycle: 1.9s;
 }
 .yc-node:has(.yc-node-below > *[data-signal='red']) {
   --yc-glow: var(--color-w-red);
-  --yc-cycle: 1.9s;
 }
 
-/* Glowing border around the entire node. Size and connection points are fixed, only brightness is adjustable */
-.yc-node:not([data-mark]):has(.yc-node-below > *[data-signal]) .yc-node-box {
-  border-color: --alpha(var(--yc-glow) / 72%);
-  &::after {
-    @apply pointer-events-none absolute -inset-px opacity-65;
-    content: '';
-    border-radius: inherit;
-    border: 1px solid var(--yc-glow);
-    box-shadow:
-      0 0 0 1px --alpha(var(--yc-glow) / 38%),
-      0 0 16px --alpha(var(--yc-glow) / 36%),
-      inset 0 0 12px --alpha(var(--yc-glow) / 12%);
-    animation: yc-glow var(--yc-cycle, 2.6s) ease-in-out infinite;
-  }
+/* Keep status colors and connection points fixed while the light travels around the rim. */
+.yc-node-box > .w-border-glow {
+  display: none;
 }
-@keyframes yc-glow {
-  0%,
-  100% {
-    opacity: 0.32;
-  }
-  50% {
-    opacity: 1;
+.yc-node:not([data-mark]):has(.yc-node-below > *[data-signal]) .yc-node-box {
+  --glow-color: var(--yc-glow);
+  --glow-secondary: --alpha(var(--yc-glow) / 55%);
+  border-color: --alpha(var(--yc-glow) / 48%);
+  & > .w-border-glow {
+    display: block;
   }
 }
 .yc-node[data-mark='warning'] .yc-node-box {

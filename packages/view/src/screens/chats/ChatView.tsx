@@ -8,6 +8,7 @@ import {
   useChatEvents,
   useInterruptChat,
   useSendChatMessage,
+  useSetChatPermission,
 } from '../../api';
 import { ChatFiles } from './ChatFiles';
 import { useT } from '../../i18n';
@@ -61,7 +62,7 @@ function Conversation({ chat }: { chat: ChatRecord }) {
   const approval = chat.status === 'approval' ? chat.approval : undefined;
   const waiting = chat.status === 'running' && waitingSince(events.data);
   const input = useChatInput(chat);
-  const target = chat.status !== 'approval' ? chatReply(events.data ?? [], chat.status === 'running') : undefined;
+  const target = chat.status !== 'approval' ? chatReply(events.data ?? []) : undefined;
   const { replyTo, question } = target ?? {};
   const onReply = useChoiceReply(question, (text, onError) => input.onSend({ text, replyTo }, undefined, onError));
   const rows = useMemo(
@@ -82,7 +83,7 @@ function Conversation({ chat }: { chat: ChatRecord }) {
         ) : rows.length === 0 ? (
           <p className="py-2 text-w-fg-3">{t('task.empty')}</p>
         ) : (
-          <ChatFiles chat={chat.id}>
+          <ChatFiles key={chat.id} chat={chat.id}>
             <ChatRows rows={rows} workflows={workflows.items} onReply={input.sending ? undefined : onReply} />
           </ChatFiles>
         )}
@@ -108,29 +109,27 @@ function ChatApproval({ chatId, approval }: { chatId: string; approval: PendingA
   return <ApprovalCard id={chatId} approval={approval} answer={useAnswerChatApproval()} />;
 }
 
-// Both the composer and choice replies use pending settings until the server accepts a message.
 function useChatInput(chat: ChatRecord) {
   const send = useSendChatMessage();
-  const [picked, setPicked] = useState<{ permission?: string; effort?: string }>({});
-  const permission = picked.permission ?? chat.permission ?? '';
-  const effort = picked.effort ?? chat.effort ?? '';
+  const savePermission = useSetChatPermission();
+  const [pickedEffort, setPickedEffort] = useState<string>();
+  const permission = chat.permission ?? '';
+  const effort = pickedEffort ?? chat.effort ?? '';
   return {
     selection: { model: chat.model, effort, permission },
-    onChange: (next: typeof picked) => setPicked((current) => ({ ...current, ...next })),
-    sending: send.isPending,
-    error: send.error,
+    onChange(next: { permission?: string; effort?: string }) {
+      if (next.permission !== undefined) savePermission.mutate({ id: chat.id, permission: next.permission });
+      if (next.effort !== undefined) setPickedEffort(next.effort);
+    },
+    sending: send.isPending || savePermission.isPending,
+    error: savePermission.error ?? send.error,
     onSend(message: ChatMessageRequest & { files?: readonly File[] }, onSent?: () => void, onError?: () => void) {
-      const request = {
-        id: chat.id,
-        ...message,
-        ...(permission !== (chat.permission ?? '') && { permission }),
-        ...(effort !== (chat.effort ?? '') && { effort }),
-      };
+      const request = { id: chat.id, ...message, ...(effort !== (chat.effort ?? '') && { effort }) };
       send.mutate(request, {
         onSuccess: () => {
           if (request.effort !== undefined) rememberEffort(chat.agent, chat.model, request.effort);
           onSent?.();
-          setPicked({});
+          setPickedEffort(undefined);
         },
         onError,
       });
@@ -160,6 +159,7 @@ function ExistingComposer({
       agentField={<FixedAgent name={agent?.name ?? chat.agent} />}
       agent={agent}
       fixedModel
+      permissionLocked={isBusy(chat.status)}
       {...input}
       optionHint={t('screen.chat.optionHint')}
       error={input.error ?? stop.error}

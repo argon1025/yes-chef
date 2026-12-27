@@ -2,8 +2,8 @@ import { serveStatic } from '@hono/node-server/serve-static';
 import { Hono } from 'hono';
 import type { EngineApi } from '../engine/types.js';
 import { registerConversationRoutes } from './conversation-routes.js';
-import { body, object } from './body.js';
-import { handleError, notFound } from './errors.js';
+import { body, object, originOf } from './body.js';
+import { apiError, handleError, notFound } from './errors.js';
 import { originGuard, type OriginGuardOptions } from './origin-guard.js';
 import { registerPluginRoutes } from './plugin-routes.js';
 import { registerStreamRoute } from './stream-route.js';
@@ -36,6 +36,19 @@ export function createApp(deps: AppDeps): Hono {
     });
   }
 
+  app.use('/api/*', async (c, next) => {
+    const chat = originOf(c)[0]?.chat;
+    if (chat && c.req.method !== 'GET' && c.req.path !== '/api/workflows/validate' && engine.isReviewing(chat)) {
+      return c.json(
+        apiError('FORBIDDEN', {
+          code: 'WORKFLOW_REVIEW_ONLY',
+          message: 'This review is read-only. Ask for approval before making changes in a later turn.',
+        }),
+        403,
+      );
+    }
+    await next();
+  });
   registerSystemRoutes(app, engine.system, deps.port);
   app.get('/api/config', (c) => c.json(engine.getConfig()));
   app.put('/api/config', async (c) => c.json(await engine.updateConfig(await body(c, object))));

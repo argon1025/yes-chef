@@ -266,7 +266,10 @@ describe('sets starting block position', () => {
   it('keeps the node at the position specified in ui.start', () => {
     const definition = {
       ...definitionOf({ nodes: [agent('a')] }),
-      ui: { start: { x: 30, y: -50 } },
+      ui: {
+        icon: { name: 'workflow', color: 'grey' },
+        start: { x: 30, y: -50 },
+      },
     };
 
     expect(

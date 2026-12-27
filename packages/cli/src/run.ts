@@ -1,6 +1,14 @@
 import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
-import type { ApiErrorCode, Failure, DoneRequest, JsonValue, PluginInfo, ValidationResult } from '@yes-chef/core/api';
+import type {
+  ApiErrorCode,
+  Failure,
+  DoneRequest,
+  JsonValue,
+  PluginInfo,
+  WorkflowDetail,
+  WorkflowIssues,
+} from '@yes-chef/core/api';
 import { buildConfig, nodeCli } from './build-config.generated.js';
 import { helpText } from './help.js';
 import { API_URL_ENV, CHAT_HEADER, CHAT_ID_ENV, RUN_ID_ENV } from './constants.js';
@@ -45,6 +53,7 @@ const options = {
   history: { type: 'boolean' },
   summary: { type: 'boolean' },
   raw: { type: 'boolean' },
+  review: { type: 'boolean' },
 } as const;
 function parse(argv: string[]) {
   // Bind literal IDs to their options before parseArgs interprets a leading dash as another flag.
@@ -65,7 +74,7 @@ interface Request {
   path: string;
   method?: 'GET' | 'POST' | 'PUT';
   body?: unknown;
-  validate?: boolean;
+  workflow?: 'validate' | 'save' | 'summary';
   plugins?: PluginQuery;
 }
 interface Args {
@@ -181,16 +190,38 @@ function save(path: string, id: string | undefined, body: unknown): Request {
   return id === undefined ? { method: 'POST', path, body } : { method: 'PUT', path: `${path}/${segment(id)}`, body };
 }
 
+function workflowSummary({ id, definition }: WorkflowDetail) {
+  const { name, taskMode, triggers, start, nodes, edges } = definition;
+  return {
+    id,
+    name,
+    taskMode,
+    triggers: triggers.map(({ id, on }) => ({ id, on })),
+    start,
+    nodes: nodes.map(({ id, name, type }) => ({ id, name, type })),
+    edges,
+  };
+}
+
 function editor(command: 'workflow' | 'profile'): Command {
   return {
     max: 2,
-    flags: command === 'workflow' ? ['raw'] : [],
+    flags: command === 'workflow' ? ['raw', 'review'] : [],
     async request({ io, args: [word, id], values }) {
       if (command === 'workflow') {
         if (word === undefined) return usage(io, 'workflow requires a workflow ID or a subcommand');
+        if (values.review) {
+          if (values.raw || id !== undefined)
+            return usage(io, 'workflow --review takes one workflow ID and no other options');
+          return { path: `workflows/${segment(word)}/review` };
+        }
         if (values.raw) {
           if (id !== undefined) return usage(io, 'workflow --raw takes one workflow ID');
           return { path: `workflows/${segment(word)}/source` };
+        }
+        if (word === 'summary') {
+          if (!id) return usage(io, 'workflow summary requires a workflow ID');
+          return { path: `workflows/${segment(id)}`, workflow: 'summary' };
         }
         if (word !== 'save' && id !== undefined) return usage(io, `unexpected argument: ${id}`);
         if (word === 'schema') return { path: 'workflow-schema' };
@@ -222,10 +253,9 @@ function editor(command: 'workflow' | 'profile'): Command {
         // keeps tokens out of the model and the conversation log.
         return save('profiles', id, { ...value, withoutSecrets: true });
       }
-      const body = { definition: value };
-      return word === 'validate'
-        ? { method: 'POST', path: 'workflows/validate', body, validate: true }
-        : save('workflows', id, body);
+      if (word === 'validate')
+        return { method: 'POST', path: 'workflows/validate', body: { definition: value }, workflow: 'validate' };
+      return { ...save('workflows', id, { definition: value, strict: true }), workflow: 'save' };
     },
   };
 }
@@ -305,7 +335,7 @@ export async function run(argv: string[], io: Io): Promise<number> {
   return typeof request === 'number' ? request : call(io, request);
 }
 
-async function call(io: Io, { method = 'GET', path, body, validate, plugins }: Request) {
+async function call(io: Io, { method = 'GET', path, body, workflow, plugins }: Request) {
   const base = (io.env[API_URL_ENV] || `http://127.0.0.1:${io.readConfigPort() ?? buildConfig.apiPort}`).replace(
     /\/+$/,
     '',
@@ -342,22 +372,31 @@ async function call(io: Io, { method = 'GET', path, body, validate, plugins }: R
     });
   }
   let result: unknown;
+  let exit = 0;
   try {
     result = JSON.parse(text);
-    if (response.ok && (plugins?.summary || plugins?.selector !== undefined)) {
+    if (!response.ok) {
+      const error = (result as { error?: Failure } | null)?.error;
+      if (typeof error?.code !== 'string' || typeof error.reason !== 'string' || typeof error.message !== 'string')
+        return invalidResponse();
+      return fail(io, error);
+    }
+    if (workflow === 'validate') {
+      const { errors, warnings } = result as WorkflowIssues;
+      if (!Array.isArray(errors) || !Array.isArray(warnings)) return invalidResponse();
+      result = { errors, warnings };
+      if (errors.length) exit = 1;
+    } else if (workflow) {
+      const detail = result as WorkflowDetail;
+      if (typeof detail.id !== 'string' || !detail.id) return invalidResponse();
+      result = workflow === 'save' ? { id: detail.id } : workflowSummary(detail);
+    } else if (plugins?.summary || plugins?.selector !== undefined) {
       if (!Array.isArray(result)) return invalidResponse();
       result = selectPlugins(result, plugins);
     }
   } catch {
     return invalidResponse();
   }
-  if (!response.ok) {
-    const error = (result as { error?: Failure } | null)?.error;
-    if (typeof error?.code !== 'string' || typeof error.reason !== 'string' || typeof error.message !== 'string')
-      return invalidResponse();
-    return fail(io, error);
-  }
   io.stdout(pretty(result));
-  const errors = (result as ValidationResult | null)?.errors;
-  return validate && Array.isArray(errors) && errors.length ? 1 : 0;
+  return exit;
 }

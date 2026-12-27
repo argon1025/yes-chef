@@ -1,13 +1,17 @@
 import { Ajv, type ErrorObject } from 'ajv';
 import { diagnostic, errorMessage, type Diagnostic } from './errors.js';
-import { FILE_KIND, fileSchema, isFileSchema } from '@yes-chef/workflow';
+import { FILE_KIND, fileSchema, isFileSchema, schemaFields } from '@yes-chef/workflow';
 import { sameValue, isObject, pointerParts, type JsonSchema } from './json.js';
 
 // Custom schemas accumulate over time if Ajv cache is shared. Password is a secret field.
+function validator() {
+  return new Ajv({ allErrors: true, strict: false, ownProperties: true }).addFormat('password', true);
+}
+
 function compile(schema: unknown) {
   if (!isObject(schema)) return 'schema must be an object';
   try {
-    return new Ajv({ allErrors: true, strict: false, ownProperties: true }).addFormat('password', true).compile(schema);
+    return validator().compile(schema);
   } catch (error) {
     return errorMessage(error);
   }
@@ -74,18 +78,25 @@ export function checkOutputSchema(schema: unknown): string | null {
 }
 
 // Keep the JSON pointer and the constraint, never the failing value or Ajv's entire params object.
-function valueIssue({ keyword, instancePath, params, message }: ErrorObject, value: unknown): Diagnostic {
+function valueIssue(
+  { keyword, instancePath, params, message }: ErrorObject,
+  value: unknown,
+  prefix: string[] = [],
+): Diagnostic {
   const text = `${instancePath || '(root)'} ${message ?? 'is invalid'}`;
-  const path = pointerParts(instancePath).map((key) => {
-    // A property named "0" and an array index have identical JSON pointers.
-    if (Array.isArray(value)) {
-      const index = Number(key);
-      value = value[index];
-      return index;
-    }
-    value = isObject(value) ? value[key] : undefined;
-    return key;
-  });
+  const path = [
+    ...prefix,
+    ...pointerParts(instancePath).map((key) => {
+      // A property named "0" and an array index have identical JSON pointers.
+      if (Array.isArray(value)) {
+        const index = Number(key);
+        value = value[index];
+        return index;
+      }
+      value = isObject(value) ? value[key] : undefined;
+      return key;
+    }),
+  ];
   switch (keyword) {
     case 'type':
       return diagnostic('value-type', text, { path, types: Array.isArray(params.type) ? params.type : [params.type] });
@@ -133,6 +144,36 @@ export function validateValue(schema: JsonSchema, value: unknown): Diagnostic[] 
     return [diagnostic('schema-invalid', 'Invalid schema: ' + validate, { detail: validate })];
   if (validate(value)) return [];
   return (validate.errors ?? []).map((error) => valueIssue(error, value));
+}
+
+/** Check each explicit default against its own schema. A sibling may still require manual input. */
+export function inputDefaultProblems(schema: JsonSchema): Diagnostic[] {
+  const problems: Diagnostic[] = [];
+  let ajv: Ajv | undefined;
+  function visit(field: JsonSchema, path: string[], pointer: string, required: boolean) {
+    const value = field.default;
+    if (value !== undefined) {
+      // Resolve local references against the original document, including for nested properties.
+      ajv ??= validator().addSchema(schema, 'manual-input');
+      const check = ajv.getSchema('manual-input#' + pointer);
+      if (check && !check(value)) {
+        for (const item of check.errors ?? []) problems.push(valueIssue(item, value, path));
+      } else if (required && typeof value === 'string' && !value.trim() && !Array.isArray(field.enum)) {
+        problems.push(diagnostic('value-required', 'Enter a non-blank value.', { path }));
+      }
+    }
+    for (const [key, sub] of schemaFields(field)) {
+      const part = encodeURIComponent(key.replaceAll('~', '~0').replaceAll('/', '~1'));
+      visit(
+        sub,
+        [...path, key],
+        pointer + '/properties/' + part,
+        Array.isArray(field.required) && field.required.includes(key),
+      );
+    }
+  }
+  visit(schema, [], '', true);
+  return problems;
 }
 
 export function propertySchema(schema: JsonSchema | undefined, key: string): JsonSchema | undefined {

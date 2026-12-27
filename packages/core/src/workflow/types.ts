@@ -10,10 +10,13 @@ export interface Issue extends Diagnostic {
   trigger?: string;
 }
 
-export interface ValidationResult {
-  definition: WorkflowDefinition | null;
+export interface WorkflowIssues {
   errors: Issue[];
   warnings: Issue[];
+}
+
+export interface ValidationResult extends WorkflowIssues {
+  definition: WorkflowDefinition | null;
 }
 
 interface PluginShape {
@@ -43,7 +46,10 @@ export interface AgentCatalog {
 }
 
 export interface ValidateContext {
+  /** Previously saved form defaults must not block loading or starting a workflow. */
+  stored?: boolean;
   agents: string[];
+  permissionModes?(agent: string): readonly { id: string }[] | undefined;
   /** Validate against the last query result without calling the adapter on save. */
   agentInfo?: ReadonlyMap<string, AgentCatalog>;
   pluginNodes: PluginNodeShape[];
@@ -72,6 +78,8 @@ export interface WorkflowRepo {
   get(id: string): Promise<StoredWorkflow | null>;
   /** Explicit recovery read, even if JSON parsing or schema validation fails. */
   getSource(id: string): Promise<string | null>;
+  /** Last write of the definition, independent of changes to task files in the same directory. */
+  revision(id: string): Promise<number>;
   save(id: string, definition: WorkflowDefinition): Promise<void>;
   remove(id: string): Promise<void>;
 }

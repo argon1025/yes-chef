@@ -1,3 +1,4 @@
+import { choiceList } from './choices';
 import type { ChatEvent, TaskEvent } from '@yes-chef/core/api';
 
 export type EventOf<K extends TaskEvent['kind']> = Extract<TaskEvent, { kind: K }>;
@@ -64,8 +65,9 @@ export function buildTimeline(
   return { groups, question };
 }
 
-/** Match the server's last-message check while letting an in-flight progress update follow a question. */
-export function chatReply(events: readonly ChatEvent[], running: boolean) {
+/** Keep the latest unanswered choices in this turn, even if the agent adds an explanation afterwards.
+ * The reply must still refer to the latest text for the server's freshness check. */
+export function chatReply(events: readonly ChatEvent[]) {
   let replyTo: number | undefined;
   for (let i = events.length - 1; i >= 0; i--) {
     const event = events[i]!;
@@ -73,8 +75,7 @@ export function chatReply(events: readonly ChatEvent[], running: boolean) {
     if (event.kind === 'turn-end' && event.ok && replyTo === undefined) continue;
     if (event.kind !== 'text') return;
     replyTo ??= event.seq;
-    if (running && progress(event)) continue;
-    return { replyTo, question: event.seq };
+    if (choiceList(event.text)) return { replyTo, question: event.seq };
   }
 }
 

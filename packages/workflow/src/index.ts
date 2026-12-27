@@ -7,3 +7,4 @@ export * from './review.ts';
 export * from './files.ts';
 export * from './loops.ts';
 export * from './identifiers.ts';
+export * from './icons.ts';

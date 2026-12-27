@@ -10,7 +10,7 @@ import type { Notification } from '../nodes/types.js';
 import type { PluginMeta, ProfileDetailDef } from '../plugins/types.js';
 import type { ChatEvent, ChatRecord, RunRecord, TaskEvent, TaskLast, TaskRecord } from '../records.js';
 import type { ListItem, TriggerDefinition, WorkflowDefinition, WorkflowUi } from '@yes-chef/workflow';
-import type { Issue, PluginNodeShape, PluginSourceShape } from '../workflow/types.js';
+import type { WorkflowIssues, PluginNodeShape, PluginSourceShape } from '../workflow/types.js';
 import type { JsonSchema, JsonValue } from '../json.js';
 
 export type {
@@ -101,7 +101,14 @@ export type {
   TriggerDefinition,
   ListItem,
 } from '@yes-chef/workflow';
-export type { Issue, ValidationResult, PluginNodeShape, PluginSourceShape, ProfileRef } from '../workflow/types.js';
+export type {
+  Issue,
+  WorkflowIssues,
+  ValidationResult,
+  PluginNodeShape,
+  PluginSourceShape,
+  ProfileRef,
+} from '../workflow/types.js';
 
 export interface PluginFolder {
   path: string;
@@ -160,11 +167,21 @@ export interface WorkflowSummary {
   counts: { active: number; attention: number; finished: number };
 }
 
-export interface WorkflowDetail {
+export interface WorkflowDetail extends WorkflowIssues {
   id: string;
+  /** Modification time of the saved workflow.json in milliseconds, including fractional precision. */
+  revision?: number;
   definition: WorkflowDefinition;
-  errors: Issue[];
-  warnings: Issue[];
+}
+
+export interface WorkflowReview extends WorkflowDetail {
+  /** Only tasks created against the current revision are included. */
+  totalTasks: number;
+  priorTasks: number;
+  sample: (Pick<
+    TaskRecord,
+    'id' | 'status' | 'reason' | 'createdAt' | 'updatedAt' | 'totalTokens' | 'costUsd' | 'improvementAt'
+  > & { trigger: TaskRecord['trigger']['on'] })[];
 }
 
 export interface CreateTaskRequest {

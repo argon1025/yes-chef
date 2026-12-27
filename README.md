@@ -35,6 +35,12 @@ Review several pull requests in parallel. Open a task from the sidebar to check 
 
 In **History**, each row shows the outcome, finish time, and duration. When the agent reports token usage, the number on the right shows the task total (`12.3k` means about 12,300 tokens).
 
+A review suggestion opens above the run and edit buttons when you send an extra instruction during a run, rerun a node, request a second revision in the same loop, or encounter a failed step. Starting a task or answering a question does not count. The icon stays hidden until there is qualifying activity. After dismissing the suggestion, select ✨ beside the title to expand it again. It reopens automatically on the next qualifying event. Saving the workflow hides the previous suggestion and icon. Earlier tasks stay in History. Only tasks started on the saved revision can prompt a new review.
+
+**Find improvements in run history →** opens an editable draft with the workflow selected. Agent usage starts when you send it. Asking the assistant to improve a named workflow starts the same review. Once the assistant fetches the review, the server blocks saves and runs from that chat for the rest of the turn.
+
+The assistant favors small edits that preserve behavior. For a split or a change to triggers, inputs, outputs, or approvals, it asks whether to edit the original or add a separate workflow unless you already chose. Choosing a destination still requires separate approval to save.
+
 ![Three pull requests at different stages of the same workflow](docs/assets/readme/workflow-tasks.png)
 
 ![Live PR reviews, messages for each step, and test results from a completed task](docs/assets/readme/workflow-live.gif)
@@ -65,6 +71,12 @@ After Claude implements a fix and Codex reviews it, Claude can resume the origin
 <summary><strong>Triggers</strong> · Direct input, list selection, Cron, and CLI</summary>
 
 A workflow can have multiple triggers. Each trigger uses one method. **Run now** lists manual input and list selection triggers by node name.
+
+In the start block, enter default text or expand a JSON property in the structure editor to set its default. For a field with options, add the options first and then choose one as the default. Edit a prefilled value in the manual form to show **Restore default** for that field.
+
+When a trigger supplies multiple items, **Per item** creates a separate task for each. **Batch** passes all items to a single task as an array. Each manual submission counts as one item, including multiline text and JSON arrays.
+
+When registering a workflow with `yes-chef workflow save < workflow.json`, put defaults on individual fields under `input.properties`, for example `"limit": {"type": "integer", "default": 5}`. Leave numbers and booleans unquoted. For plain text, omit `input` and set `ui.manualText`. Cron and `yes-chef trigger` use the input supplied at run time.
 
 Cron nodes show the last and next runs. Hover over a run to see how many tasks it created or why it failed. You can skip the next run, pause for a set period, or pause until you resume.
 
@@ -133,6 +145,20 @@ Select a **Reasoning effort** level supported by the model in assistant chats, w
 When Codex requests approval for an MCP tool call, review the tool and its arguments in the chat or task and select **Allow** or **Deny**. Each decision applies only to that call. List refreshes run without an interactive prompt and decline requests that need approval.
 
 Mermaid code blocks appear as diagrams in conversations. Workflow diagrams with step types use the editor’s node cards and colors. Use **View source** or **View diagram** next to **Copy code** to switch views. Both views copy the same Mermaid source.
+
+The assistant asks one question at a time, starting with the decision that most affects the design. It skips permissions and destinations you already specified. When a live test would help, it proposes the input and expected effects and proceeds within your approval. Relative file links in replies open in the chat preview.
+
+Validation and saving require `ui.icon.name` and `ui.icon.color`. See `yes-chef workflow schema` for supported values. Older workflows and task plans without icons use the default icon on read.
+
+| CLI command                                   | Output                                                          |
+| --------------------------------------------- | --------------------------------------------------------------- |
+| `yes-chef workflow summary <id>`              | Triggers, start node, nodes and connections                     |
+| `yes-chef workflow <id> --review`             | Current definition and summary of recent runs                   |
+| `yes-chef workflow <id>`                      | Full definition and validation results                          |
+| `yes-chef workflow validate < workflow.json`  | Errors and warnings without saving                              |
+| `yes-chef workflow save [id] < workflow.json` | Validates and saves in one call, returning only `{ "id": "…" }` |
+
+CLI saves stop before writing on any error or warning. Unsupported permission IDs for a registered agent are validation errors. A task agent receives top-level input fields rendered directly in its prompt once, with remaining fields in the automatic input section.
 
 Run `yes-chef help workflow` for examples of approval and revision loops, separate preparation and delivery steps, conditional routing, and processing items individually or as a batch.
 

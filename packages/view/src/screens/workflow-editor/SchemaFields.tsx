@@ -1,10 +1,82 @@
-import type { JsonSchema } from '@yes-chef/core/api';
+import type { JsonSchema, JsonValue } from '@yes-chef/core/api';
 import { SchemaFieldsEditor, type JsonSchema as EditorSchema } from 'jsonjoy-builder';
 import 'jsonjoy-builder/styles.css';
-import { useRef, useState, type FocusEvent } from 'react';
+import { Children, Fragment, isValidElement, useRef, useState, type FocusEvent, type ReactNode } from 'react';
+import { JsonControl } from '../../forms';
+import { schemaField } from '../../forms/schema';
 import { useLanguage, useT } from '../../i18n';
+import { isRecord, setProperty } from '../../json';
+import { Button, Textarea } from '../../ui';
+import { fitsKind, valueKind } from './value';
 import { schemaLabels } from './schema-labels';
 import './schema-structure.css';
+
+interface PropertyEditor {
+  schema: JsonSchema;
+  schemaKey: string;
+  onChange(schema: JsonSchema): void;
+}
+
+// JSONJoy passes the type editor inside a fragment to FieldBody. Use that editor's update
+// callback so nested fields, renames and undo all edit the same schema.
+function ManualFieldBody({ children }: { children: ReactNode }) {
+  const t = useT();
+  const body =
+    isValidElement<{ children: ReactNode }>(children) && children.type === Fragment
+      ? children.props.children
+      : children;
+  const editor = Children.toArray(body).find(
+    (child) =>
+      isValidElement<PropertyEditor>(child) &&
+      isRecord(child.props.schema) &&
+      typeof child.props.onChange === 'function',
+  );
+  if (!isValidElement<PropertyEditor>(editor)) return children;
+  const { schema, schemaKey, onChange } = editor.props;
+  const { kind, options, label } = schemaField(schemaKey, schema, false);
+  if (kind === 'password' || (schema.type === 'object' && schema.default === undefined)) return children;
+  const value = schema.default as JsonValue | undefined;
+  const name = t('screen.editor.defaultValue');
+  const change = (next?: JsonValue) => onChange(setProperty<unknown>(schema, 'default', next));
+  const invalid = value !== undefined && !fitsKind(valueKind(schema), schema, value);
+  return (
+    <>
+      {children}
+      <div className="w-schema-default" role="group" aria-label={label}>
+        {kind === 'string' ? (
+          <Textarea
+            label={name}
+            rows={1}
+            style={{ minHeight: 36, fieldSizing: 'content' }}
+            placeholder={t('screen.editor.defaultPlaceholder')}
+            value={typeof value === 'string' ? value : ''}
+            onChange={(event) => change(event.target.value || undefined)}
+          />
+        ) : (
+          <JsonControl
+            kind={kind}
+            label={name}
+            value={value}
+            onChange={change}
+            options={options}
+            selectBoolean
+            rows={2}
+          />
+        )}
+        {invalid && (
+          <div role="alert" className="w-field-error flex items-center gap-2">
+            {t('screen.editor.invalidDefault')}
+            <Button variant="quiet" onClick={() => change()}>
+              {t('action.delete')}
+            </Button>
+          </div>
+        )}
+      </div>
+    </>
+  );
+}
+
+const manualRegistry = { slots: { FieldBody: ManualFieldBody } };
 
 // JSONJoy overwrites existing keys when property names overlap. It rejects changes if the count does not increase
 // on addition or decreases upon name editing.
@@ -45,9 +117,11 @@ function restoreFocus({ currentTarget, target, relatedTarget }: FocusEvent<HTMLD
 export default function SchemaFields({
   value: current,
   onChange: change,
+  manualDefaults,
 }: {
   value: JsonSchema;
   onChange(next: JsonSchema): void;
+  manualDefaults?: boolean;
 }) {
   const t = useT();
   const language = useLanguage();
@@ -75,7 +149,9 @@ export default function SchemaFields({
   };
   return (
     <div>
-      <p className="w-hint mb-3">{t('screen.editor.schemaEdit.expandHint')}</p>
+      <p className="w-hint mb-3">
+        {t(manualDefaults ? 'screen.editor.schemaEdit.manualHint' : 'screen.editor.schemaEdit.expandHint')}
+      </p>
       {duplicateAt === current ? (
         <p role="alert" className="w-field-error mb-3">
           {t('screen.editor.schemaEdit.duplicate')}
@@ -93,6 +169,7 @@ export default function SchemaFields({
         onKeyDown={resetEdit}
       >
         <SchemaFieldsEditor
+          registry={manualDefaults ? manualRegistry : undefined}
           value={current as EditorSchema}
           className="w-schema-structure"
           onChange={updateFields}

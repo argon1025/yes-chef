@@ -586,7 +586,7 @@ describe('individual trigger and start block', () => {
     expect(cardHeight(single)).toBeGreaterThan(NODE_HEIGHT);
     const batch = startCard(definitionOf({ input, taskMode: 'batch' }), t);
     expect(batch.sections[0]?.rows).toEqual([{ value: '객체 배열' }]);
-    expect(batch.subtitle).toBe('호출당 작업 1개');
+    expect(batch.subtitle).toBe('모두 묶어 작업 1개');
     expect(startCard(definitionOf({}), t).sections[0]?.rows).toEqual([
       { value: '텍스트' },
     ]);

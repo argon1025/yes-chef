@@ -1226,6 +1226,48 @@ describe('handles string template prompt for agent node', () => {
     });
   });
 
+  it('does not repeat direct input fields or discard sibling fields, literal dotted keys or nested objects', async () => {
+    await open(
+      workflow(
+        [
+          agentNode('n1', {
+            prompt: {
+              template: 'Read {{input.body}} {{input.a.b}} {{input.user.name}}',
+            },
+          }),
+        ],
+        { input: { type: 'object' } },
+      ),
+    );
+    const input = {
+      body: 'unique draft',
+      'a.b': 'literal',
+      user: { name: 'Dana', id: 7 },
+      flag: false,
+      count: 0,
+      extra: null,
+    };
+    const id = await trigger(input);
+    expect(t.adapter.last.sent).toEqual([
+      prompts.nodeStart({
+        prompt: 'Read unique draft literal Dana',
+        input: { user: input.user, flag: false, count: 0, extra: null },
+      }),
+    ]);
+    expect(t.task(id).input).toEqual(input);
+  });
+
+  it('omits an empty input section when the template renders all fields', async () => {
+    await open(
+      workflow(
+        [agentNode('n1', { prompt: { template: 'Read {{input.body}}' } })],
+        { input: { type: 'object' } },
+      ),
+    );
+    await trigger({ body: 'draft' });
+    expect(t.adapter.last.sent).toEqual(['Read draft']);
+  });
+
   it('keeps the full context when a template uses a single property', async () => {
     await open(
       workflow([
@@ -1459,6 +1501,40 @@ describe('tracks progress', () => {
     expect(t.task(id)).toMatchObject({
       current: { node: 'n1' },
       progress: { done: 0, total: 3 },
+    });
+  });
+
+  it('invites a review only after the second repeat of the same loop, including after completion', async () => {
+    await open(
+      workflow([agentNode('draft'), reviewNode(), agentNode('send')], {
+        edges: [
+          { from: 'draft', to: 'check' },
+          { from: 'check', to: 'send' },
+          { from: 'check', to: 'draft', repeat: { session: 'new' } },
+        ],
+      }),
+    );
+    const id = await trigger();
+    for (const instruction of ['One change', 'One more']) {
+      await finishAgent();
+      expect(t.task(id).improvementAt).toBeNull();
+      await t.engine.submitReview(id, t.task(id).current!.run, {
+        action: 'repeat',
+        input: { instruction },
+      });
+      await t.engine.idle();
+    }
+    const signal = t.task(id).improvementAt;
+    expect(signal).toBeTruthy();
+    await finishAgent();
+    await t.engine.submitReview(id, t.task(id).current!.run, {
+      action: 'finish',
+    });
+    await t.engine.idle();
+    await finishAgent();
+    expect(t.task(id)).toMatchObject({
+      status: 'finished',
+      improvementAt: signal,
     });
   });
 

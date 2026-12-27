@@ -5,6 +5,7 @@ import {
   readFile,
   rm,
   symlink,
+  utimes,
   writeFile,
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -29,6 +30,7 @@ afterEach(async () => {
 
 const definition = (name = 'Review'): WorkflowDefinition => ({
   version: 1,
+  ui: { icon: { name: 'workflow', color: 'grey' } },
   name,
   triggers: [{ id: 't1', on: 'manual' }],
   start: 'n1',
@@ -60,6 +62,28 @@ async function seed(id: string, content: unknown): Promise<void> {
 }
 
 describe('createWorkflowRepo: list', () => {
+  it('supplies the old visual defaults only on read, preserving the raw file and start position', async () => {
+    const repo = createWorkflowRepo(dir);
+    const start = { x: 30, y: 50 };
+    const legacy = { ...definition(), ui: { start } };
+    await seed('old', legacy);
+    await seed('plain', { ...definition(), ui: undefined });
+    await seed('custom', {
+      ...definition(),
+      ui: { icon: { name: 'other', color: 'green' } },
+    });
+    expect((await repo.get('plain'))?.definition).toEqual(definition());
+    expect((await repo.get('old'))?.definition?.ui).toEqual({
+      ...definition().ui,
+      start,
+    });
+    expect((await repo.get('custom'))?.definition?.ui.icon).toEqual({
+      name: 'workflow',
+      color: 'green',
+    });
+    expect(await repo.getSource('old')).toBe(JSON.stringify(legacy));
+  });
+
   it('keeps extra trigger fields available for repair without rewriting the file or accepting invalid types', async () => {
     const original = {
       ...definition(),
@@ -230,6 +254,19 @@ describe('createWorkflowRepo: getSource', () => {
 });
 
 describe('createWorkflowRepo: save', () => {
+  it('identifies a revision by the definition file across restarts and ignores activity in shared files', async () => {
+    const repo = createWorkflowRepo(dir);
+    await repo.save('review', definition());
+    const saved = new Date('2026-01-01T00:00:00Z');
+    await utimes(file('review'), saved, saved);
+    const before = await repo.revision('review');
+    await writeFile(path.join(dir, 'review', 'shared', 'note'), 'One');
+    expect(await createWorkflowRepo(dir).revision('review')).toBe(before);
+    await repo.save('review', definition('Edited'));
+    expect(await repo.revision('review')).not.toBe(before);
+    await expect(repo.revision('../review')).rejects.toThrow(/Workflow ID/);
+  });
+
   it('creates folder and writes with two spaces and line ending', async () => {
     await createWorkflowRepo(dir).save('review', definition());
 
@@ -274,7 +311,10 @@ describe('createWorkflowRepo: save', () => {
           ui: { x: 0, y: 0 },
         },
       ],
-      ui: { start: { x: -360, y: 0 } },
+      ui: {
+        icon: { name: 'workflow', color: 'grey' },
+        start: { x: -360, y: 0 },
+      },
     };
 
     await repo.save('review', placed);

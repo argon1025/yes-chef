@@ -95,6 +95,7 @@ export function workflow(
 ): WorkflowDefinition {
   return {
     version: 1,
+    ui: { icon: { name: 'workflow', color: 'grey' } },
     name: 'Test workflow',
     triggers: [{ id: 'manual', on: 'manual' }],
     start: nodes[0]?.id ?? 'n1',

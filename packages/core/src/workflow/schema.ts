@@ -2,6 +2,9 @@ import { diagnostic, type Diagnostic } from '../errors.js';
 import { Ajv, type ErrorObject } from 'ajv';
 import { checkSchema, checkOutputSchema } from '../json-schema.js';
 import {
+  workflowIcon,
+  WORKFLOW_ICON_NAMES,
+  WORKFLOW_COLORS,
   ID_PATTERN,
   USE_PATTERN,
   BUILTIN_REFS,
@@ -13,7 +16,7 @@ import {
   type WorkflowDefinition,
 } from '@yes-chef/workflow';
 import { type Issue } from './types.js';
-import { pointerParts, type JsonSchema } from '../json.js';
+import { isObject, pointerParts, type JsonSchema } from '../json.js';
 
 type Schema = Record<string, unknown>;
 
@@ -126,8 +129,16 @@ const inputs = (schema: Schema) => ({ type: 'object', additionalProperties: sche
 const outputSchema = {
   ...jsonSchema,
   description:
-    'Use a JSON schema for the result. Mark each file object as in the example. Producers supply path and optional name. The engine assigns the file ID.',
-  examples: [{ type: 'object', properties: { images: { type: 'array', items: fileSchema() } }, required: ['images'] }],
+    'Mark each file object as in the example. Producers supply path and optional name. The engine assigns the file ID.',
+  examples: [
+    {
+      type: 'object',
+      properties: {
+        images: { type: 'array', title: 'Images', description: 'Final images in display order.', items: fileSchema() },
+      },
+      required: ['images'],
+    },
+  ],
 };
 const node = union('type', {
   agent: object({ ...base, ...agent, prompt, session, output: outputSchema }, [
@@ -198,7 +209,13 @@ const trigger = object(
     },
     ui: point,
     cron: { ...string, description: 'Schedule in the local time zone of the running app.' },
-    from: { type: 'object', if: jsonSchema, then: from },
+    from: {
+      type: 'object',
+      description:
+        'Omit input and inputs to use each item’s data unchanged. To map it, use "input":"item.key" or "inputs":{"issue":"item.key"}.',
+      if: jsonSchema,
+      then: from,
+    },
     each: {
       enum: ['new', 'all'],
       description:
@@ -215,7 +232,10 @@ export const definitionSchema: JsonSchema = field(
     {
       version: { const: WORKFLOW_VERSION },
       name: string,
-      input: jsonSchema,
+      input: {
+        ...jsonSchema,
+        description: 'JSON Schema for each input. Set default on a property to prefill it in the manual form only.',
+      },
       taskMode: {
         enum: ['each', 'batch'],
         description:
@@ -225,9 +245,16 @@ export const definitionSchema: JsonSchema = field(
       start: string,
       nodes: array(node),
       edges: array(edge),
-      ui: object({ start: point, icon: object({ name: id, color: id }) }, []),
+      ui: object(
+        {
+          start: point,
+          icon: object({ name: { enum: WORKFLOW_ICON_NAMES }, color: { enum: WORKFLOW_COLORS } }),
+          manualText: { type: 'string', description: 'Initial text for the manual form when input is omitted.' },
+        },
+        ['icon'],
+      ),
     },
-    ['version', 'name', 'triggers', 'start', 'nodes', 'edges'],
+    ['version', 'name', 'triggers', 'start', 'nodes', 'edges', 'ui'],
   ),
   (keyword) =>
     keyword === 'type' ? diagnostic('workflow-type', 'The workflow definition must be an object.') : undefined,
@@ -329,6 +356,19 @@ function readable(input: unknown, mode: ReadMode): input is WorkflowDefinition {
       (problem) => problem.keyword === 'additionalProperties' && /^\/triggers\/\d+$/.test(problem.instancePath),
     )
   );
+}
+
+// Only files already on disk may omit the icon or use an old symbol or color.
+// Keep the same visual fallback for workflow files and saved task plans.
+export function parseStoredDefinition(input: unknown, mode: ReadMode = 'strict') {
+  if (isObject(input) && (input.ui === undefined || isObject(input.ui))) {
+    const ui = input.ui ?? {};
+    const icon = ui.icon;
+    if (icon === undefined || (isObject(icon) && typeof icon.name === 'string' && typeof icon.color === 'string')) {
+      input = { ...input, ui: { ...ui, icon: { ...icon, ...workflowIcon(icon) } } };
+    }
+  }
+  return parseDefinition(input, mode);
 }
 
 export function parseDefinition(

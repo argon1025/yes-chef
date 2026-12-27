@@ -1,3 +1,4 @@
+import { DEFAULT_WORKFLOW_ICON } from '@yes-chef/workflow';
 import type { WorkflowUi } from '@yes-chef/core/api';
 import { useId, useState } from 'react';
 import { useT } from '../../i18n';
@@ -7,7 +8,7 @@ import { Dialog } from '../../ui/Dialog';
 import './icon-picker.css';
 
 interface Props {
-  icon?: WorkflowUi['icon'];
+  icon: WorkflowUi['icon'];
   onChange(icon: WorkflowUi['icon']): void;
 }
 
@@ -53,7 +54,7 @@ export function IconPicker({ icon, onChange }: Props) {
           </span>
         }
         footer={
-          <Button variant="quiet" className="mr-auto" onClick={() => setDraft(undefined)}>
+          <Button variant="quiet" className="mr-auto" onClick={() => setDraft(DEFAULT_WORKFLOW_ICON)}>
             {t('workflowIcon.reset')}
           </Button>
         }

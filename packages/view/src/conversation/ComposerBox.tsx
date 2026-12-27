@@ -13,7 +13,11 @@ interface ComposerBoxProps {
 export function ComposerBox({ compact, editor, children, onPaste, footer }: ComposerBoxProps) {
   return (
     <div
-      className={cx('w-composer-box relative', compact !== undefined && 'td-composer')}
+      className={cx(
+        'relative',
+        (editor || compact !== undefined) && 'w-composer-box',
+        compact !== undefined && 'td-composer',
+      )}
       data-compact={compact || undefined}
       onPaste={onPaste}
     >

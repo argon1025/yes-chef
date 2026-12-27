@@ -11,7 +11,7 @@ import {
   type ReactNode,
 } from 'react';
 import { useT } from '../i18n';
-import { IconButton, Icons, type MarkdownEditor } from '../ui';
+import { Button, IconButton, Icons, type MarkdownEditor } from '../ui';
 import { ComposerBox } from './ComposerBox';
 import { ConversationLayout } from './ConversationLayout';
 import { droppedFiles, pastedFiles } from './message';
@@ -93,14 +93,29 @@ export function AttachmentInput({
   }
   const picker = (
     <>
-      <IconButton
-        className="size-6.5 rounded-w-sm"
-        label={t('attachment.add')}
-        disabled={disabled}
-        onClick={() => input.current?.click()}
-      >
-        <Icons.Paperclip size={15} />
-      </IconButton>
+      {editor ? (
+        <IconButton
+          className="size-6.5 rounded-w-sm"
+          label={t('attachment.add')}
+          disabled={disabled}
+          onClick={() => input.current?.click()}
+        >
+          <Icons.Paperclip size={15} />
+        </IconButton>
+      ) : (
+        <Button
+          className="h-10 w-full border border-dashed border-w-line-2 bg-w-sunken"
+          variant="quiet"
+          disabled={disabled}
+          onClick={() => input.current?.click()}
+        >
+          <Icons.Paperclip size={15} />
+          {t('attachment.add')}
+          <span aria-hidden="true" className="w-hint">
+            {t('attachment.dragHint')}
+          </span>
+        </Button>
+      )}
       <input
         ref={input}
         type="file"
@@ -142,7 +157,10 @@ export function AttachmentInput({
         </div>
       )}
       {files.length > 0 && (
-        <ul aria-label={t('attachment.list')} className="col-span-full flex flex-wrap gap-1.5 px-2.5 pt-2.5">
+        <ul
+          aria-label={t('attachment.list')}
+          className={editor ? 'col-span-full flex flex-wrap gap-1.5 px-2.5 pt-2.5' : 'mb-3 flex flex-wrap gap-1.5'}
+        >
           {files.map((file, index) => (
             <li
               key={index}
@@ -174,8 +192,8 @@ export function AttachmentInput({
       )}
       {!editor && (
         <>
-          <div className="flex flex-col gap-3.5 p-3">{children}</div>
-          <div className="flex justify-end border-t border-w-line px-1.5 py-1">{picker}</div>
+          <div className="flex min-w-0 flex-col gap-4">{children}</div>
+          <div className="mt-4 flex">{picker}</div>
         </>
       )}
     </ComposerBox>

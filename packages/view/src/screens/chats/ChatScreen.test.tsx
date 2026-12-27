@@ -264,6 +264,27 @@ describe('workflow assistant: new conversation', () => {
     expect(box()).toHaveValue('');
   });
 
+  it('loads an editable, unsent improvement request and submits an ordinary chat only on send', async () => {
+    setup({
+      hash: '#/chats?improve=dev',
+      chats: [],
+      handlers: { 'POST /api/chats': chat() },
+    });
+    await screen.findByRole('button', { name: 'Development 선택 해제' });
+    expect(box()).toHaveValue(
+      '이 워크플로의 실행 기록을 살펴보고, 더 편하고 효율적으로 사용할 수 있는 방법이 있는지 검토해 줘.',
+    );
+    await userEvent.clear(box());
+    await userEvent.type(box(), 'Review the handoff');
+    expect(sent('POST', '/api/chats')).toEqual([]);
+    await userEvent.click(sendButton());
+    await waitFor(() => expect(sent('POST', '/api/chats')).toHaveLength(1));
+    expect(sent('POST', '/api/chats')[0]?.body).toMatchObject({
+      text: 'Review the handoff',
+      workflows: ['dev'],
+    });
+  });
+
   it('prefills a removable workflow and editable repair prompt, sending only after model selection and submit', async () => {
     setup({
       hash: '#/chats?repair=dev',
@@ -528,7 +549,7 @@ describe('workflow assistant: new conversation', () => {
     ).toBeNull();
     expect(
       screen.getByRole('combobox', { name: '권한 모드' }),
-    ).toHaveDisplayValue('기본 권한 모드');
+    ).toHaveDisplayValue('Safe · 기본 권한 모드');
     expect(screen.getByRole('option', { name: /Gemini/ })).toBeDisabled();
   });
 
@@ -724,6 +745,11 @@ describe('workflow assistant: input field', () => {
       agents: [WITH_EFFORT],
       chats: [chat({ model: 'sonnet', effort: 'high' })],
       handlers: {
+        'POST /api/chats/c-1/permission': chat({
+          model: 'sonnet',
+          effort: 'high',
+          permission: 'plan',
+        }),
         'POST /api/chats/c-1/message': chat({
           model: 'sonnet',
           permission: 'plan',
@@ -746,45 +772,44 @@ describe('workflow assistant: input field', () => {
     await waitFor(() =>
       expect(
         sent('POST', '/api/chats/c-1/message').map((request) => request.body),
-      ).toEqual([
-        { text: 'First', effort: '', permission: 'plan' },
-        { text: 'Second' },
-      ]),
+      ).toEqual([{ text: 'First', effort: '' }, { text: 'Second' }]),
     );
   });
 
-  it('keeps the original model fixed and only sends updated permission mode', async () => {
+  it.each(['running', 'approval'] as const)(
+    'locks permission while %s',
+    async (status) => {
+      setup({ hash: '#/chats/c-1', chats: [chat({ status })] });
+      await screen.findByRole('option', { name: 'Plan' });
+      expect(
+        screen.getByRole('combobox', { name: '권한 모드' }),
+      ).toBeDisabled();
+    },
+  );
+
+  it('keeps the model fixed and saves permission immediately without a message', async () => {
     setup({
       hash: '#/chats/c-1',
       chats: [chat({ model: 'opus' })],
       handlers: {
-        'POST /api/chats/c-1/message': ({ body }: FakeRequest) => {
-          const sentOptions = body as { permission?: string };
-          return chat({
-            model: 'opus',
-            permission: sentOptions.permission,
-            updatedAt: '2026-12-11T00:00:05.000Z',
-          });
-        },
+        'POST /api/chats/c-1/permission': chat({
+          model: 'opus',
+          permission: 'plan',
+          updatedAt: '2026-12-11T00:00:05.000Z',
+        }),
       },
     });
-    const model = await screen.findByRole('combobox', { name: '모델' });
-    await waitFor(() => expect(model).toHaveValue('opus'));
-
+    await screen.findByRole('option', { name: 'Plan' });
+    const model = screen.getByRole('combobox', { name: '모델' });
+    expect(model).toHaveValue('opus');
     expect(model).toBeDisabled();
-    await userEvent.selectOptions(
-      screen.getByRole('combobox', { name: '권한 모드' }),
-      'plan',
-    );
-    await send('First');
-    await waitFor(() => expect(box()).toHaveValue(''));
-    await send('Second');
-
-    await waitFor(() =>
-      expect(
-        sent('POST', '/api/chats/c-1/message').map((request) => request.body),
-      ).toEqual([{ text: 'First', permission: 'plan' }, { text: 'Second' }]),
-    );
+    const permission = screen.getByRole('combobox', { name: '권한 모드' });
+    await userEvent.selectOptions(permission, 'plan');
+    await waitFor(() => expect(permission).toHaveValue('plan'));
+    expect(sent('POST', '/api/chats/c-1/permission')[0]?.body).toEqual({
+      permission: 'plan',
+    });
+    expect(sent('POST', '/api/chats/c-1/message')).toEqual([]);
   });
 
   it('+ attaches the target workflow as a chip and removes it with ×, then sends with ID and clears the chip', async () => {
@@ -981,6 +1006,40 @@ describe('workflow assistant: record', () => {
       expect(sent('POST', messageUrl)[0]?.body).toEqual({
         text: 'Table',
         replyTo: 2,
+      }),
+    );
+  });
+
+  it('lets the user supply a destination alongside another choice in a single reply', async () => {
+    const questions = chatEvent(2, {
+      kind: 'text',
+      text: 'Which access?\n- Read only\n- Write\n\nWhich channel?\n- Default\n- Another channel',
+    });
+    await openWith(
+      [
+        questions,
+        chatEvent(3, {
+          kind: 'text',
+          text: '**Proposal**\nSettings are still unchanged.',
+        }),
+        chatEvent(4, { kind: 'turn-end', ok: true }),
+      ],
+      { handlers: answerRoute },
+    );
+    await userEvent.click(
+      await screen.findByRole('radio', { name: 'Read only' }),
+    );
+    await userEvent.click(
+      screen.getByRole('radio', { name: 'Another channel' }),
+    );
+    const inputs = screen.getAllByRole('textbox', { name: '직접 입력' });
+    await userEvent.type(inputs[1]!, 'CTEST4567');
+    expect(sent('POST', messageUrl)).toHaveLength(0);
+    await userEvent.click(screen.getByRole('button', { name: '답변 보내기' }));
+    await waitFor(() =>
+      expect(sent('POST', messageUrl)[0]?.body).toEqual({
+        text: 'Read only\nCTEST4567',
+        replyTo: 3,
       }),
     );
   });
