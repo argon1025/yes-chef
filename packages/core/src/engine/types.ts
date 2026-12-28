@@ -24,8 +24,11 @@ export interface WorkflowSaveOptions extends RequestOrigin {
   strict?: boolean;
 }
 
+/** A review is read-only. Each import step permits only the creation operations unlocked so far. */
+export type ChatRestriction = 'review' | 'inspect' | 'create-profile' | 'create-workflow';
+
 export interface ChatApi {
-  isReviewing(chat: string): boolean;
+  chatRestriction(chat: string): ChatRestriction | undefined;
   /** Ordered by most recent changes. */
   listChats(): Api.ChatRecord[];
   getChat(id: string): Api.ChatRecord;
@@ -55,6 +58,12 @@ export interface PluginApi {
   updateProfile(id: string, request: Api.UpdateProfileRequest, origin?: RequestOrigin): Promise<Api.ProfileInfo>;
   runProfileAction(id: string, action: string): Promise<Api.CommandAck>;
   deleteProfile(id: string): Promise<void>;
+}
+
+export interface SharingApi {
+  shareWorkflow(id: string, description?: string): Promise<Api.WorkflowShare>;
+  inspectWorkflow(share: unknown, language?: Api.Language): Promise<Api.WorkflowInspection>;
+  inspectAttachment(chat: string, filename: string): Promise<Api.WorkflowInspection>;
 }
 
 export interface WorkflowApi {
@@ -108,7 +117,7 @@ export interface ConversationApi extends ChatApi {
   declareAsk(run: string): Promise<Api.CommandAck>;
 }
 
-export interface EngineApi extends PluginApi, WorkflowApi, TriggerApi, ConversationApi {
+export interface EngineApi extends PluginApi, WorkflowApi, SharingApi, TriggerApi, ConversationApi {
   readonly system: SystemApi;
   getConfig(): Api.AppConfig;
   updateConfig(patch: Partial<Api.AppConfig>): Promise<Api.AppConfig>;

@@ -110,6 +110,10 @@ export const deleteProfile = (id: string) => request<void>('DELETE', profilePath
 export const listWorkflows = () => request<Api.WorkflowSummary[]>('GET', '/api/workflows');
 export const createWorkflow = (body: Api.SaveWorkflowRequest) =>
   request<Api.WorkflowDetail>('POST', '/api/workflows', body);
+export const shareWorkflow = ({ id, description }: { id: string; description?: string }) =>
+  request<Api.WorkflowShare>('POST', workflowPath(id) + '/share', { description });
+export const inspectWorkflow = ({ share, language }: { share: unknown; language: Api.Language }) =>
+  request<Api.WorkflowInspection>('POST', '/api/workflows/inspect', { share, language });
 export const validateWorkflow = (definition: unknown) =>
   request<Api.ValidationResult>('POST', '/api/workflows/validate', { definition });
 export const getWorkflow = (id: string) => request<Api.WorkflowDetail>('GET', workflowPath(id));

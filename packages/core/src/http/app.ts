@@ -1,9 +1,9 @@
 import { serveStatic } from '@hono/node-server/serve-static';
 import { Hono } from 'hono';
-import type { EngineApi } from '../engine/types.js';
+import { CoreError, diagnostic, type ChatRestriction, type EngineApi } from '../engine/types.js';
 import { registerConversationRoutes } from './conversation-routes.js';
 import { body, object, originOf } from './body.js';
-import { apiError, handleError, notFound } from './errors.js';
+import { handleError, notFound } from './errors.js';
 import { originGuard, type OriginGuardOptions } from './origin-guard.js';
 import { registerPluginRoutes } from './plugin-routes.js';
 import { registerStreamRoute } from './stream-route.js';
@@ -19,6 +19,33 @@ export interface AppDeps extends OriginGuardOptions {
    * workflow engine is started.
    */
   ready?: Promise<void>;
+}
+
+function checkChatWrite(access: ChatRestriction | undefined, method: string, path: string) {
+  if (!access || method === 'GET') return;
+  // PUT and DELETE on the same path target a workflow whose ID is "validate".
+  if (method === 'POST' && path === '/api/workflows/validate') return;
+  if (access === 'review') {
+    throw new CoreError(
+      'FORBIDDEN',
+      diagnostic(
+        'WORKFLOW_REVIEW_ONLY',
+        'This review is read-only. Ask for approval before making changes in a later turn.',
+      ),
+    );
+  }
+  if (method === 'POST') {
+    if (path === '/api/workflows/inspect-attachment') return;
+    if (path === '/api/profiles' && access !== 'inspect') return;
+    if (path === '/api/workflows' && access === 'create-workflow') return;
+  }
+  throw new CoreError(
+    'FORBIDDEN',
+    diagnostic(
+      'WORKFLOW_IMPORT_RESTRICTED',
+      'During import, resolve dependencies before creating a new workflow. Existing items and task execution are off limits.',
+    ),
+  );
 }
 
 export function createApp(deps: AppDeps): Hono {
@@ -38,15 +65,7 @@ export function createApp(deps: AppDeps): Hono {
 
   app.use('/api/*', async (c, next) => {
     const chat = originOf(c)[0]?.chat;
-    if (chat && c.req.method !== 'GET' && c.req.path !== '/api/workflows/validate' && engine.isReviewing(chat)) {
-      return c.json(
-        apiError('FORBIDDEN', {
-          code: 'WORKFLOW_REVIEW_ONLY',
-          message: 'This review is read-only. Ask for approval before making changes in a later turn.',
-        }),
-        403,
-      );
-    }
+    if (chat) checkChatWrite(engine.chatRestriction(chat), c.req.method, c.req.path);
     await next();
   });
   registerSystemRoutes(app, engine.system, deps.port);

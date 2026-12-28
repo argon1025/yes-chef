@@ -66,6 +66,36 @@ function setup({ env = {}, stdin, port, respond }: Setup = {}) {
 }
 
 describe('workflows', () => {
+  it('inspects an original chat attachment by basename without reproducing the graph on stdin', async () => {
+    const preview = {
+      definition: { name: 'Sample' },
+      plugins: [{ id: 'test', status: 'install' }],
+    };
+    const { io, calls, output } = setup({
+      env: { YES_CHEF_CHAT_ID: 'chat_1' },
+      respond: () => json(preview),
+    });
+    expect(await run(['workflow', 'inspect', 'My workflow.json'], io)).toBe(0);
+    expect(output.stdinReads).toBe(0);
+    expect(calls).toEqual([
+      {
+        method: 'POST',
+        url: api + '/api/workflows/inspect-attachment',
+        body: { filename: 'My workflow.json' },
+        headers: {
+          'content-type': 'application/json',
+          'x-yes-chef-chat': 'chat_1',
+        },
+      },
+    ]);
+    expect(JSON.parse(output.stdout)).toEqual(preview);
+  });
+
+  it('does not inspect files outside a chat', async () => {
+    const { io, calls } = setup();
+    expect(await run(['workflow', 'inspect', 'local.json'], io)).toBe(64);
+    expect(calls).toEqual([]);
+  });
   it('retrieves workflow list and outputs as JSON', async () => {
     const workflows = [{ id: 'pr-review', name: 'PR review' }];
     const { io, calls, output } = setup({ respond: () => json(workflows) });

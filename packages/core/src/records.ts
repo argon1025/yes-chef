@@ -218,6 +218,7 @@ export type ChatEventBody =
   | { kind: 'user'; text: string; workflows?: ChatWorkflowRef[]; attachments?: StoredFile[] }
   | { kind: 'human'; action: 'interrupt' }
   | { kind: 'error'; error: Diagnostic }
+  | { kind: 'plugins-required'; plugins: string[] }
   | { kind: 'workflow-saved'; workflow: string; name: string; created: boolean }
   | { kind: 'profile-saved'; profile: string; plugin: string; type: string; name: string; created: boolean };
 

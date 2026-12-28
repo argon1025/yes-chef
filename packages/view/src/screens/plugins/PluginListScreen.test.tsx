@@ -14,11 +14,12 @@ import {
   profileInfo,
   telegramPlugin,
 } from '../../test/records';
-import { PluginListScreen } from './PluginListScreen';
+import { RouteView } from '../../app/RouteView';
 
 let client: QueryClient;
 
 beforeEach(() => {
+  window.location.hash = '#/plugins';
   client = createQueryClient();
 });
 
@@ -29,7 +30,7 @@ function setup(handlers: Record<string, unknown> = {}) {
     'GET /api/profiles': [],
     ...handlers,
   });
-  renderWithClient(<PluginListScreen />, client);
+  renderWithClient(<RouteView />, client);
   return requests;
 }
 
@@ -140,9 +141,7 @@ describe('PluginListScreen: displays list', () => {
     expect(
       within(telegram).queryByText('내장 플러그인'),
     ).not.toBeInTheDocument();
-    expect(
-      within(telegram).queryByText('불러오기 실패'),
-    ).not.toBeInTheDocument();
+    expect(telegram).not.toHaveAccessibleDescription(/불러오기 실패/);
     // Number of node, data source, and plugin profiles is viewed in details
     expect(telegram).not.toHaveTextContent(/노드|플러그인 설정 프로필/);
   });
@@ -166,7 +165,7 @@ describe('PluginListScreen: displays list', () => {
 
     const jira = await card(/^Jira/);
 
-    expect(within(jira).getByText('불러오기 실패')).toBeInTheDocument();
+    expect(jira).toHaveAccessibleDescription(/불러오기 실패/);
     expect(
       within(jira).getByText('Could not read index.js: Unexpected token'),
     ).toBeInTheDocument();
@@ -194,7 +193,9 @@ describe('PluginListScreen: displays list', () => {
       []) {
       expect(document.getElementById(id)).toBeInTheDocument();
     }
-    expect(await within(telegram).findByText('설정 필요')).toBeInTheDocument();
+    await waitFor(() =>
+      expect(telegram).toHaveAccessibleDescription(/설정 필요/),
+    );
   });
 
   it('if name is empty, uses plugin ID', async () => {
@@ -220,7 +221,7 @@ describe('PluginListScreen: displays list', () => {
     });
     renderWithClient(
       <Preferences>
-        <PluginListScreen />
+        <RouteView />
       </Preferences>,
       client,
     );
@@ -231,10 +232,8 @@ describe('PluginListScreen: displays list', () => {
       within(core).getByText('Basic tools provided by yes-chef'),
     ).toBeInTheDocument();
     expect(
-      within(screen.getByRole('link', { name: /^Jira/ })).getByText(
-        'Failed to load',
-      ),
-    ).toBeInTheDocument();
+      screen.getByRole('link', { name: /^Jira/ }),
+    ).toHaveAccessibleDescription(/Failed to load/);
     expect(
       screen.getByRole('button', { name: 'Reload plugins' }),
     ).toBeInTheDocument();
@@ -337,6 +336,213 @@ describe('plugin marketplace', () => {
     plugins: [plugin],
   };
   const installed = telegramPlugin({ version: '1.1.0', market: market.id });
+  it.each(['1.1.0', undefined])(
+    'shows failed official plugins in the store even with version %s',
+    async (version) => {
+      setup({
+        'GET /api/plugin-markets': [market],
+        'GET /api/plugin-markets/official': catalog,
+        'GET /api/plugins': [
+          brokenPlugin({ id: plugin.id, market: market.id, version }),
+        ],
+      });
+      await userEvent.click(
+        await screen.findByRole('tab', { name: '플러그인 스토어' }),
+      );
+      const result = within(await screen.findByRole('listitem'));
+      expect(result.getByText('불러오기 실패')).toBeVisible();
+      expect(result.queryByText('설치됨')).toBeNull();
+      expect(result.queryByRole('button', { name: '설치' })).toBeNull();
+      expect(result.getByRole('link', { name: '상세 보기' })).toHaveAttribute(
+        'href',
+        '#/plugins/telegram',
+      );
+    },
+  );
+
+  it('keeps keyboard focus, the selected tab and the URL in sync', async () => {
+    setup({
+      'GET /api/plugin-markets': [market],
+      'GET /api/plugin-markets/official': catalog,
+    });
+    const local = await screen.findByRole('tab', { name: '설치된 플러그인' });
+    const store = screen.getByRole('tab', { name: '플러그인 스토어' });
+    local.focus();
+    await userEvent.keyboard('{ArrowRight}');
+    expect(
+      await screen.findByRole('tabpanel', { name: '플러그인 스토어' }),
+    ).toBeVisible();
+    expect(store).toHaveFocus();
+    expect(window.location.hash).toBe('#/plugins?store=');
+    await userEvent.keyboard('{ArrowLeft}');
+    expect(
+      await screen.findByRole('tabpanel', { name: '설치된 플러그인' }),
+    ).toBeVisible();
+    expect(local).toHaveFocus();
+    expect(window.location.hash).toBe('#/plugins');
+  });
+
+  it('keeps the full store name and actions accessible on both tabs when the badge is truncated', async () => {
+    const name = 'Engineering and Operations Internal Plugin Store';
+    setup({
+      'GET /api/plugin-markets': [{ ...privateMarket, name }],
+      'GET /api/plugin-markets/office': catalog,
+      'GET /api/plugins': [{ ...installed, market: privateMarket.id }],
+    });
+
+    const local = within(await list());
+    expect(await local.findByTitle(name)).toHaveTextContent(name);
+    const remove = local.getByRole('button', { name: '삭제' });
+    expect(remove.closest('a')).toBeNull();
+    await userEvent.click(remove);
+    expect(screen.getByRole('dialog')).toHaveTextContent('삭제');
+    expect(window.location.hash).not.toContain('/plugins/telegram');
+    await userEvent.keyboard('{Escape}');
+
+    await userEvent.click(screen.getByRole('tab', { name: '플러그인 스토어' }));
+    const result = within(await screen.findByRole('listitem'));
+    expect(result.getByTitle(`${name} ${privateMarket.url}`)).toHaveTextContent(
+      name,
+    );
+    expect(result.getByText('설치됨')).toBeVisible();
+    expect(result.getByRole('button', { name: '삭제' })).toBeEnabled();
+    expect(result.getByRole('link', { name: '상세 보기' })).toHaveAttribute(
+      'href',
+      '#/plugins/telegram',
+    );
+  });
+
+  it('matches plugin IDs without repeating them next to the display name or version', async () => {
+    setup({
+      'GET /api/plugin-markets': [market],
+      'GET /api/plugin-markets/official': {
+        ...catalog,
+        plugins: [
+          { ...plugin, id: 'unique-bot-id' },
+          { ...plugin, id: 'calendar', name: { ko: '일정', en: 'Calendar' } },
+        ],
+      },
+      'GET /api/plugins': [],
+    });
+    await userEvent.click(
+      await screen.findByRole('tab', { name: '플러그인 스토어' }),
+    );
+    await screen.findByText('플러그인 2개');
+    await userEvent.type(screen.getByRole('searchbox'), 'unique-bot-id');
+    const result = screen.getByRole('listitem');
+    expect(result).toHaveTextContent('텔레그램');
+    expect(result).toHaveTextContent(market.name);
+    expect(result).toHaveTextContent(plugin.version);
+    expect(result).not.toHaveTextContent('unique-bot-id');
+  });
+
+  it('fetches only the requested store for tagged results, then restores the full list on reset', async () => {
+    const requests = stubFetch({
+      'GET /api/plugin-markets': [privateMarket, market],
+      'GET /api/plugin-markets/office': catalog,
+      'GET /api/plugin-markets/official': {
+        ...catalog,
+        plugins: [
+          plugin,
+          { ...plugin, id: 'calendar', name: { ko: '일정', en: 'Calendar' } },
+        ],
+      },
+      'GET /api/plugins': [],
+    });
+    const preset = '#/plugins?store=official&plugin=telegram';
+    window.location.hash = preset;
+    renderWithClient(<RouteView />, client);
+    expect(
+      await screen.findByRole('heading', { name: '텔레그램' }),
+    ).toBeVisible();
+    expect(screen.queryByText('일정')).toBeNull();
+    expect(requests.map((r) => r.url)).not.toContain(
+      '/api/plugin-markets/office',
+    );
+    await userEvent.click(
+      screen.getByRole('button', { name: '텔레그램 필터 삭제' }),
+    );
+    expect(await screen.findByRole('heading', { name: '일정' })).toBeVisible();
+    await userEvent.click(screen.getByRole('button', { name: '필터 초기화' }));
+    expect(await screen.findByText('플러그인 3개')).toBeInTheDocument();
+    expect(window.location.hash).toBe('#/plugins?store=');
+    await userEvent.type(screen.getByRole('searchbox'), 'calendar');
+    expect(window.location.hash).toContain('q=calendar');
+    window.location.hash = preset;
+    expect(
+      await screen.findByRole('button', { name: '텔레그램 필터 삭제' }),
+    ).toBeVisible();
+    expect(screen.getByRole('searchbox')).toHaveValue('');
+    expect(screen.getByText('플러그인 1개')).toBeVisible();
+    await userEvent.click(screen.getByRole('tab', { name: '설치된 플러그인' }));
+    expect(window.location.hash).toBe('#/plugins');
+    window.location.hash = preset;
+    expect(
+      await screen.findByRole('button', { name: '텔레그램 필터 삭제' }),
+    ).toBeVisible();
+    expect(posts(requests)).toEqual([]);
+  });
+
+  it('keeps localized filter names when searching and allows removal of an unknown ID', async () => {
+    window.location.hash =
+      '#/plugins?store=official&plugin=telegram&plugin=missing';
+    setup({
+      'GET /api/plugin-markets': [market],
+      'GET /api/plugin-markets/official': catalog,
+      'GET /api/plugins': [],
+    });
+    await screen.findByRole('heading', { name: '텔레그램' });
+    await userEvent.type(screen.getByRole('searchbox'), 'other');
+    expect(screen.queryByRole('heading', { name: '텔레그램' })).toBeNull();
+    expect(
+      screen.getByRole('button', { name: '텔레그램 필터 삭제' }),
+    ).toHaveTextContent('텔레그램');
+    expect(screen.queryByText('telegram')).toBeNull();
+    await userEvent.click(
+      screen.getByRole('button', { name: 'missing 필터 삭제' }),
+    );
+    expect(window.location.hash).toContain('plugin=telegram');
+    expect(window.location.hash).not.toContain('plugin=missing');
+  });
+
+  it('combines markets, preserves duplicate IDs by source, and ranks localized names above description hits', async () => {
+    const second = {
+      ...plugin,
+      id: 'calendar',
+      name: { en: 'Calendar', ko: '일정' },
+      description: { ko: '텔레그램 일정', en: 'Send to Telegram' },
+    };
+    const requests = setup({
+      'GET /api/plugin-markets': [privateMarket, market],
+      'GET /api/plugin-markets/office': {
+        revision: 'private',
+        plugins: [second, plugin],
+      },
+      'GET /api/plugin-markets/official': catalog,
+      'GET /api/plugins': [],
+    });
+    await userEvent.click(
+      await screen.findByRole('tab', { name: '플러그인 스토어' }),
+    );
+    const search = await screen.findByRole('searchbox');
+    await screen.findByText('플러그인 3개');
+    await userEvent.type(search, 'TelEGraM');
+    expect(
+      screen.getAllByRole('heading', { level: 2 }).map((x) => x.textContent),
+    ).toEqual(['텔레그램', '텔레그램', '일정']);
+    await userEvent.clear(search);
+    await userEvent.type(search, '텔레그램 일정');
+    expect(screen.getAllByRole('heading', { level: 2 })).toHaveLength(1);
+    await userEvent.click(screen.getByRole('button', { name: market.name }));
+    expect(screen.getByText('조건에 맞는 플러그인이 없습니다')).toBeVisible();
+    await userEvent.click(screen.getByRole('button', { name: '필터 초기화' }));
+    await userEvent.click(screen.getByRole('button', { name: market.name }));
+    await userEvent.click(screen.getByRole('button', { name: '설치' }));
+    expect(screen.getByRole('dialog')).toHaveTextContent(market.url);
+    await userEvent.keyboard('{Escape}');
+    expect(posts(requests)).toEqual([]);
+  });
+
   it('checks only when tab is opened, installs after search and source verification, separates marketplace errors', async () => {
     const requests = setup({
       'GET /api/plugin-markets': [market, privateMarket],
@@ -348,17 +554,16 @@ describe('plugin marketplace', () => {
         return [corePlugin(), installed];
       },
     });
-    const tab = await screen.findByRole('tab', { name: market.name });
+    const tab = await screen.findByRole('tab', { name: '플러그인 스토어' });
     expect(requests.map((r) => r.url)).not.toContain(
       '/api/plugin-markets/official',
     );
-    await userEvent.click(
-      await screen.findByRole('tab', { name: privateMarket.name }),
-    );
+    await userEvent.click(tab);
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'access permissions',
     );
-    await userEvent.click(tab);
+    await userEvent.click(screen.getByRole('button', { name: market.name }));
+    expect(screen.queryByRole('alert')).toBeNull();
     const search = await screen.findByRole('searchbox');
     await userEvent.type(search, 'none');
     expect(screen.queryByText('텔레그램')).toBeNull();
@@ -412,11 +617,11 @@ describe('plugin marketplace', () => {
         ),
     });
     await userEvent.click(
-      await screen.findByRole('tab', { name: market.name }),
+      await screen.findByRole('tab', { name: '플러그인 스토어' }),
     );
-    await userEvent.click(
-      await screen.findByRole('button', { name: '업데이트' }),
-    );
+    const update = await screen.findByRole('button', { name: '업데이트' });
+    expect(screen.getByRole('listitem')).toHaveTextContent('1.0.0 → 1.1.0');
+    await userEvent.click(update);
     expect(screen.getByRole('dialog')).toHaveTextContent('1.0.0 → 1.1.0');
     await userEvent.click(
       within(screen.getByRole('dialog')).getByRole('button', {

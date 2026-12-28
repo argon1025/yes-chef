@@ -3,10 +3,12 @@ import {
   skipToken,
   useMutation,
   useQuery,
+  useQueries,
   useQueryClient,
   type QueryClient,
 } from '@tanstack/react-query';
 import type * as Api from '@yes-chef/core/api';
+import { MAX_ATTACHMENT_BYTES } from '@yes-chef/workflow';
 import { isOlder } from './cache';
 import * as api from './client';
 import { queryKeys as keys } from './keys';
@@ -177,6 +179,29 @@ export const useSaveWorkflow = (existingId?: string) =>
       existingId === undefined ? api.createWorkflow(body) : api.updateWorkflow(existingId, body.definition),
     savedWorkflow,
   );
+export const useShareWorkflow = () => useMutation({ mutationFn: api.shareWorkflow, gcTime: 0 });
+export class WorkflowFileError extends Error {
+  constructor(readonly reason: 'invalid' | 'tooLarge') {
+    super(reason);
+  }
+}
+
+// Include the read in the mutation so reset and superseding selections also discard late file reads.
+export const useInspectWorkflow = () =>
+  useMutation({
+    gcTime: 0,
+    mutationFn: async ({ file, language }: { file: File; language: Api.Language }) => {
+      if (!file.name.toLowerCase().endsWith('.json')) throw new WorkflowFileError('invalid');
+      if (file.size > MAX_ATTACHMENT_BYTES) throw new WorkflowFileError('tooLarge');
+      let share: unknown;
+      try {
+        share = JSON.parse(await file.text());
+      } catch {
+        throw new WorkflowFileError('invalid');
+      }
+      return api.inspectWorkflow({ share, language });
+    },
+  });
 export const useValidateWorkflow = () => useMutation({ mutationFn: api.validateWorkflow });
 export function useDeleteTaskHistory() {
   const client = useQueryClient();
@@ -297,11 +322,34 @@ export function useRefreshList() {
   });
 }
 
-export const useMarkets = () => useQuery({ queryKey: keys.markets, queryFn: api.listMarkets });
+export const useMarkets = (enabled = true) => useQuery({ queryKey: keys.markets, queryFn: api.listMarkets, enabled });
 export const useMarketSettings = () => useQuery({ queryKey: keys.marketSettings, queryFn: api.marketSettings });
 export const useChangeMarket = () => useWrite(api.changeMarket, (client) => sync.invalidate(client, keys.markets));
-export const useMarketCatalog = (id: string) =>
-  useQuery({ queryKey: keys.catalog(id), queryFn: () => api.browseMarket(id), staleTime: 60_000 });
+export interface MarketEntry {
+  market: Api.PluginMarket;
+  plugin: Api.MarketPlugin;
+  revision: string;
+  busy: boolean;
+}
+
+/** Keep each offer tied to the store and revision that supplied it. Ignore stale results after a failed refresh. */
+export function useMarketCatalogs(markets: readonly Api.PluginMarket[]) {
+  const queries = useQueries({
+    queries: markets.map(({ id }) => ({
+      queryKey: keys.catalog(id),
+      queryFn: () => api.browseMarket(id),
+      staleTime: 60_000,
+    })),
+  });
+  return markets.map((market, index) => {
+    const query = queries[index]!;
+    const catalog = query.isSuccess ? query.data : undefined;
+    const entries: MarketEntry[] =
+      catalog?.plugins.map((plugin) => ({ market, plugin, revision: catalog.revision, busy: query.isFetching })) ?? [];
+    return { market, query, entries };
+  });
+}
+
 export const useChangePlugin = () => usePluginWrite(api.changePlugin);
 export const useReloadPlugins = () => usePluginWrite<void>((_, language) => api.reloadPlugins(language));
 function usePluginWrite<T>(mutationFn: (input: T, language?: Api.Language) => Promise<Api.PluginInfo[]>) {

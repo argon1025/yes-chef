@@ -1,12 +1,13 @@
+import type { WorkflowDefinition } from '@yes-chef/core/api';
 import { useWorkflow, useTasks } from '../../api';
 import { navigate } from '../../router';
 import { useT } from '../../i18n';
 import { Button, Screen, QueryStatus } from '../../ui';
 import { Editor } from './Editor';
 
-// When creating a new task, it does not queries the task list or existing definitions.
-export function WorkflowEditorScreen({ id }: { id?: string }) {
-  return id === undefined ? <Editor /> : <EditLoader id={id} />;
+// Blank and imported drafts have no saved definition or task history.
+export function WorkflowEditorScreen({ id, draft }: { id?: string; draft?: WorkflowDefinition }) {
+  return id === undefined ? <Editor draft={draft} /> : <EditLoader id={id} />;
 }
 
 function EditLoader({ id }: { id: string }) {

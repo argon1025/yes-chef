@@ -1,5 +1,132 @@
 @reference '../../index.css';
 
-.pg-card {
-  @apply flex min-w-0 flex-1 flex-col border border-w-line-2 bg-w-raised;
+.pg-tabs {
+  @apply flex shrink-0 gap-4 overflow-x-auto border-b border-w-line px-5;
+}
+.pg-tabs button {
+  @apply inline-flex h-10 shrink-0 items-center gap-1.5 border-b-2 border-transparent px-1 font-medium whitespace-nowrap text-w-fg-3 transition-colors hover:text-w-fg;
+}
+.pg-tabs button[aria-selected='true'] {
+  @apply border-w-fg text-w-fg;
+}
+
+.pg-filter {
+  @apply inline-flex h-7 max-w-56 min-w-0 items-center gap-1.5 rounded-full border border-w-line-2 px-2.5 text-w-sm font-medium text-w-fg-2 hover:bg-w-hover;
+}
+.pg-filter[aria-pressed='true'] {
+  @apply border-w-fg bg-w-fg text-w-panel;
+}
+.pg-filter[data-id-filter] {
+  border-color: --alpha(var(--color-w-blue) / 35%);
+  background: --alpha(var(--color-w-blue) / 8%);
+  color: var(--color-w-blue);
+}
+
+.pg-tiles {
+  @apply grid grid-cols-[repeat(auto-fill,minmax(min(100%,314px),1fr))] gap-4;
+}
+/* Share the body and action heights across each row, including multi-line status messages. */
+.pg-tile {
+  @apply relative isolate row-span-2 grid min-w-0 grid-rows-subgrid gap-3.5 overflow-clip rounded-[16px] border border-w-line-2 bg-w-raised px-[18px] pt-[18px] pb-3;
+  box-shadow:
+    var(--w-shadow-sm),
+    0 4px 14px --alpha(var(--color-w-fg) / 3%);
+  transition:
+    border-color var(--w-motion),
+    box-shadow var(--w-motion);
+}
+.pg-tile:is(:hover, :focus-within) {
+  border-color: --alpha(var(--color-w-fg) / 26%);
+  box-shadow: var(--w-shadow-card);
+}
+.pg-card-body {
+  @apply flex min-w-0 flex-col gap-2;
+}
+.pg-card-head {
+  @apply mb-1 flex min-w-0 items-center justify-between gap-3;
+}
+/* A soft wash from the actual logo, with the same grid as the dashboard. */
+.pg-glow {
+  @apply pointer-events-none absolute -top-17 -left-14 -z-2 h-32 w-4/5 object-cover opacity-20;
+  filter: blur(40px) saturate(1.4);
+}
+.pg-tile::before,
+.pg-overview::before {
+  @apply pointer-events-none absolute inset-x-0 top-0 -z-1 h-28;
+  content: '';
+  background: radial-gradient(
+      --alpha(var(--color-w-fg-3) / 23%) 0.8px,
+      transparent 1px
+    )
+    2px 0 / 10px 10px;
+  mask-image: radial-gradient(ellipse at left top, black, transparent 80%);
+}
+.pg-logo {
+  @apply grid size-[46px] shrink-0 place-items-center rounded-[13px] bg-w-raised;
+  box-shadow:
+    0 0 0 1px var(--color-w-line),
+    var(--w-shadow-card);
+}
+.pg-card-head .w-mono {
+  @apply relative min-w-0 text-w-xs tracking-normal text-w-fg-3;
+}
+.pg-card-title {
+  @apply flex min-w-0 items-center justify-between gap-2;
+}
+.pg-card-title h2 {
+  @apply min-w-0 text-[17px] leading-6 font-[650] tracking-[-.025em];
+}
+.pg-source {
+  @apply inline-flex max-w-[52%] min-w-0 items-center gap-1 text-[11.5px] text-w-fg-3;
+}
+.pg-card-description {
+  @apply leading-[21px] wrap-anywhere break-keep text-w-fg-2;
+}
+.pg-card-actions {
+  @apply flex min-h-11 min-w-0 items-center gap-2 border-t border-w-line pt-3;
+}
+.pg-card-state {
+  @apply mr-auto min-w-0;
+}
+.pg-card-state .w-chip {
+  @apply h-auto gap-2 border-0 bg-transparent py-0 pr-0 pl-0.5 leading-4 break-keep whitespace-normal;
+}
+.pg-card-state .w-chip::before {
+  @apply size-1.5 shrink-0 rounded-full bg-current;
+  content: '';
+  box-shadow: 0 0 0 3px --alpha(currentColor / 10%);
+}
+.pg-card-actions .w-btn {
+  @apply rounded-w text-w-sm;
+}
+.pg-card-actions .w-btn-primary {
+  @apply flex-1;
+}
+.pg-card-actions .w-btn-icon {
+  @apply relative hover:bg-w-red/10 hover:text-w-red;
+}
+/* Stretch the installed plugin link behind the separate remove control. */
+a.pg-card-body::before {
+  @apply absolute inset-0;
+  content: '';
+}
+a.pg-card-body:focus-visible {
+  outline: none;
+}
+.pg-tile:has(> a:focus-visible) {
+  outline: var(--w-focus-outline);
+  outline-offset: 2px;
+}
+.pg-card-title > * {
+  @apply relative;
+}
+.pg-tile:has(a.pg-card-body:hover) .pg-details {
+  @apply bg-w-hover;
+}
+.pg-details svg {
+  @apply motion-safe:transition-transform;
+}
+.pg-details:hover svg,
+.pg-tile:has(a.pg-card-body:hover) .pg-details svg {
+  @apply translate-x-0.5;
 }

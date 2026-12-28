@@ -19,6 +19,7 @@ import { recover } from './tasks/recovery.js';
 import type { Engine, EngineDeps } from './ports.js';
 import { readable } from './files.js';
 import { createDefinitions } from './definitions.js';
+import { createSharing } from './sharing.js';
 import { createWorkflows } from './workflows.js';
 
 export function createEngine(deps: EngineDeps): Engine {
@@ -168,6 +169,14 @@ export function createEngine(deps: EngineDeps): Engine {
     getAgentUsage: runtime.getAgentUsage,
     ...plugins.api,
     ...workflows.api,
+    ...createSharing({
+      getWorkflow: workflows.api.getWorkflow,
+      requireValid,
+      getPlugin: (id) => deps.plugins.get(id),
+      browseMarket: plugins.api.browseMarket,
+      getChatFile: chats.api.getChatFile,
+      beginWorkflowImport: chats.beginWorkflowImport,
+    }),
     ...schedules.api,
     listTasks(filter = {}) {
       return tasks

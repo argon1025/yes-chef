@@ -512,14 +512,20 @@ describe('Sidebar: task list', () => {
     expect(window.location.hash).toBe('#/workflows/dev');
   });
 
-  it('navigates to the workflow addition screen when the sidebar + is clicked', async () => {
+  it('offers a blank workflow and a file import from the sidebar', async () => {
     setup();
     await workflowList();
 
-    expect(screen.getByRole('link', { name: '워크플로 추가' })).toHaveAttribute(
-      'href',
-      '#/new',
+    await userEvent.click(
+      screen.getByRole('button', { name: '워크플로 추가' }),
     );
+    expect(
+      screen.getByRole('menuitem', { name: '파일 가져오기' }),
+    ).toBeVisible();
+    await userEvent.click(
+      screen.getByRole('menuitem', { name: '새 워크플로' }),
+    );
+    expect(window.location.hash).toBe('#/new');
   });
 
   it('updates the task row and count immediately when workflow status changes', async () => {
@@ -728,9 +734,9 @@ describe('Sidebar: status', () => {
 
     expect(await screen.findByText('워크플로가 없습니다')).toBeInTheDocument();
     // Unified with the + button in section headers
-    const adds = screen.getAllByRole('link', { name: '워크플로 추가' });
-    expect(adds).toHaveLength(1);
-    for (const add of adds) expect(add).toHaveAttribute('href', '#/new');
+    expect(
+      screen.getAllByRole('button', { name: '워크플로 추가' }),
+    ).toHaveLength(1);
   });
 
   it('keeps workflow list visible even when workflow loading fails, showing only count and no workflow items', async () => {

@@ -298,6 +298,13 @@ export const koDiagnostics = {
   WORKFLOW_NOT_FOUND: '워크플로를 찾을 수 없습니다. {workflow}',
   WORKFLOW_UNREADABLE: '“{workflow}” 워크플로를 읽을 수 없습니다. ({detail})',
   WORKFLOW_WARNINGS: '워크플로를 저장하지 않았습니다. 검증 경고를 확인하세요.',
+  WORKFLOW_IMPORT_RESTRICTED:
+    '가져오는 동안에는 필요한 설정을 마친 뒤 새 워크플로만 만들 수 있습니다. 기존 항목 변경과 실행은 허용되지 않습니다.',
+  WORKFLOW_SHARE_INVALID: 'Yes Chef에서 공유한 워크플로 JSON 파일을 선택하세요.',
+  WORKFLOW_SHARE_VERSION: '이 버전의 워크플로 공유 파일은 지원하지 않습니다.',
+  WORKFLOW_SHARE_PLUGIN: '{plugin} 플러그인을 사용할 수 없습니다. 내장 및 공식 스토어 플러그인만 공유할 수 있습니다.',
+  WORKFLOW_SHARE_PART: '{use} 기능을 찾을 수 없습니다. 설치된 플러그인 버전을 확인하세요.',
+  WORKFLOW_SHARE_MANIFEST: '공유 파일의 플러그인 목록이 워크플로와 일치하지 않습니다.',
   WORKFLOW_INVALID: '워크플로 정의에서 오류를 수정하세요.',
   WORKFLOW_ID_INVALID: '워크플로 ID에는 영문, 숫자, 밑줄, 하이픈만 사용할 수 있습니다. {id}',
   WORKFLOW_EXISTS: '이미 등록된 워크플로 ID입니다. {id}',

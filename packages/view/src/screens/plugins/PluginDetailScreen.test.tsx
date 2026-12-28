@@ -122,7 +122,7 @@ describe('PluginDetailScreen: header and metadata', () => {
     const header = (await title('Telegram')).closest('header') as HTMLElement;
     const icon = header.querySelector('img') as HTMLImageElement;
     expect(icon).toHaveAttribute('src', '/api/plugins/telegram/icon');
-    expect(icon).toHaveAttribute('width', '24');
+    expect(icon).toHaveAttribute('width', '56');
     expect(icon).toHaveClass('object-cover');
   });
 
@@ -135,24 +135,32 @@ describe('PluginDetailScreen: header and metadata', () => {
     expect(within(header).getByText('내장 플러그인')).toBeInTheDocument();
   });
 
-  it('shows description plugin ID author and license removes fields with no value', async () => {
+  it('shows a compact overview and reveals author and license on demand without the internal ID', async () => {
     setup();
     await title('Telegram');
 
     expect(
       screen.getByText('텔레그램 봇으로 메시지를 보내고 받습니다'),
     ).toBeInTheDocument();
-    expect(term('플러그인 ID')).toHaveTextContent('telegram');
+    expect(hasTerm('플러그인 ID')).toBe(false);
+    expect(hasTerm('라이선스')).toBe(false);
+    const info = screen.getByRole('button', { name: '플러그인 정보' });
+    await userEvent.click(info);
+    expect(hasTerm('플러그인 ID')).toBe(false);
     expect(term('작성자')).toHaveTextContent('yes-chef');
     expect(term('라이선스')).toHaveTextContent('MIT');
     expect(hasTerm('홈페이지')).toBe(false);
+    await userEvent.keyboard('{Escape}');
+    expect(info).toHaveFocus();
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('removes author and license fields if missing', async () => {
     setup({ id: 'chef-core' });
     await title('셰프의 도구');
 
-    expect(term('플러그인 ID')).toHaveTextContent('chef-core');
+    expect(hasTerm('플러그인 ID')).toBe(false);
+    expect(screen.queryByRole('button', { name: '플러그인 정보' })).toBeNull();
     expect(hasTerm('작성자')).toBe(false);
     expect(hasTerm('라이선스')).toBe(false);
   });
@@ -163,6 +171,9 @@ describe('PluginDetailScreen: header and metadata', () => {
     });
     await title('Telegram');
 
+    await userEvent.click(
+      screen.getByRole('button', { name: '플러그인 정보' }),
+    );
     const link = within(term('홈페이지')).getByRole('link', {
       name: 'https://example.com/telegram',
     });
@@ -177,6 +188,9 @@ describe('PluginDetailScreen: header and metadata', () => {
       setup({ plugins: [telegramPlugin({ homepage })] });
       await title('Telegram');
 
+      await userEvent.click(
+        screen.getByRole('button', { name: '플러그인 정보' }),
+      );
       expect(term('홈페이지')).toHaveTextContent(homepage);
       expect(within(term('홈페이지')).queryByRole('link')).toBe(null);
     },
@@ -237,7 +251,7 @@ describe('PluginDetailScreen: header and metadata', () => {
     expect(alert).toHaveTextContent(
       'Could not read index.js: Unexpected token',
     );
-    expect(term('플러그인 ID')).toHaveTextContent('jira');
+    expect(hasTerm('플러그인 ID')).toBe(false);
     expect(screen.queryByRole('tablist')).toBe(null);
     expect(screen.queryByRole('tab')).toBe(null);
     expect(screen.queryByRole('heading', { level: 2 })).toBe(null);
@@ -395,7 +409,7 @@ describe('shows tab', () => {
 });
 
 describe('PluginDetailScreen: node card', () => {
-  it('card displays icon box, name, pointed name, description, and plugin profile type without showing the format table', async () => {
+  it('card shows the node name, icon, and description without technical references', async () => {
     setup();
     const panel = await openTab('노드');
 
@@ -409,17 +423,13 @@ describe('PluginDetailScreen: node card', () => {
     );
     expect(icon).toHaveAttribute('width', '32');
     expect(icon).toHaveClass('object-cover');
-    expect(within(card).getByText('telegram/send-message')).toHaveClass(
-      'w-mono',
-    );
+    expect(card).not.toHaveTextContent('telegram/send-message');
     expect(within(card).getByText('채팅방에 텍스트를 보냅니다')).toHaveClass(
       'line-clamp-2',
     );
-    expect(within(card).getByText('봇').closest('.w-chip')).toBeInTheDocument();
+    expect(within(card).queryByText('봇')).toBeNull();
     // The button name displays only the node name. All other content is read as a description.
-    expect(card).toHaveAccessibleDescription(
-      'telegram/send-message 채팅방에 텍스트를 보냅니다 봇',
-    );
+    expect(card).toHaveAccessibleDescription('채팅방에 텍스트를 보냅니다');
     expect(within(panel).queryByRole('table')).toBe(null);
   });
 
@@ -430,11 +440,11 @@ describe('PluginDetailScreen: node card', () => {
     const card = within(panel).getByRole('button', { name: '알림 보내기' });
     expect(card.querySelector('.w-chip')).toBe(null);
     expect(card).toHaveAccessibleDescription(
-      'chef-core/notify OS 알림과 화면 안 알림을 보냅니다',
+      'OS 알림과 화면 안 알림을 보냅니다',
     );
   });
 
-  it('returns card details, pointing name, plugin profile type, input and output formats in the conversation box', async () => {
+  it('returns card details, plugin profile type, input and output formats in the conversation box', async () => {
     setup();
     const panel = await openTab('노드');
 
@@ -444,9 +454,7 @@ describe('PluginDetailScreen: node card', () => {
       '/api/plugins/telegram/icon?node=send-message',
     );
     expect(dialog).toHaveTextContent('채팅방에 텍스트를 보냅니다');
-    expect(term('워크플로 참조값 (use)', dialog)).toHaveTextContent(
-      'telegram/send-message',
-    );
+    expect(dialog).not.toHaveTextContent('telegram/send-message');
     expect(term('플러그인 설정 프로필 유형', dialog)).toHaveTextContent('봇');
 
     const input = within(dialog).getByRole('table', { name: '입력 스키마' });
@@ -503,9 +511,7 @@ describe('PluginDetailScreen: node card', () => {
     );
     expect(dialog).toHaveTextContent('이 노드는 출력이 없습니다.');
     expect(dialog).not.toHaveTextContent('앞 노드의 결과');
-    expect(term('플러그인 설정 프로필 유형', dialog)).toHaveTextContent(
-      '사용 안 함',
-    );
+    expect(within(dialog).queryByText('플러그인 설정 프로필 유형')).toBeNull();
   });
 
   it('alerts that input is missing if no input schema is defined, and that property is missing if no property is defined', async () => {
@@ -533,9 +539,9 @@ describe('PluginDetailScreen: node card', () => {
     setup({ plugins: [plugin] });
     const panel = await openTab('노드');
 
-    expect(
-      within(panel).getByRole('button', { name: '메시지 전송' }),
-    ).toHaveTextContent('server (지원하지 않는 유형)');
+    const card = within(panel).getByRole('button', { name: '메시지 전송' });
+    expect(card).toHaveTextContent('server (지원하지 않는 유형)');
+    expect(card).toHaveAccessibleDescription(/지원하지 않는 유형/);
     const dialog = await openCard(panel, '메시지 전송');
     expect(term('플러그인 설정 프로필 유형', dialog)).toHaveTextContent(
       'server (지원하지 않는 유형)',
@@ -585,15 +591,14 @@ describe('PluginDetailScreen: node card', () => {
         .map((card) => card.getAttribute('aria-labelledby'))
         .map((id) => document.getElementById(id!)?.textContent),
     ).toEqual(['메시지 전송', '메시지 수정']);
-    // Cards without descriptions display only the name as a description.
     expect(
       within(panel).getByRole('button', { name: '메시지 수정' }),
-    ).toHaveAccessibleDescription('telegram/edit-message');
+    ).not.toHaveAttribute('aria-describedby');
   });
 });
 
 describe('PluginDetailScreen: data source card', () => {
-  it('card displays icon box, name, pointed name, description, plugin profile type', async () => {
+  it('card shows the data source icon and description without technical references', async () => {
     setup();
     const panel = await openTab('데이터 소스');
 
@@ -603,20 +608,16 @@ describe('PluginDetailScreen: data source card', () => {
       'src',
       '/api/plugins/telegram/icon',
     );
-    expect(card).toHaveAccessibleDescription(
-      'telegram/new-messages 봇이 받은 메시지를 가져옵니다 봇',
-    );
+    expect(card).toHaveAccessibleDescription('봇이 받은 메시지를 가져옵니다');
     expect(within(panel).queryByRole('table')).toBe(null);
   });
 
-  it('when card is tapped, shows description, pointed name, plugin profile type, settings and items in a dialog box', async () => {
+  it('when card is tapped, shows description, plugin profile type, settings and items in a dialog box', async () => {
     setup();
     const dialog = await openCard(await openTab('데이터 소스'), '새 메시지');
 
     expect(dialog).toHaveTextContent('봇이 받은 메시지를 가져옵니다');
-    expect(term('워크플로 참조값 (use)', dialog)).toHaveTextContent(
-      'telegram/new-messages',
-    );
+    expect(dialog).not.toHaveTextContent('telegram/new-messages');
     expect(term('플러그인 설정 프로필 유형', dialog)).toHaveTextContent('봇');
     expect(cells(within(dialog).getByRole('table', { name: '설정' }))).toEqual([
       ['chatId', '채팅방 ID', 'string', '필수'],
@@ -659,14 +660,14 @@ describe('PluginDetailScreen: data source card', () => {
 });
 
 describe('PluginDetailScreen: plugin profile tab', () => {
-  it('displays a prompt along with title and description for each declared type, and a summary of the plugin profile and values saved for that type', async () => {
+  it('shows saved profiles and their values without repeating the setup instructions', async () => {
     setup();
     const profiles = await openTab('플러그인 설정 프로필');
 
     const list = await within(profiles).findByRole('list', {
       name: '봇 플러그인 설정 프로필',
     });
-    expect(profiles).toHaveTextContent(
+    expect(profiles).not.toHaveTextContent(
       '토큰, 서버 주소 등 자주 사용하는 설정에 이름을 지정해 저장하세요.',
     );
     // Tab names do not overlap with section titles.
@@ -676,7 +677,7 @@ describe('PluginDetailScreen: plugin profile tab', () => {
     expect(
       within(profiles).getByRole('heading', { level: 2, name: '봇' }),
     ).toBeInTheDocument();
-    expect(profiles).toHaveTextContent('BotFather에게 받은 봇의 설정');
+    expect(profiles).not.toHaveTextContent('BotFather에게 받은 봇의 설정');
     const items = within(list).getAllByRole('listitem');
     expect(items).toHaveLength(2);
     expect(within(items[0]!).getByText('Personal bot')).toBeInTheDocument();
@@ -700,7 +701,7 @@ describe('PluginDetailScreen: plugin profile tab', () => {
     );
   });
 
-  it('returns a blank line when no saved plugin profile type is found', async () => {
+  it('shows setup guidance and an add button when no profiles are saved', async () => {
     setup({ profiles: [] });
     const profiles = await openTab('플러그인 설정 프로필');
 
@@ -709,6 +710,7 @@ describe('PluginDetailScreen: plugin profile tab', () => {
         '저장한 플러그인 설정 프로필이 없습니다.',
       ),
     ).toBeInTheDocument();
+    expect(profiles).toHaveTextContent('BotFather에게 받은 봇의 설정');
     expect(
       within(profiles).getByRole('button', {
         name: '봇 플러그인 설정 프로필 추가',
@@ -1129,6 +1131,17 @@ describe('returns profile details for plugin', () => {
     expect(
       screen.getByRole('button', { name: 'Personal bot 연결 확인' }),
     ).toBeDisabled();
+  });
+
+  it('shows a missing secret on a saved profile even without action buttons', async () => {
+    setup({
+      plugins: [telegramPlugin()],
+      profiles: [{ ...saved, secrets: [] }],
+    });
+    const panel = await openTab('플러그인 설정 프로필');
+    const row = await within(panel).findByRole('listitem');
+    expect(row).toHaveTextContent('Personal bot');
+    expect(row).toHaveTextContent('필수 시크릿 입력 필요');
   });
 
   it('shows failure reason as specified by plugin and clears previous result when settings are changed', async () => {

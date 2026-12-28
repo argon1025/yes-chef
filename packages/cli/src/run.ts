@@ -223,6 +223,11 @@ function editor(command: 'workflow' | 'profile'): Command {
           if (!id) return usage(io, 'workflow summary requires a workflow ID');
           return { path: `workflows/${segment(id)}`, workflow: 'summary' };
         }
+        if (word === 'inspect') {
+          if (!io.env[CHAT_ID_ENV] || !id)
+            return usage(io, 'workflow inspect requires a chat and an attached JSON filename');
+          return { method: 'POST', path: 'workflows/inspect-attachment', body: { filename: id } };
+        }
         if (word !== 'save' && id !== undefined) return usage(io, `unexpected argument: ${id}`);
         if (word === 'schema') return { path: 'workflow-schema' };
         if (word !== 'save' && word !== 'validate') return { path: `workflows/${segment(word)}` };

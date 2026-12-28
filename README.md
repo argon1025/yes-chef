@@ -29,6 +29,18 @@ Create a workflow by describing it to the assistant or connecting nodes in the e
 </details>
 
 <details>
+<summary><strong>Workflow sharing</strong> · Export and import a JSON file</summary>
+
+Choose **Share workflow** in the workflow details to download a JSON file. The optional description appears only in the shared file. Sharing supports built-in plugins and plugins installed from the official store.
+
+- **Editor** — Choose **Workflows + → Import from file** in the sidebar. If a plugin or profile is missing, follow the link to set it up, then select the file again. Choose **Open in editor**, select local profiles, review node settings, and save as a new workflow.
+- **Workflow assistant** — Attach the file and ask to import it. The assistant guides you through plugin installation, profile selection, and node settings. Enter tokens in the app’s profile form. Reply when setup is complete so the assistant can recheck dependencies and confirm changes with you before saving. Canceling leaves installed plugins and new profiles in place.
+
+> The file excludes profiles, stored credentials, run history, and task files. Tokens, paths, channel IDs, and other values typed directly into prompts or settings remain in the file. Check for sensitive values before exporting. Review permissions, destinations, and schedules before saving. Schedules become active on save.
+
+</details>
+
+<details>
 <summary><strong>Tasks</strong> · Run, retry, or stop</summary>
 
 Review several pull requests in parallel. Open a task from the sidebar to check a pending request or follow a running or queued review.
@@ -112,6 +124,8 @@ Comment on text or images and combine results from different rounds into a final
 
 <details>
 <summary><strong>Plugins</strong> · Slack and Telegram</summary>
+
+**Plugin stores** lists plugins from all configured stores. Filter by store or search English and Korean names, IDs, and descriptions. Matches in names and IDs appear first.
 
 A Telegram bot can ask a question and pass the reply to the next workflow step.
 

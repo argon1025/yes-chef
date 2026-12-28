@@ -67,10 +67,10 @@ describe('workflow improvement review', () => {
       });
       const run = t.adapter.last;
       expect(run.options.systemPrompt).toBe(prompts.chatSystem);
-      expect(t.engine.isReviewing(chat.id)).toBe(false);
+      expect(t.engine.chatRestriction(chat.id)).toBeUndefined();
       await t.engine.reviewWorkflow('review', { chat: chat.id });
-      expect(t.engine.isReviewing(chat.id)).toBe(true);
-      expect(t.engine.isReviewing('another')).toBe(false);
+      expect(t.engine.chatRestriction(chat.id)).toBe('review');
+      expect(t.engine.chatRestriction('another')).toBeUndefined();
       expect(t.engine.listTasks()).toHaveLength(0);
       run.session('same');
       await finish(run);
@@ -78,7 +78,7 @@ describe('workflow improvement review', () => {
         text: 'Use my approved version',
       });
       expect(t.adapter.last.options.resumeSessionId).toBe('same');
-      expect(t.engine.isReviewing(chat.id)).toBe(false);
+      expect(t.engine.chatRestriction(chat.id)).toBeUndefined();
     },
   );
 });

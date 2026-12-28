@@ -39,6 +39,12 @@ const app: Entry[] = [
       'Agents can read and write files directly when permitted. In prompt.template use {{$workflow.shared}} for shared files and {{$task.workspace}} for this task. File plugin restrictions apply only to the plugin. Define output schemas on agent and compose nodes. A review node needs one normal exit and one repeat edge to an earlier step. It produces no value. Each pass must satisfy the same schema. Use compose to build a new value across nodes and rounds. Mark individual file objects, including array items.',
   },
   {
+    usage: 'workflow inspect <attachment.json>',
+    summary: 'Check a shared workflow file and list its plugin requirements without saving or running.',
+    detail:
+      'Assistant only. Give the attached filename without its folder. For example, yes-chef workflow inspect review.json. No stdin. In assistant chats, missing official plugins get individual install buttons. Recheck the same file after setup. Only the returned definition belongs in workflow save, with the chosen local profiles and agreed edits.',
+  },
+  {
     usage: 'workflow validate < workflow.json',
     summary: 'Return errors and warnings without saving or running.',
     detail: 'Send the definition as JSON on stdin. Errors exit 1. Validation cannot confirm live access permissions.',

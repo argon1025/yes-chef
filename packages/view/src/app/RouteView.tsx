@@ -1,3 +1,5 @@
+import { useEffect } from 'react';
+import { useNewWorkflow } from './new-workflow';
 import { useRoute } from '../router';
 import { ChatScreen } from '../screens/chats/ChatScreen';
 import { DashboardScreen } from '../screens/dashboard/DashboardScreen';
@@ -10,6 +12,10 @@ import { WorkflowEditorScreen } from '../screens/workflow-editor/WorkflowEditorS
 
 export function RouteView() {
   const route = useRoute();
+  const { key, draft } = useNewWorkflow();
+  useEffect(() => {
+    if (route.name !== 'workflow-new' && draft) useNewWorkflow.setState({ draft: undefined });
+  }, [route.name, draft]);
   switch (route.name) {
     case 'home':
       return <DashboardScreen />;
@@ -26,11 +32,11 @@ export function RouteView() {
         />
       );
     case 'workflow-new':
-      return <WorkflowEditorScreen />;
+      return <WorkflowEditorScreen key={'new-' + key} draft={draft} />;
     case 'workflow-edit':
-      return <WorkflowEditorScreen key={route.id} id={route.id} />;
+      return <WorkflowEditorScreen key={'edit-' + route.id} id={route.id} />;
     case 'plugins':
-      return <PluginListScreen />;
+      return <PluginListScreen store={route.store} />;
     case 'plugin':
       return <PluginDetailScreen key={route.id} id={route.id} />;
     case 'settings':

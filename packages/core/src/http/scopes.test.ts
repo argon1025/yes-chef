@@ -2,6 +2,7 @@ import { expectTypeOf, it } from 'vitest';
 import type {
   PluginApi,
   WorkflowApi,
+  SharingApi,
   TriggerApi,
   ConversationApi,
 } from '../engine/types.js';
@@ -18,7 +19,7 @@ it('calls only its assigned function and engine lifecycle is managed by host', (
     .toEqualTypeOf<PluginApi>();
   expectTypeOf<typeof registerWorkflowRoutes>()
     .parameter(1)
-    .toEqualTypeOf<WorkflowApi & TriggerApi>();
+    .toEqualTypeOf<WorkflowApi & TriggerApi & SharingApi>();
   expectTypeOf<typeof registerConversationRoutes>()
     .parameter(1)
     .toEqualTypeOf<ConversationApi>();

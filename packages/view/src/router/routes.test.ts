@@ -68,6 +68,27 @@ describe('parseRoute', () => {
     expect(parseRoute('#/plugins/')).toEqual({ name: 'plugins' });
   });
 
+  it('round-trips a store filter and de-duplicates plugin IDs', () => {
+    const route: Route = {
+      name: 'plugins',
+      store: {
+        market: 'official',
+        ids: ['slack', 'telegram'],
+        search: 'bot & 알림',
+      },
+    };
+    expect(parseRoute(formatRoute(route) + '&plugin=slack&plugin=')).toEqual(
+      route,
+    );
+    expect(parseRoute('#/plugins?plugin=telegram')).toEqual({
+      name: 'plugins',
+    });
+    expect(parseRoute('#/plugins?store=')).toEqual({
+      name: 'plugins',
+      store: { ids: [] },
+    });
+  });
+
   it('shows plugin details when plugin ID is entered', () => {
     expect(parseRoute('#/plugins/telegram')).toEqual({
       name: 'plugin',

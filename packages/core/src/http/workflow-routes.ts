@@ -1,9 +1,13 @@
 import type { Context, Hono } from 'hono';
 import { z } from 'zod';
-import type { WorkflowApi, TriggerApi } from '../engine/types.js';
+import { LANGUAGES, type WorkflowApi, type TriggerApi, type SharingApi } from '../engine/types.js';
+import { BadRequest } from './errors.js';
 import { body, bodyWithFiles, originOf, text, uploadLimit, value } from './body.js';
 
 const workflow = z.object({ definition: value });
+const share = z.object({ description: text.optional() });
+const attachment = z.strictObject({ filename: text });
+const inspect = z.object({ share: value, language: z.enum(LANGUAGES).optional() });
 const save = workflow.extend({ strict: z.boolean().optional() });
 const create = save.extend({ id: text.optional() });
 const history = z.object({ taskIds: z.array(text.min(1)).min(1) });
@@ -19,7 +23,7 @@ function saveOptions(c: Context, strict?: boolean) {
   return strict ? ([{ ...origin[0], strict }] as const) : origin;
 }
 
-export function registerWorkflowRoutes(app: Hono, engine: WorkflowApi & TriggerApi) {
+export function registerWorkflowRoutes(app: Hono, engine: WorkflowApi & TriggerApi & SharingApi) {
   app.get('/api/workflow-schema', (c) => c.json(engine.getWorkflowSchema()));
   app.get('/api/workflows', async (c) => c.json(await engine.listWorkflows()));
   app.post('/api/workflows', async (c) => {
@@ -29,6 +33,20 @@ export function registerWorkflowRoutes(app: Hono, engine: WorkflowApi & TriggerA
   app.post('/api/workflows/validate', async (c) =>
     c.json(await engine.validateWorkflow((await body(c, workflow)).definition)),
   );
+  app.post('/api/workflows/:id/share', async (c) => {
+    const { description } = await body(c, share);
+    return c.json(await engine.shareWorkflow(c.req.param('id'), description));
+  });
+  app.post('/api/workflows/inspect-attachment', async (c) => {
+    const chat = originOf(c)[0]?.chat;
+    if (!chat) throw new BadRequest('This operation needs an assistant conversation.');
+    const { filename } = await body(c, attachment);
+    return c.json(await engine.inspectAttachment(chat, filename));
+  });
+  app.post('/api/workflows/inspect', uploadLimit, async (c) => {
+    const { share, language } = await body(c, inspect);
+    return c.json(await engine.inspectWorkflow(share, language));
+  });
   app.get('/api/workflows/:id', async (c) => c.json(await engine.getWorkflow(c.req.param('id'))));
   app.get('/api/workflows/:id/review', async (c) =>
     c.json(await engine.reviewWorkflow(c.req.param('id'), ...originOf(c))),

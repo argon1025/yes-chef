@@ -16,6 +16,8 @@ export interface ProfileSelectProps {
   value: string | undefined;
   onChange(id: string | undefined): void;
   disabled?: boolean;
+  /** Imported graphs require an explicit choice even if there is a single local profile. */
+  autoSelect?: boolean;
   /** The name of the input field. If omitted, defaults to "Plugin Settings Profile". */
   label?: string;
   hint?: ReactNode;
@@ -34,8 +36,7 @@ const BESIDE_SELECT = 'mt-6';
 
 /**
  * A dropdown field to select a plugin profile from nodes and triggers. Only displays plugin profiles matching the
- * selected plugin and type. Use adjacent buttons to create a new or modify an existing plugin profile. If no profile
- * is selected and only one profile exists for that type, it is automatically selected.
+ * selected plugin and type. Use the adjacent buttons to create or edit a profile.
  */
 export function ProfileSelect({
   id,
@@ -45,6 +46,7 @@ export function ProfileSelect({
   value,
   onChange,
   disabled,
+  autoSelect = true,
   label,
   hint,
   error,
@@ -60,10 +62,9 @@ export function ProfileSelect({
   const profileType = profileTypeOf(plugin, type);
   const [dialog, setDialog] = useState<'create' | 'edit' | null>(null);
 
-  // If only one option exists, it is selected. It is notified only once, even if redrawn, before the parent passes
-  // the value down.
+  // Notify the parent once, even if it takes another render to supply the selection.
   const only =
-    list !== undefined && value === undefined && !disabled && candidates.length === 1 ? candidates[0]!.id : undefined;
+    autoSelect && !disabled && value === undefined && candidates.length === 1 ? candidates[0]!.id : undefined;
   const autoPicked = useRef(false);
   useEffect(() => {
     if (only === undefined || autoPicked.current) return;

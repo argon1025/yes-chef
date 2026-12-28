@@ -18,27 +18,34 @@ export type Definitions = ReturnType<typeof createDefinitions>;
 
 /** Stored definitions still need runtime checks, but form defaults only matter when editing. */
 export function createDefinitions(ctx: Services) {
-  function validateWorkflow(input: unknown, mode: 'edit' | 'stored' = 'edit'): ValidationResult {
-    return ctx.validate(input, {
+  function check(input: unknown, mode: 'edit' | 'stored') {
+    const rules = ctx.pluginRules();
+    const result = ctx.validate(input, {
       ...(mode === 'stored' && { stored: true }),
       agents: ctx.agentIds,
       permissionModes: ctx.permissionModes,
       agentInfo: ctx.agentInfo,
-      ...ctx.pluginRules(),
+      ...rules,
       checkCron: ctx.checkCron,
       checkTrigger,
     });
+    return { result, profiles: rules.profiles };
+  }
+
+  function validateWorkflow(input: unknown, mode: 'edit' | 'stored' = 'edit'): ValidationResult {
+    return check(input, mode).result;
   }
 
   function requireValid(input: unknown, mode: 'edit' | 'stored' = 'edit') {
-    const { definition, errors, warnings } = validateWorkflow(input, mode);
+    const { result, profiles } = check(input, mode);
+    const { definition, errors, warnings } = result;
     if (errors.length || !definition)
       throw new CoreError(
         'INVALID',
         diagnostic('WORKFLOW_INVALID', 'The workflow definition contains errors.'),
         errors,
       );
-    return { definition, warnings };
+    return { definition, warnings, profiles };
   }
 
   async function requireDefinition(workflow: string): Promise<WorkflowDefinition> {

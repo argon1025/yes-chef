@@ -45,6 +45,7 @@ beforeEach(() => {
 
 interface Setup {
   id?: string;
+  draft?: WorkflowDefinition;
   detail?: WorkflowDetail | Response;
   agents?: AgentInfo[];
   plugins?: PluginInfo[];
@@ -95,7 +96,7 @@ function setup(options: Setup = {}) {
   });
   renderWithClient(
     <Preferences>
-      <WorkflowEditorScreen id={options.id} />
+      <WorkflowEditorScreen id={options.id} draft={options.draft} />
     </Preferences>,
     client,
   );
@@ -1953,6 +1954,50 @@ describe('WorkflowEditorScreen: workflow settings and triggers', () => {
         on: 'cli',
       }),
     );
+  });
+
+  it('leaves both imported profiles empty until explicitly selected and saves as a new workflow', async () => {
+    const draft = workflowDefinition({
+      name: 'Imported job',
+      nodes: [
+        {
+          id: 'n1',
+          name: 'Report',
+          type: 'plugin',
+          use: 'telegram/send-message',
+        },
+      ],
+      triggers: [
+        listTrigger({ id: 'feed', from: { use: 'telegram/new-messages' } }),
+      ],
+    });
+    const requests = setup({ draft, profiles: profileList().slice(0, 1) });
+    await screen.findByRole('list', { name: '노드 목록' });
+    expect(screen.getByText('Imported job')).toBeInTheDocument();
+    expect(sent(requests, 'POST')).toEqual([]);
+    await pickNode('Report');
+    const field = () => within(panel()).getByLabelText('플러그인 설정 프로필');
+    expect(
+      await within(panel()).findByRole('option', { name: 'Personal bot' }),
+    ).toBeInTheDocument();
+    expect(field()).toHaveValue('');
+    await userEvent.selectOptions(field(), 'p-1');
+    await pickTrigger('트리거 새 메시지');
+    expect(field()).toHaveValue('');
+    await userEvent.selectOptions(field(), 'p-1');
+    await userEvent.click(screen.getByRole('button', { name: '저장' }));
+    await waitFor(() => expect(sent(requests, 'POST')).toHaveLength(1));
+    expect(sent(requests, 'PUT')).toEqual([]);
+    const saved = sent(requests, 'POST')[0]!;
+    expect(saved.url).toBe('/api/workflows');
+    expect(saved.body).not.toHaveProperty('id');
+    expect(saved.body).toMatchObject({
+      definition: {
+        name: 'Imported job',
+        nodes: [{ profile: 'p-1' }],
+        triggers: [{ from: { profile: 'p-1' } }],
+      },
+    });
   });
 
   it('automatically selects profile per trigger and saves all selections', async () => {

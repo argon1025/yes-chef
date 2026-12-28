@@ -45,6 +45,7 @@ export function toolPurpose(t: Translate, name: string, input: unknown) {
       case 'trigger':
         return t(`task.tool.${command}`);
       case 'workflow':
+        if (action === 'inspect') return t('task.tool.inspect');
         if (action === 'validate' || action === 'save' || action === 'schema' || action === 'summary')
           return t(`task.tool.${action}`);
         return t('task.tool.workflow');

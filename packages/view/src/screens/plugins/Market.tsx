@@ -1,192 +1,169 @@
-import type { PluginInfo, PluginMarket, PluginChange } from '@yes-chef/core/api';
-import { useState } from 'react';
-import { ApiRequestError, useChangePlugin, useMarketCatalog } from '../../api';
+import type { PluginInfo, PluginMarket } from '@yes-chef/core/api';
+import { useMarketCatalogs, type MarketEntry } from '../../api';
 import { errorText, useLanguage, useT } from '../../i18n';
-import { Link } from '../../router';
-import { Alert, Badge, Button, EmptyState, Icons, Input, QueryStatus, Spinner } from '../../ui';
-import { Dialog } from '../../ui/Dialog';
+import { MarketButton, RemovePlugin } from '../../plugins';
+import { fromMarket, marketName, marketStatus, searchMarket } from '../../plugins/model';
+import { replaceRoute, type PluginStoreFilter } from '../../router';
+import { Badge, Button, EmptyState, Icons, Input, Spinner } from '../../ui';
+import { PluginCard, PluginDetails } from './PluginCard';
 
-function marketStatus(supported: boolean, version: string, market: string, current?: PluginInfo) {
-  if (!supported) return 'unsupported';
-  if (!current) return 'install';
-  if (current.builtin || current.market !== market || !current.version) return 'conflict';
-  return version.localeCompare(current.version, 'en', { numeric: true }) > 0 ? 'update' : 'installed';
+function filterStore(store: PluginStoreFilter) {
+  replaceRoute({ name: 'plugins', store });
 }
 
-export function Market({ market, installed }: { market: PluginMarket; installed: PluginInfo[] }) {
-  const t = useT();
-  const lang = useLanguage();
-  const query = useMarketCatalog(market.id);
-  const [filter, setFilter] = useState('');
-  const catalog = query.data;
-  if (!catalog || query.isError) return <QueryStatus query={query} title={t('screen.plugins.market.failed')} />;
-  const matches = catalog.plugins.filter((item) =>
-    [item.id, ...Object.values(item.name), ...Object.values(item.description)]
-      .join(' ')
-      .toLowerCase()
-      .includes(filter.trim().toLowerCase()),
-  );
-  return (
-    <>
-      <div className="mb-4 flex items-center gap-2">
-        <Input
-          type="search"
-          className="max-w-sm flex-1"
-          label={t('screen.plugins.market.search')}
-          hideLabel
-          placeholder={t('screen.plugins.market.search')}
-          value={filter}
-          onChange={(e) => setFilter(e.target.value)}
-        />
-        <Button variant="quiet" className="ml-auto" onClick={() => void query.refetch()} disabled={query.isFetching}>
-          {query.isFetching ? <Spinner size={14} /> : <Icons.RefreshCw size={14} />} {t('action.refresh')}
-        </Button>
-      </div>
-      {matches.length === 0 ? (
-        <EmptyState title={t('screen.plugins.market.empty')} />
-      ) : (
-        <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,320px),1fr))] gap-4">
-          {matches.map(({ id, name, description, version, icon, supported }) => {
-            const current = installed.find((p) => p.id === id);
-            const status = marketStatus(supported, version, market.id, current);
-            const title = name[lang];
-            const has = current?.market === market.id;
-            return (
-              <li key={id} className="pg-card gap-3 rounded-w-lg p-4 shadow-(--w-shadow-sm)">
-                <div className="flex items-center gap-3">
-                  <img
-                    width={40}
-                    height={40}
-                    src={'data:image/svg+xml;base64,' + icon}
-                    alt=""
-                    className="size-10 rounded-[10px]"
-                  />
-                  <div className="min-w-0">
-                    <h2 className="truncate text-w-lg font-semibold">{title}</h2>
-                    <div className="w-mono text-w-fg-3">
-                      {status === 'update' && current ? current.version + ' → ' : ''}
-                      {version}
-                    </div>
-                  </div>
-                  {status === 'installed' && (
-                    <Badge tone="green" className="ml-auto">
-                      {t('screen.plugins.market.installed')}
-                    </Badge>
-                  )}
-                </div>
-                <p className="break-keep text-w-fg-2">{description[lang]}</p>
-                <div className="mt-auto flex flex-wrap items-center gap-2 border-t border-w-line pt-3">
-                  {has && current && <RemovePlugin plugin={current} />}
-                  {status === 'install' || status === 'update' ? (
-                    <ChangeButton
-                      name={title}
-                      url={market.url}
-                      previous={current?.version}
-                      disabled={query.isFetching}
-                      request={{ id, version, market: market.id, action: status, revision: catalog.revision }}
-                    />
-                  ) : status === 'installed' ? (
-                    <Link className="w-btn ml-auto" to={{ name: 'plugin', id }}>
-                      {t('screen.plugins.details')}
-                      <Icons.ArrowRight size={14} />
-                    </Link>
-                  ) : (
-                    <span className="text-w-fg-3">{t(`screen.plugins.market.${status}`)}</span>
-                  )}
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-    </>
-  );
-}
-
-export function RemovePlugin({ plugin }: { plugin: PluginInfo }) {
-  if (!plugin.market || !plugin.version || plugin.builtin) return null;
-  return (
-    <ChangeButton
-      name={plugin.name}
-      request={{ action: 'remove', id: plugin.id, market: plugin.market, version: plugin.version }}
-    />
-  );
-}
-
-function ChangeButton({
-  request,
-  name,
-  url,
-  previous,
-  disabled,
+export function Market({
+  markets,
+  installed,
+  filter,
 }: {
-  request: PluginChange;
-  name: string;
-  url?: string;
-  previous?: string;
-  disabled?: boolean;
+  markets: PluginMarket[];
+  installed: PluginInfo[];
+  filter: PluginStoreFilter;
 }) {
   const t = useT();
-  const [open, setOpen] = useState(false);
-  const change = useChangePlugin();
-  const failure = change.error instanceof ApiRequestError && change.error.issues.length ? change.error : undefined;
-  const remove = request.action === 'remove';
-  const label = t(`screen.plugins.market.${request.action}`);
-  const close = () => {
-    if (!change.isPending) setOpen(false);
-  };
+  const lang = useLanguage();
+  const { search = '', market: source, ids } = filter;
+  const setSource = (market?: string) => filterStore({ ...filter, market });
+  const active = useMarketCatalogs(markets.filter((market) => !source || source === market.id));
+  const fetching = active.some(({ query }) => query.isFetching);
+  const local = new Map(installed.map((p) => [p.id, p]));
+  const { results, filterNames } = searchMarket(active, ids, search, lang);
+  const clear = () => filterStore({ ids: [] });
+  if (!markets.length) return <EmptyState icon={<Icons.Store />} title={t('screen.plugins.market.noStores')} />;
   return (
     <>
-      <Button
-        variant={remove ? 'quiet' : 'primary'}
-        className={remove ? 'text-w-fg-3' : 'ml-auto'}
-        disabled={disabled}
-        onClick={() => {
-          change.reset();
-          setOpen(true);
-        }}
-      >
-        {remove ? <Icons.Trash2 size={14} /> : <Icons.Download size={14} />}
-        {label}
-      </Button>
-      <Dialog
-        open={open}
-        onClose={close}
-        title={t('screen.plugins.market.title', { name, action: label })}
-        footer={failure ? <Button onClick={close}>{t('common.close')}</Button> : undefined}
-        confirm={
-          failure
-            ? undefined
-            : {
-                label: change.isPending ? t('screen.plugins.market.pending') : label,
-                danger: remove,
-                disabled: change.isPending,
-                onClick: () => change.mutate(request, { onSuccess: () => setOpen(false) }),
-              }
-        }
-      >
-        <div className="flex flex-col gap-3">
-          <p className="font-medium">
-            {name} · {previous && previous + ' → '}
-            {request.version}
-          </p>
-          {url && <p className="w-mono break-all text-w-fg-3">{url}</p>}
-          <p>{t(remove ? 'screen.plugins.market.keep' : 'screen.plugins.market.trust')}</p>
-          {failure ? (
-            <div role="alert" className="flex flex-col gap-2 border-t border-w-line pt-3">
-              <p className="font-medium text-w-red">{t(failure.diagnostic)}</p>
-              <ul className="list-disc pl-5 text-w-fg-2">
-                {failure.issues.map((issue) => (
-                  <li key={issue.message}>{t(issue)}</li>
-                ))}
-              </ul>
-              {request.action === 'update' && <p>{t('screen.plugins.market.reinstall')}</p>}
-            </div>
-          ) : (
-            change.isError && <Alert>{errorText(t, change.error)}</Alert>
-          )}
+      <div className="mb-4 flex flex-col gap-3">
+        <div className="flex items-center gap-3">
+          <div className="relative min-w-0 flex-1">
+            <Icons.Search
+              size={15}
+              className="pointer-events-none absolute top-1/2 left-3 z-10 -translate-y-1/2 text-w-fg-3"
+            />
+            <Input
+              type="search"
+              className="[&_input]:pl-9"
+              label={t('screen.plugins.market.search')}
+              hideLabel
+              placeholder={t('screen.plugins.market.searchHint')}
+              value={search}
+              onChange={(e) => filterStore({ ...filter, search: e.target.value })}
+            />
+          </div>
+          <Button onClick={() => active.forEach(({ query }) => void query.refetch())} disabled={fetching}>
+            {fetching ? <Spinner size={14} /> : <Icons.RefreshCw size={14} />} {t('action.refresh')}
+          </Button>
         </div>
-      </Dialog>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            className="pg-filter w-focus"
+            aria-pressed={!source}
+            onClick={() => setSource(undefined)}
+          >
+            {t('screen.plugins.market.all')}
+          </button>
+          {markets.map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              title={m.url}
+              aria-label={marketName(m, lang)}
+              className="pg-filter w-focus"
+              aria-pressed={source === m.id}
+              onClick={() => setSource(source === m.id ? undefined : m.id)}
+            >
+              <Icons.Store size={13} />
+              <span className="truncate">{marketName(m, lang)}</span>
+            </button>
+          ))}
+          {ids.map((id) => {
+            const name = filterNames.get(id) ?? (fetching ? t('common.loading') : id);
+            return (
+              <button
+                key={id}
+                type="button"
+                className="pg-filter w-focus"
+                data-id-filter=""
+                aria-label={t('screen.plugins.market.removeTag', { name })}
+                onClick={() => filterStore({ ...filter, ids: ids.filter((value) => value !== id) })}
+              >
+                <span className="truncate">{name}</span>
+                <Icons.X size={13} className="shrink-0" />
+              </button>
+            );
+          })}
+          {(ids.length > 0 || source || search) && (
+            <Button variant="quiet" onClick={clear} className="text-w-sm">
+              {t('screen.plugins.market.clear')}
+            </Button>
+          )}
+          <span className="ml-auto text-w-sm text-w-fg-3" aria-live="polite">
+            {t('screen.plugins.market.results', { count: results.length })}
+          </span>
+        </div>
+      </div>
+      {active.map(
+        ({ market, query }) =>
+          query.isError && (
+            <div
+              key={market.id}
+              role="alert"
+              className="mb-3 flex items-center gap-2 rounded-w border border-w-line-2 px-3 py-1 text-w-sm"
+            >
+              <Icons.TriangleAlert size={15} className="shrink-0 text-w-red" />
+              <span className="min-w-0 flex-1 wrap-anywhere">
+                <b>{marketName(market, lang)}</b> · {errorText(t, query.error)}
+              </span>
+              <Button variant="quiet" disabled={query.isFetching} onClick={() => void query.refetch()}>
+                {t('common.retry')}
+              </Button>
+            </div>
+          ),
+      )}
+      {!results.length && !fetching && (active.length === 0 || active.some(({ query }) => query.isSuccess)) && (
+        <EmptyState title={t('screen.plugins.market.empty')} icon={<Icons.Search />} />
+      )}
+      <ul className="pg-tiles">
+        {results.map((entry) => (
+          <MarketCard
+            key={entry.market.id + '/' + entry.plugin.id}
+            entry={entry}
+            current={local.get(entry.plugin.id)}
+          />
+        ))}
+      </ul>
     </>
+  );
+}
+
+function MarketCard({ entry, current }: { entry: MarketEntry; current?: PluginInfo }) {
+  const t = useT();
+  const lang = useLanguage();
+  const { market, plugin } = entry;
+  const status = marketStatus(entry, current);
+  const previous = status === 'update' ? current?.version : undefined;
+  return (
+    <PluginCard
+      plugin={plugin}
+      previous={previous}
+      source={marketName(market, lang)}
+      storeUrl={market.url}
+      status={
+        status === 'broken' ? (
+          <Badge tone="red">{t('market.broken')}</Badge>
+        ) : status === 'installed' ? (
+          <Badge tone="green">{t('market.installed')}</Badge>
+        ) : status === 'conflict' || status === 'unsupported' ? (
+          <span className="flex items-center gap-1.5 text-w-sm text-w-fg-3">
+            <Icons.Info className="shrink-0" size={14} />
+            {t(`market.${status}`)}
+          </span>
+        ) : null
+      }
+    >
+      {current && fromMarket(current, market.id) && <RemovePlugin plugin={current} />}
+      {(status === 'install' || status === 'update') && <MarketButton entry={entry} previous={previous} />}
+      {(status === 'installed' || status === 'broken') && <PluginDetails id={plugin.id} />}
+    </PluginCard>
   );
 }

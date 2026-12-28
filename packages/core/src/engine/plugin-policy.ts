@@ -1,9 +1,21 @@
 import { CoreError, diagnostic, type Diagnostic } from '../errors.js';
-import { splitUse } from '@yes-chef/workflow';
+import { splitUse, type WorkflowDefinition, type PluginNode, type PluginSource } from '@yes-chef/workflow';
 import { sameValue } from '../json.js';
 import type { LoadedPlugin } from '../plugins/types.js';
 import type { ProfileInfo } from '../profiles/types.js';
 import type { StoredWorkflow } from '../workflow/types.js';
+
+export interface PluginReference {
+  kind: 'node' | 'source';
+  part: PluginNode | PluginSource;
+  title: string;
+}
+
+export function* pluginReferences(definition: WorkflowDefinition): Generator<PluginReference> {
+  for (const node of definition.nodes) if (node.type === 'plugin') yield { kind: 'node', part: node, title: node.name };
+  for (const { from, name, id } of definition.triggers)
+    if (from && 'use' in from) yield { kind: 'source', part: from, title: name || id };
+}
 
 // Does not infer compatibility. Maintains the execution contract with the used names and deploys updated
 // specifications under new names.
@@ -34,19 +46,15 @@ export function checkPluginChange(
           workflow: id,
         }),
       );
-    const workflow = definition.name;
-    function check(kind: 'node' | 'source', use: string, title: string) {
-      const ref = splitUse(use);
-      if (ref?.plugin !== old.id) return;
+    for (const { kind, part, title } of pluginReferences(definition)) {
+      const ref = splitUse(part.use);
+      if (ref?.plugin !== old.id) continue;
       const before = contract(old, kind, ref.name);
       if (!next || !before || !sameValue(before, contract(next, kind, ref.name))) {
-        const label = workflow + ' · ' + title + ' (' + use + ')';
+        const label = definition.name + ' · ' + title + ' (' + part.use + ')';
         blocked.set(label, diagnostic('workflow-reference', label));
       }
     }
-    for (const node of definition.nodes) if (node.type === 'plugin') check('node', node.use, node.name);
-    for (const { from, name, id } of definition.triggers)
-      if (from && 'use' in from) check('source', from.use, name || id);
   }
   if (next) {
     for (const profile of profiles) {

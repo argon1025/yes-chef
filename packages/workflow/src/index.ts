@@ -8,3 +8,4 @@ export * from './files.ts';
 export * from './loops.ts';
 export * from './identifiers.ts';
 export * from './icons.ts';
+export * from './sharing.ts';

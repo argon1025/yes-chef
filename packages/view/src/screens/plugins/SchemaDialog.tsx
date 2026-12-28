@@ -11,11 +11,7 @@ export type Part = { kind: 'node'; info: PluginNodeInfo } | { kind: 'source'; in
 /** The node or data source to be passed to `PluginIcon`. */
 export const partIcon = (part: Part) => (part.kind === 'node' ? { node: part.info } : { source: part.info });
 
-/**
- * Node or data source format. Description, name used in workflow, and under plugin profile type, the node shows input
- * and output, while the data source shows configuration and item formats in a table. The card opens this dialog box
- * instead of displaying the table.
- */
+/** Show the profile requirement and the input and output fields only when a part is opened. */
 export function SchemaDialog({ plugin, part, onClose }: { plugin: PluginInfo; part: Part; onClose(): void }) {
   const t = useT();
   const { info } = part;
@@ -35,16 +31,14 @@ export function SchemaDialog({ plugin, part, onClose }: { plugin: PluginInfo; pa
     >
       <div className="flex flex-col gap-4">
         {description ? <p className="text-w-fg-2">{description}</p> : null}
-        <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-w-sm">
-          <dt className="text-w-fg-3">{t('screen.plugins.item.use')}</dt>
-          <dd className="min-w-0">
-            <code className="w-mono break-all">{info.use}</code>
-          </dd>
-          <dt className="text-w-fg-3">{t('screen.plugins.item.profile')}</dt>
-          <dd className="min-w-0">
-            <ProfileTypeName plugin={plugin} name={info.profile} />
-          </dd>
-        </dl>
+        {info.profile && (
+          <dl className="flex flex-wrap items-center gap-x-2 rounded-w bg-w-sunken px-3 py-2 text-w-sm">
+            <dt className="text-w-fg-3">{t('screen.plugins.item.profile')}</dt>
+            <dd className="min-w-0 font-medium wrap-anywhere">
+              <ProfileTypeName plugin={plugin} name={info.profile} />
+            </dd>
+          </dl>
+        )}
         {part.kind === 'node' ? (
           <>
             <SchemaTable label="schema.input" schema={part.info.input} missing="schema.noInput" />

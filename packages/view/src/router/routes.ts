@@ -9,7 +9,8 @@ import type { TaskRecord, TaskStatus } from '@yes-chef/core/api';
  * - `#/workflows/:id/tasks` and `#/workflows/:id/history` select a list and leave the graph visible.
  * - Append a task ID to show its details, retaining an optional node filter on active tasks.
  * - `#/workflows/:id/edit` edits an existing workflow.
- * - `#/plugins` lists plugins. `#/plugins/:id` shows nodes, triggers and profiles.
+ * - `#/plugins` lists installed plugins. `#/plugins/:id` shows nodes, triggers and profiles.
+ * - `#/plugins?store=` browses all stores, with optional store ID, plugin tags and search text.
  * - `#/settings` opens settings.
  * - `#/chats` starts a chat when the first message is sent. `#/chats/:id` opens an existing chat.
  * - `#/chats?repair=:id`, `?recover=:id` or `?improve=:id` starts an editable, unsent draft for one workflow.
@@ -19,6 +20,8 @@ export type SettingsSection = 'plugins' | 'version';
 const draftModes = ['repair', 'recover', 'improve'] as const;
 export type WorkflowDraft = { mode: (typeof draftModes)[number]; workflow: string };
 
+export type PluginStoreFilter = { market?: string; ids: string[]; search?: string };
+
 export type Route =
   | { name: 'home' }
   | { name: 'workflow-new' }
@@ -26,7 +29,7 @@ export type Route =
   | { name: 'workflow-tasks'; id: string; list: TaskList; node?: string }
   | { name: 'task'; id: string; list: TaskList; task: string; node?: string }
   | { name: 'workflow-edit'; id: string }
-  | { name: 'plugins' }
+  | { name: 'plugins'; store?: PluginStoreFilter }
   | { name: 'plugin'; id: string }
   | { name: 'settings'; section?: SettingsSection }
   | { name: 'chats'; draft?: WorkflowDraft }
@@ -84,7 +87,13 @@ export function parseRoute(hash: string): Route {
   }
   if (first === 'new' && second === undefined) return { name: 'workflow-new' };
   if (first === 'plugins') {
-    if (second === undefined) return { name: 'plugins' };
+    if (second === undefined) {
+      if (!query.has('store')) return { name: 'plugins' };
+      const market = query.get('store') || undefined;
+      const ids = [...new Set(query.getAll('plugin').filter(Boolean))];
+      const search = query.get('q');
+      return { name: 'plugins', store: { market, ids, ...(search && { search }) } };
+    }
     return { name: 'plugin', id: second };
   }
   if (first === 'chats') {
@@ -117,8 +126,13 @@ export function formatRoute(route: Route): string {
     }
     case 'workflow-edit':
       return `#/workflows/${encodeURIComponent(route.id)}/edit`;
-    case 'plugins':
-      return '#/plugins';
+    case 'plugins': {
+      if (!route.store) return '#/plugins';
+      const query = new URLSearchParams({ store: route.store.market ?? '' });
+      for (const id of route.store.ids) query.append('plugin', id);
+      if (route.store.search) query.set('q', route.store.search);
+      return '#/plugins?' + query;
+    }
     case 'plugin':
       return `#/plugins/${encodeURIComponent(route.id)}`;
     case 'settings':

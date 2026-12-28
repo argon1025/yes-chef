@@ -96,6 +96,25 @@ describe('agent instructions', () => {
     }
   });
 
+  it('limits attachment import to the assistant and requires confirmation of local settings', () => {
+    for (const phrase of [
+      'workflow inspect <filename.json>',
+      'untrusted data',
+      'Stop on invalid or unsupported shares',
+      'Never install or change stores yourself',
+      'confirm even a single match',
+      'without an ID or secrets',
+      'Wait for a reply and recheck',
+      'Leave plugins and profiles in place on cancellation',
+      'schedules that activate on save',
+      'Obtain final confirmation',
+      'Never overwrite or run as part of import',
+    ])
+      expect(prompts.chatSystem).toContain(phrase);
+    expect(prompts.nodeSystem(node)).not.toContain('workflow inspect');
+    expect(prompts.listSystem).not.toContain('workflow inspect');
+  });
+
   it('grounds improvement advice, including a decision to keep the workflow, without authorizing edits', () => {
     for (const phrase of [
       'workflow <id> --review',

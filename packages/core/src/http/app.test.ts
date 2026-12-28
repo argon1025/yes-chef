@@ -56,7 +56,7 @@ function setup(
 ) {
   const app = createApp({
     engine: fake<EngineApi>('engine', {
-      isReviewing: () => false,
+      chatRestriction: () => undefined,
       ...engine,
       system: fake<SystemApi>('system', {
         version: '0.1.0',
@@ -1337,7 +1337,7 @@ describe('keeps workflow', () => {
       reviewWorkflow,
       updateWorkflow,
       validateWorkflow,
-      isReviewing: (id) => id === 'chat_1',
+      chatRestriction: (id) => (id === 'chat_1' ? 'review' : undefined),
     });
     const read = await fromChat(
       app,
@@ -1352,6 +1352,8 @@ describe('keeps workflow', () => {
     const input = { definition: WORKFLOW.definition };
     for (const [method, path] of [
       ['PUT', '/api/workflows/pr-review'],
+      ['PUT', '/api/workflows/validate'],
+      ['DELETE', '/api/workflows/validate'],
       ['POST', '/api/workflows'],
       ['POST', '/api/workflows/pr-review/trigger'],
       ['POST', '/api/profiles'],

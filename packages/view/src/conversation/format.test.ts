@@ -5,6 +5,9 @@ import { shortToolName, toolPurpose, toolSummary } from './format';
 it('distinguishes inspecting a workflow from running it without exposing the input', () => {
   const purpose = (...args: string[]) =>
     toolPurpose(createT('en'), 'yes_chef', { args });
+  expect(purpose('workflow', 'inspect', 'private.json')).toBe(
+    'Shared workflow check',
+  );
   expect(purpose('workflow', 'summary', 'w')).toBe('Workflow structure');
   expect(purpose('trigger', 'w', '--input', 'private')).toBe('Run workflow');
 });

@@ -4,6 +4,7 @@ import { useChangeMarket, useMarketSettings } from '../../api';
 import { errorText, useLanguage, useT } from '../../i18n';
 import { Alert, Badge, Button, CopyButton, Icons, Input, Menu, QueryStatus } from '../../ui';
 import { Dialog } from '../../ui/Dialog';
+import { marketName } from '../../plugins/model';
 import { Section } from './parts';
 
 type Selection = { action: 'add' } | { action: 'rename' | 'remove'; market: PluginMarket };
@@ -24,7 +25,7 @@ export function MarketSection() {
           {sources.length > 0 && (
             <div className="w-full divide-y divide-w-line rounded-w-md border border-w-line bg-w-sunken px-3">
               {sources.map((market) => {
-                const name = lang === 'en' && market.nameEn ? market.nameEn : market.name;
+                const name = marketName(market, lang);
                 return (
                   <div key={market.id} className="flex items-center justify-between gap-3 py-2.5">
                     <div className="min-w-0 flex-1">

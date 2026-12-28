@@ -1,14 +1,15 @@
 import type { JsonSchema, PluginInfo, PluginProfileType, ProfileInfo } from '@yes-chef/core/api';
 import { useState } from 'react';
 import { useDeleteProfile } from '../../api';
+import { schemaFields } from '../../forms/schema';
 import { errorText, useT } from '../../i18n';
+import { missingSecrets } from '../../plugins/model';
 import { ProfileDialog } from '../../plugins/ProfileDialog';
-import { Alert, Button, Spinner, Icons } from '../../ui';
+import { Alert, Badge, Button, Spinner, Icons, IconButton } from '../../ui';
 import { Dialog } from '../../ui/Dialog';
 import { ProfileDetails } from './ProfileDetails';
 import { Muted } from './parts';
 import { groupProfiles, profileSummary } from './profiles';
-import { schemaFields } from '../../forms/schema';
 
 type Action = { type: string; profile?: ProfileInfo } | { remove: ProfileInfo };
 type PanelProps = { plugin: PluginInfo; profiles?: readonly ProfileInfo[]; error: unknown };
@@ -20,11 +21,7 @@ export function ProfilePanel({ plugin, profiles, error }: PanelProps) {
   const groups = profiles && groupProfiles(plugin, profiles);
   return (
     <div className="flex flex-col gap-4">
-      {plugin.profiles.length ? (
-        <p className="w-hint">{t('screen.plugins.profiles.hint')}</p>
-      ) : (
-        <Muted>{t('screen.plugins.profiles.none')}</Muted>
-      )}
+      {!plugin.profiles.length && <Muted>{t('screen.plugins.profiles.none')}</Muted>}
       {groups ? (
         <>
           {groups.types.map((group) => (
@@ -59,51 +56,67 @@ function ProfileGroup({
 }) {
   const t = useT();
   const title = type ? type.title || type.name : t('screen.plugins.profiles.unknownType');
-  const description = type ? type.description : t('screen.plugins.profiles.unknownTypeHint');
+  const description = type ? !profiles.length && type.description : t('screen.plugins.profiles.unknownTypeHint');
   const label = type ? t('screen.plugins.profiles.list', { type: title }) : title;
 
   function row(profile: ProfileInfo) {
     const { name } = profile;
+    const missing = missingSecrets(type?.schema, profile.secrets).length > 0;
     return (
-      <li key={profile.id} className="flex items-start gap-3 px-3 py-2">
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="flex min-w-0 items-center gap-2">
-            <span className="truncate font-medium">{name}</span>
-            {!type && (
-              <span className="w-mono shrink-0 text-w-fg-3">
-                {t('screen.plugins.profiles.type', { type: profile.type })}
-              </span>
-            )}
+      <li key={profile.id} className="pg-profile">
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="pg-profile-icon">
+            <Icons.KeyRound size={16} />
           </span>
-          <Summary profile={profile} schema={type?.schema} />
-          {type?.details?.length ? <ProfileDetails key={profile.updatedAt} type={type} profile={profile} /> : null}
-        </div>
-        {type && (
-          <Button
-            variant="quiet"
-            aria-label={t('profile.editLabel', { name })}
-            onClick={() => choose({ type: type.name, profile })}
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <span className="truncate text-w-md font-semibold" title={name}>
+                {name}
+              </span>
+              {missing && <Badge tone="amber">{t('profile.state.missing-secret')}</Badge>}
+              {!type && (
+                <span className="w-mono wrap-anywhere text-w-fg-3">
+                  {t('screen.plugins.profiles.type', { type: profile.type })}
+                </span>
+              )}
+            </div>
+            <Summary profile={profile} schema={type?.schema} />
+          </div>
+          {type && (
+            <Button
+              variant="quiet"
+              aria-label={t('profile.editLabel', { name })}
+              onClick={() => choose({ type: type.name, profile })}
+            >
+              <Icons.Pencil size={13} />
+              {t('action.edit')}
+            </Button>
+          )}
+          <IconButton
+            className="text-w-fg-3 hover:text-w-red"
+            label={t('screen.plugins.profiles.deleteLabel', { name })}
+            onClick={() => choose({ remove: profile })}
           >
-            {t('action.edit')}
-          </Button>
-        )}
-        <Button
-          variant="quiet"
-          aria-label={t('screen.plugins.profiles.deleteLabel', { name })}
-          onClick={() => choose({ remove: profile })}
-        >
-          {t('action.delete')}
-        </Button>
+            <Icons.Trash2 size={15} />
+          </IconButton>
+        </div>
+        {type?.details?.length ? (
+          <ProfileDetails key={profile.updatedAt} type={type} profile={profile} missing={missing} />
+        ) : null}
       </li>
     );
   }
 
   return (
-    <div className="flex flex-col gap-2">
-      <div className="flex items-center gap-2">
-        <h2 className="min-w-0 flex-1 truncate font-medium">{title}</h2>
+    <section className="flex flex-col gap-3">
+      <div className="flex items-start gap-4">
+        <div className="min-w-0 flex-1">
+          <h2 className="text-[17px] leading-6 font-[650] tracking-tight wrap-anywhere">{title}</h2>
+          {description && <p className="mt-1 wrap-anywhere break-keep text-w-fg-2">{description}</p>}
+        </div>
         {type && (
           <Button
+            variant="primary"
             aria-label={t('screen.plugins.profiles.addLabel', { type: title })}
             onClick={() => choose({ type: type.name })}
           >
@@ -112,15 +125,17 @@ function ProfileGroup({
           </Button>
         )}
       </div>
-      {description && <p className="w-hint">{description}</p>}
       {profiles.length ? (
-        <ul aria-label={label} className="flex flex-col divide-y divide-w-line rounded-w border border-w-line">
+        <ul aria-label={label} className="flex flex-col gap-3">
           {profiles.map(row)}
         </ul>
       ) : (
-        <Muted>{t('screen.plugins.profiles.empty')}</Muted>
+        <div className="flex flex-col items-center gap-2 rounded-w-lg border border-dashed border-w-line-2 bg-w-sunken/50 p-6 text-center">
+          <Icons.KeyRound size={20} className="text-w-fg-3" />
+          <Muted>{t('screen.plugins.profiles.empty')}</Muted>
+        </div>
       )}
-    </div>
+    </section>
   );
 }
 
@@ -132,7 +147,7 @@ function Summary({ profile, schema }: { profile: ProfileInfo; schema?: JsonSchem
   const label = (key: string) => fields.find((field) => field.name === key)?.label || key;
   if (parts.length === 0) return null;
   return (
-    <span className="flex flex-wrap gap-x-3 gap-y-0.5 text-w-sm text-w-fg-3">
+    <span className="mt-0.5 flex flex-wrap gap-x-3 gap-y-0.5 text-w-sm text-w-fg-3">
       {parts.map((part) => (
         <span
           key={part.key}

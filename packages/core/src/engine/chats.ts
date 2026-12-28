@@ -1,9 +1,10 @@
+import { workflowSetup } from '@yes-chef/workflow';
 import { join } from 'node:path';
 import { problems } from './problems.js';
 import { prompts } from '../prompts/index.js';
 import { AgentTurn, type TurnEnd } from './turn.js';
 import { defined } from '../json.js';
-import type { ChatMessageRequest } from './contracts.js';
+import type { ChatMessageRequest, WorkflowInspection } from './contracts.js';
 import type { ChatNotice } from '../nodes/types.js';
 import { CoreError, diagnostic, type Diagnostic } from '../errors.js';
 import { byRecentChat } from '../order.js';
@@ -12,15 +13,16 @@ import type { Execution, Runtime } from './runtime.js';
 import { chargeSession } from './cost.js';
 import { cleanTitle } from './task-title.js';
 import { readable } from './files.js';
-import { type ChatApi } from './types.js';
+import type { ChatApi, ChatRestriction } from './types.js';
 import type { EngineDeps } from './ports.js';
 
 type ChatServices = Execution & Pick<Runtime, 'workflowName' | 'track'>;
-interface Chats {
+export interface Chats {
   start(): Promise<void>;
   stop(): void;
   api: ChatApi;
   beginWorkflowReview(id: string): void;
+  beginWorkflowImport(id: string): ((result: WorkflowInspection) => void) | undefined;
   recordSaved(
     chatId: string | undefined,
     body: Extract<ChatEventBody, { kind: 'workflow-saved' | 'profile-saved' }>,
@@ -36,8 +38,8 @@ export function chatTitle(text: string): string {
 
 export function createChats(ctx: ChatServices, store: EngineDeps['chats']): Chats {
   const procs = new Map<string, AgentTurn>();
-  // The review belongs to a single assistant turn, independent of the UI entry point.
-  const reviews = new WeakSet<AgentTurn>();
+  // Scope restrictions to one turn. The latest inspection supersedes earlier requests still in flight.
+  const restrictions = new WeakMap<AgentTurn, { access: ChatRestriction }>();
 
   function requireChat(id: string): ChatRecord {
     const chat = store.get(id);
@@ -235,12 +237,24 @@ export function createChats(ctx: ChatServices, store: EngineDeps['chats']): Chat
 
     beginWorkflowReview(id) {
       const turn = procs.get(id);
-      if (turn) reviews.add(turn);
+      if (turn) restrictions.set(turn, { access: 'review' });
+    },
+    beginWorkflowImport(id) {
+      const turn = procs.get(id);
+      if (!turn || restrictions.get(turn)?.access === 'review') return;
+      const inspection: { access: ChatRestriction } = { access: 'inspect' };
+      restrictions.set(turn, inspection);
+      return (result) => {
+        if (procs.get(id) !== turn || restrictions.get(turn) !== inspection) return;
+        const setup = workflowSetup(result);
+        if (setup?.kind === 'install') record(id, { kind: 'plugins-required', plugins: setup.ids });
+        else inspection.access = setup ? 'create-profile' : 'create-workflow';
+      };
     },
     api: {
-      isReviewing(id) {
+      chatRestriction(id) {
         const turn = procs.get(id);
-        return !!turn && reviews.has(turn);
+        return turn && restrictions.get(turn)?.access;
       },
       listChats: () => store.list().sort(byRecentChat),
       getChat: requireChat,

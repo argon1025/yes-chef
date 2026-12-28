@@ -7,6 +7,7 @@ import { Link, navigate, parseRoute } from '../../router';
 import { stateLabel, stateTone } from '../../status';
 import { DeleteWorkflowDialog } from '../../tasks';
 import { Alert, ListStatus, Icons, Menu } from '../../ui';
+import { AddWorkflow } from './AddWorkflow';
 import { GroupDialog } from './GroupDialog';
 import { groupWorkflows, groupName, editGroups, orderedWorkflows, moveRelative, type GroupAction } from './groups';
 import { VISIBLE_PER_GROUP, type TaskSummary, type WorkflowTasks } from './tasks';
@@ -270,14 +271,7 @@ export function WorkflowSection({
             <Icons.FolderPlus size={15} />
           </button>
         )}
-        <Link
-          to={{ name: 'workflow-new' }}
-          className="w-side-icon"
-          aria-label={t('nav.addWorkflow')}
-          title={t('nav.addWorkflow')}
-        >
-          <Icons.Plus size={16} />
-        </Link>
+        <AddWorkflow compact={compact} />
       </div>
       <div
         ref={list}

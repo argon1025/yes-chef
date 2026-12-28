@@ -1,0 +1,93 @@
+@reference '../../index.css';
+
+.pg-detail {
+  @apply mx-auto w-full max-w-[960px] px-6 pt-4 pb-8;
+  container: plugin / inline-size;
+}
+.pg-back,
+.pg-info {
+  @apply -mx-1.5 inline-flex h-7 items-center gap-1.5 rounded-w px-1.5 text-w-sm font-medium whitespace-nowrap text-w-fg-3 hover:bg-w-hover hover:text-w-fg;
+}
+.pg-overview {
+  @apply relative isolate flex items-start gap-5 overflow-clip rounded-[17px] border border-w-line-2 bg-w-raised p-6 shadow-(--w-shadow-sm);
+}
+.pg-overview .pg-logo {
+  @apply size-16 rounded-[18px];
+}
+.pg-overview .pg-glow {
+  @apply -top-22 -left-20 h-52 w-96 opacity-15;
+  filter: blur(62px) saturate(1.4);
+}
+.pg-overview::before {
+  @apply h-full max-w-[550px];
+}
+.pg-info-panel {
+  @apply absolute top-full right-0 z-10 mt-1 max-h-64 w-max max-w-80 overflow-auto rounded-w-lg border border-w-line-2 bg-w-overlay p-3.5 shadow-(--w-shadow-menu) outline-none;
+}
+.pg-meta {
+  @apply grid grid-cols-[auto_minmax(0,1fr)] gap-x-5 gap-y-2 text-w-sm;
+}
+.pg-meta > div {
+  @apply contents;
+}
+.pg-meta dt {
+  @apply shrink-0 text-w-fg-3;
+}
+.pg-meta dd {
+  @apply min-w-0 font-medium wrap-anywhere text-w-fg-2;
+}
+.pg-detail .pg-tabs {
+  @apply mt-3.5 px-0;
+}
+.pg-detail .pg-tabs button {
+  @apply h-11;
+}
+.pg-detail .pg-tabs button[aria-selected='true'] {
+  @apply font-semibold;
+}
+.pg-tabs button span {
+  @apply ml-0.5 inline-flex h-[18px] min-w-[20px] items-center justify-center rounded-[6px] bg-w-hover px-1.5 text-w-xs tabular-nums;
+}
+.pg-tabs button[aria-selected='true'] span {
+  @apply bg-w-primary text-w-on-primary;
+}
+.pg-part,
+.pg-profile {
+  @apply min-w-0 rounded-[14px] border border-w-line-2 bg-w-raised p-4 shadow-(--w-shadow-sm);
+}
+.pg-part {
+  @apply flex w-full flex-col gap-3 text-left;
+  transition:
+    border-color var(--w-motion),
+    box-shadow var(--w-motion);
+}
+.pg-part-arrow {
+  @apply shrink-0 text-w-fg-3 motion-safe:transition-transform;
+}
+.pg-part:hover {
+  @apply shadow-(--w-shadow-card);
+  border-color: --alpha(var(--color-w-fg) / 28%);
+}
+.pg-part:hover .pg-part-arrow {
+  @apply translate-x-0.5 text-w-fg;
+}
+.pg-profile-icon {
+  @apply mr-1 grid size-9 shrink-0 place-items-center rounded-w-md border border-w-line bg-w-sunken text-w-fg-2;
+}
+.pg-profile-actions {
+  @apply mt-3.5 flex min-w-0 flex-wrap items-center gap-2 border-t border-w-line pt-3;
+}
+.pg-profile-actions .w-btn {
+  @apply h-auto min-h-[31px] max-w-full py-1 text-w-sm wrap-anywhere whitespace-normal;
+}
+@container plugin (width < 680px) {
+  .pg-overview {
+    @apply gap-4 p-4;
+  }
+  .pg-tabs {
+    @apply gap-1.5;
+  }
+  .pg-tabs button {
+    @apply gap-1 text-w-sm;
+  }
+}

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { navigate, parseRoute, type Route } from '../../router';
+import { guardNavigation, parseRoute, requestNavigation } from '../../router';
 
 interface Destination {
   proceed(): void;
@@ -33,8 +33,7 @@ export function useLeaveEditor(dirty: boolean) {
       )
         return;
       event.preventDefault();
-      const route = parseRoute(link.hash);
-      setDestination({ proceed: () => navigate(route) });
+      requestNavigation(parseRoute(link.hash));
     };
     // In environments where browser back/forward navigation can also be undone, after confirmation, navigation
     // proceeds to the same record.
@@ -53,22 +52,17 @@ export function useLeaveEditor(dirty: boolean) {
       });
     };
     const onUnload = (event: BeforeUnloadEvent) => event.preventDefault();
+    const release = guardNavigation((proceed) => setDestination({ proceed }));
     document.addEventListener('click', onLink);
     history?.addEventListener('navigate', onHistory);
     window.addEventListener('beforeunload', onUnload);
     return () => {
+      release();
       document.removeEventListener('click', onLink);
       history?.removeEventListener('navigate', onHistory);
       window.removeEventListener('beforeunload', onUnload);
     };
   }, [dirty]);
 
-  return {
-    destination,
-    stay: () => setDestination(null),
-    confirmLeave: (route: Route) => {
-      if (dirty) setDestination({ proceed: () => navigate(route) });
-      else navigate(route);
-    },
-  };
+  return { destination, stay: () => setDestination(null) };
 }

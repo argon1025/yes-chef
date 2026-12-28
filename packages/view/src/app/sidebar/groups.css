@@ -46,9 +46,11 @@
 .wg-row .wg-action {
   @apply absolute right-[5px];
 }
+.wg-new > button,
 .wg-menu > button {
   @apply size-6 rounded-w-sm p-0 text-w-fg-3;
 }
+.wg-new:has([aria-expanded='true']),
 .wg-menu:has([aria-expanded='true']) {
   @apply z-50 opacity-100;
 }

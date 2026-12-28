@@ -3,11 +3,12 @@ import { memo, useState, useMemo } from 'react';
 import { usePlugins, useProfiles } from '../../api';
 import { useT } from '../../i18n';
 import { Link } from '../../router';
+import { InstallCard, useInstallCatalog } from './InstallCard';
 import { PluginIcon } from '../../plugins/PluginIcon';
 import { ProfileDialog } from '../../plugins/ProfileDialog';
 import { missingSecrets, profileTypeOf, requiredSecrets } from '../../plugins/model';
 import { WorkflowIcon } from '../../workflow/WorkflowIcon';
-import { Badge, Button, Icons } from '../../ui';
+import { Badge, Button, Icons, QueryStatus } from '../../ui';
 import { workflowTitle } from '../../workflow';
 import { TargetChips, type Targets } from './Targets';
 import {
@@ -44,17 +45,32 @@ export function ChatRows({
 }) {
   const hasProfile = rows.some((row) => row.type === 'event' && row.event.kind === 'profile-saved');
   const profiles = useIndex(useProfiles(hasProfile).data);
-  const plugins = useIndex(usePlugins(hasProfile).data);
+  const required = rows.flatMap((row) =>
+    row.type === 'event' && row.event.kind === 'plugins-required' ? row.event.plugins : [],
+  );
+  const pluginList = usePlugins(hasProfile || required.length > 0);
+  const plugins = useIndex(pluginList.data);
+  const catalog = useInstallCatalog(!!plugins && required.some((id) => !plugins.has(id)));
   return (
     <TimelineRows
       rows={rows}
       onReply={onReply}
-      render={(event) => <ChatRow event={event} workflows={workflows} profiles={profiles} plugins={plugins} />}
+      render={(event) => {
+        if (event.kind !== 'plugins-required')
+          return <ChatRow event={event} workflows={workflows} profiles={profiles} plugins={plugins} />;
+        if (!plugins) return <QueryStatus layout="inline" query={pluginList} />;
+        return <InstallCard event={event} plugins={plugins} catalog={catalog} />;
+      }}
     />
   );
 }
 
-const ChatRow = memo(function ChatRow({ event, workflows, plugins, profiles }: Catalog & { event: ChatEvent }) {
+const ChatRow = memo(function ChatRow({
+  event,
+  workflows,
+  plugins,
+  profiles,
+}: Catalog & { event: Exclude<ChatEvent, ChatEventOf<'plugins-required'>> }) {
   const t = useT();
   switch (event.kind) {
     case 'human':

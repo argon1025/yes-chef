@@ -22,11 +22,13 @@ import {
 import { renderWithClient } from '../../test/query';
 import {
   agentInfo,
+  brokenPlugin,
   chat,
   chatEvent,
   config,
   pluginList,
   profileInfo,
+  telegramPlugin,
   workflowSummary,
 } from '../../test/records';
 
@@ -141,6 +143,131 @@ async function send(text: string) {
 }
 
 describe('workflow assistant: screen', () => {
+  it('renders individual manual install actions and refreshes the card without resuming the conversation', async () => {
+    const official = {
+      id: 'official',
+      name: 'Official',
+      url: 'https://example.org/plugins.git',
+    };
+    const label = { en: 'Telegram', ko: '텔레그램' };
+    const plugin = {
+      id: 'telegram',
+      name: label,
+      description: label,
+      version: '1.1.0',
+      supported: true,
+      icon: '',
+    };
+    setup({
+      hash: '#/chats/c-1',
+      events: {
+        'c-1': [
+          chatEvent(1, {
+            kind: 'plugins-required',
+            plugins: ['telegram', 'second'],
+          }),
+        ],
+      },
+      handlers: {
+        'GET /api/plugins?language=ko': [],
+        'GET /api/plugin-markets': [official],
+        'GET /api/plugin-markets/official': {
+          revision: 'head',
+          plugins: [plugin, { ...plugin, id: 'second' }],
+        },
+        'POST /api/plugins/change?language=ko': [
+          telegramPlugin({ market: 'official', version: '1.1.0' }),
+        ],
+      },
+    });
+    const log = within(await screen.findByRole('log'));
+    await log.findByText('필요한 플러그인');
+    const buttons = await log.findAllByRole('button', { name: '설치' });
+    expect(buttons).toHaveLength(2);
+    await userEvent.click(buttons[0]!);
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toHaveTextContent(official.url);
+    expect(requests.filter((r) => r.method === 'POST')).toEqual([]);
+    await userEvent.click(within(dialog).getByRole('button', { name: '설치' }));
+    await screen.findByText('설치됨');
+    expect(screen.getAllByRole('button', { name: '설치' })).toHaveLength(1);
+    expect(requests.filter((r) => r.method === 'POST')).toMatchObject([
+      {
+        body: {
+          id: 'telegram',
+          version: '1.1.0',
+          market: 'official',
+          revision: 'head',
+          action: 'install',
+        },
+      },
+    ]);
+  });
+
+  it('recovers from a failed plugin lookup before offering any action', async () => {
+    let failed = true;
+    setup({
+      hash: '#/chats/c-1',
+      events: {
+        'c-1': [
+          chatEvent(1, { kind: 'plugins-required', plugins: ['telegram'] }),
+        ],
+      },
+      handlers: {
+        'GET /api/plugins?language=ko': () =>
+          failed
+            ? apiError('INTERNAL', 'Unavailable', 500)
+            : [telegramPlugin({ market: 'official' })],
+      },
+    });
+    const log = within(await screen.findByRole('log'));
+    expect(await log.findByRole('alert')).toHaveTextContent('Unavailable');
+    expect(log.queryByRole('button', { name: '설치' })).toBeNull();
+    failed = false;
+    await userEvent.click(log.getByRole('button', { name: '다시 시도' }));
+    expect(await log.findByText('설치됨')).toBeVisible();
+    expect(requests.some((r) => r.url.includes('/plugin-markets'))).toBe(false);
+  });
+
+  it('distinguishes a broken official plugin from an install conflict', async () => {
+    setup({
+      hash: '#/chats/c-1',
+      events: {
+        'c-1': [
+          chatEvent(1, { kind: 'plugins-required', plugins: ['telegram'] }),
+        ],
+      },
+      handlers: {
+        'GET /api/plugins?language=ko': [
+          brokenPlugin({ id: 'telegram', market: 'official' }),
+        ],
+      },
+    });
+    const log = within(await screen.findByRole('log'));
+    expect(await log.findByText('불러오기 실패')).toBeVisible();
+    expect(log.queryByRole('button', { name: '설치' })).toBeNull();
+    expect(sent('GET', '/api/plugin-markets/official')).toHaveLength(0);
+  });
+
+  it('does not offer to install over an existing plugin from a different store', async () => {
+    setup({
+      hash: '#/chats/c-1',
+      events: {
+        'c-1': [
+          chatEvent(1, { kind: 'plugins-required', plugins: ['telegram'] }),
+        ],
+      },
+      handlers: {
+        'GET /api/plugins?language=ko': [telegramPlugin({ market: 'other' })],
+        'GET /api/plugin-markets': [],
+      },
+    });
+    expect(
+      await screen.findByText('다른 출처에서 설치한 플러그인입니다.'),
+    ).toBeVisible();
+    expect(screen.queryByRole('button', { name: '설치' })).toBeNull();
+    expect(sent('GET', '/api/plugin-markets/official')).toHaveLength(0);
+  });
   it('shows list of new conversations on left in order of recency, and responses in progress and approval pending', async () => {
     setup({
       chats: [

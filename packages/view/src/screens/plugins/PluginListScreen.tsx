@@ -1,49 +1,34 @@
 import './cards.css';
-import type { PluginInfo, ProfileInfo } from '@yes-chef/core/api';
-import { Market, RemovePlugin } from './Market';
-import { useId, useState } from 'react';
+import type { PluginInfo, PluginMarket, ProfileInfo } from '@yes-chef/core/api';
 import { useMarkets, usePlugins, useProfiles, useReloadPlugins } from '../../api';
 import { errorText, useLanguage, useT } from '../../i18n';
-import { PluginIcon } from '../../plugins/PluginIcon';
-import { missingSecrets } from '../../plugins/model';
-import { groupProfiles } from './profiles';
-import { Link } from '../../router';
+import { RemovePlugin } from '../../plugins';
+import { marketName, missingSecrets } from '../../plugins/model';
+import { Link, navigate, type PluginStoreFilter } from '../../router';
 import { Alert, Badge, Button, EmptyState, Screen, Spinner, QueryStatus, Icons } from '../../ui';
+import { Market } from './Market';
+import { PluginCard, PluginDetails } from './PluginCard';
+import { groupProfiles } from './profiles';
+import { Tabs } from './Tabs';
 
-/**
- * Plugin list: Shows cards displaying built-in plugins and user-added plugins, along with reasons for unreadable
- * plugins. Re-loading plugins re-reads the plugin folder. The folder path is available in the settings screen. The
- * list order follows the workflow engine's sequence (built-in plugins first, followed by ID order for others).
- */
-export function PluginListScreen() {
+export function PluginListScreen({ store }: { store?: PluginStoreFilter }) {
   const t = useT();
-  const lang = useLanguage();
   const plugins = usePlugins();
   const markets = useMarkets();
-  const [choice, setChoice] = useState('');
-  const market = markets.data?.find((m) => m.id === choice);
-  const tabs = [
-    { id: '', name: t('screen.plugins.market.local') },
-    ...(markets.data ?? []).map((m) => ({ id: m.id, name: lang === 'en' && m.nameEn ? m.nameEn : m.name })),
-  ];
-  const panel = useId();
   const reload = useReloadPlugins();
-  const { data, isError } = useProfiles(
-    plugins.data?.some((p) => p.error === undefined && p.profiles.length > 0) ?? false,
-  );
-
-  const byPlugin = data && Map.groupBy(data, (profile) => profile.plugin);
+  const active = store ? 'store' : 'local';
+  const SettingsIcon = store ? Icons.Settings2 : Icons.Folder;
   return (
     <Screen
       leading={<Icons.Puzzle size={17} className="text-w-fg-3" />}
       title={t('nav.plugins')}
       actions={
-        !market && (
-          <>
-            <Link className="w-btn w-btn-quiet" to={{ name: 'settings', section: 'plugins' }}>
-              <Icons.Folder size={14} />
-              {t('screen.plugins.folderSettings')}
-            </Link>
+        <>
+          <Link className="w-btn w-btn-quiet" to={{ name: 'settings', section: 'plugins' }}>
+            <SettingsIcon size={14} />
+            {t(store ? 'screen.plugins.market.manage' : 'screen.plugins.folderSettings')}
+          </Link>
+          {!store && (
             <Button disabled={reload.isPending} onClick={() => reload.mutate()}>
               {reload.isPending ? (
                 <Spinner size={14} label={t('screen.plugins.reloading')} />
@@ -52,165 +37,77 @@ export function PluginListScreen() {
               )}
               {t('screen.plugins.reload')}
             </Button>
-          </>
-        )
+          )}
+        </>
       }
     >
-      <div
-        role="tablist"
-        aria-label={t('nav.plugins')}
-        className="flex shrink-0 gap-4 overflow-x-auto border-b border-w-line px-5"
+      <Tabs
+        label={t('nav.plugins')}
+        items={[
+          { id: 'local', label: t('screen.plugins.market.local'), icon: Icons.PackageCheck },
+          { id: 'store', label: t('stores.title'), icon: Icons.Store },
+        ]}
+        value={active}
+        onChange={(id) => {
+          if (id !== active) navigate({ name: 'plugins', store: id === 'store' ? { ids: [] } : undefined });
+        }}
+        panelClassName="w-scroll min-h-0 flex-1 overflow-y-auto p-5"
       >
-        {tabs.map(({ id, name }, i) => {
-          const selected = id === (market?.id ?? '');
-          const Icon = id ? Icons.Store : Icons.PackageCheck;
-          return (
-            <button
-              type="button"
-              role="tab"
-              key={id}
-              id={panel + i}
-              aria-selected={selected}
-              aria-controls={selected ? panel : undefined}
-              className="w-focus flex h-10 shrink-0 items-center gap-1.5 border-b-2 border-transparent px-1 font-medium text-w-fg-3 hover:text-w-fg aria-selected:border-w-fg aria-selected:text-w-fg"
-              tabIndex={selected ? 0 : -1}
-              onClick={() => setChoice(id)}
-              onKeyDown={(e) => {
-                if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
-                e.preventDefault();
-                const next = (i + tabs.length + (e.key === 'ArrowRight' ? 1 : -1)) % tabs.length;
-                document.getElementById(panel + next)?.focus();
-                setChoice(tabs[next]!.id);
-              }}
-            >
-              <Icon size={15} />
-              {name}
-            </button>
-          );
-        })}
-      </div>
-      <div
-        id={panel}
-        role="tabpanel"
-        aria-labelledby={panel + tabs.findIndex((tab) => tab.id === (market?.id ?? ''))}
-        className="w-scroll min-h-0 flex-1 overflow-y-auto p-5"
-      >
-        {market ? (
-          <Market key={market.id} market={market} installed={plugins.data ?? []} />
-        ) : (
-          <>
-            {markets.isError && <QueryStatus query={markets} title={t('screen.plugins.market.failed')} />}
-            {reload.isError ? (
-              <Alert className="pb-2">{t('screen.plugins.reloadFailed', { error: errorText(t, reload.error) })}</Alert>
-            ) : null}
-            {plugins.data ? (
-              plugins.data.length === 0 ? (
-                <EmptyState icon={<Icons.Puzzle size={20} />} title={t('screen.plugins.empty')} />
-              ) : (
-                <ul
-                  aria-label={t('nav.plugins')}
-                  className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,292px),1fr))] gap-4"
-                >
-                  {plugins.data.map((plugin) => (
-                    <li key={plugin.id} className="flex min-w-0 flex-col">
-                      <PluginCard
-                        plugin={plugin}
-                        profiles={byPlugin && (byPlugin.get(plugin.id) ?? [])}
-                        failed={isError}
-                      />
-                      {plugin.market && (
-                        <div className="mt-1 flex items-center justify-between gap-2 px-1 text-w-sm text-w-fg-3">
-                          <span className="truncate">
-                            {tabs.find((tab) => tab.id === plugin.market)?.name ??
-                              t('screen.plugins.market.disconnected')}
-                          </span>
-                          <RemovePlugin plugin={plugin} />
-                        </div>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              )
-            ) : (
-              <QueryStatus query={plugins} title={t('screen.plugins.loadFailed')} />
-            )}
-          </>
+        {!store && markets.isError && <QueryStatus query={markets} title={t('screen.plugins.market.failed')} />}
+        {!store && reload.isError && (
+          <Alert className="pb-2">{t('screen.plugins.reloadFailed', { error: errorText(t, reload.error) })}</Alert>
         )}
-      </div>
+        {store && !markets.data ? (
+          <QueryStatus query={markets} title={t('screen.plugins.market.failed')} />
+        ) : !plugins.data ? (
+          <QueryStatus
+            query={plugins}
+            title={t(store ? 'screen.plugins.market.failed' : 'screen.plugins.loadFailed')}
+          />
+        ) : store && markets.data ? (
+          <Market markets={markets.data} installed={plugins.data} filter={store} />
+        ) : (
+          <InstalledPlugins plugins={plugins.data} markets={markets.data ?? []} />
+        )}
+      </Tabs>
     </Screen>
   );
 }
 
-type CardProps = { plugin: PluginInfo; profiles?: ProfileInfo[]; failed: boolean };
-function PluginCard({ plugin, ...state }: CardProps) {
+function InstalledPlugins({ plugins, markets }: { plugins: PluginInfo[]; markets: PluginMarket[] }) {
   const t = useT();
-  const description = plugin.description;
-  const broken = plugin.error !== undefined;
-  // The link name reads only the plugin name, while the display and description use the description. The version
-  // appears directly below the name.
-  const id = useId();
-  const badges = plugin.builtin || broken;
-  const detail = broken || !!description;
-  const describedBy = [!broken && id + '-status', badges && `${id}-badges`, detail && `${id}-detail`]
-    .filter(Boolean)
-    .join(' ');
-
+  const lang = useLanguage();
+  const { data, isError } = useProfiles(plugins.some((p) => !p.error && p.profiles.length > 0));
+  const byPlugin = data && Map.groupBy(data, (profile) => profile.plugin);
+  const names = new Map(markets.map((m) => [m.id, marketName(m, lang)]));
+  function source(plugin: PluginInfo) {
+    if (plugin.builtin) return t('screen.plugins.builtin');
+    if (plugin.market) return names.get(plugin.market) ?? t('screen.plugins.market.disconnected');
+  }
+  if (!plugins.length) return <EmptyState icon={<Icons.Puzzle size={20} />} title={t('screen.plugins.empty')} />;
   return (
-    <Link
-      to={{ name: 'plugin', id: plugin.id }}
-      className="pg-card group gap-3 rounded-w-lg p-4 shadow-(--w-shadow-sm) transition hover:-translate-y-0.5 hover:shadow-(--w-shadow-card)"
-      aria-labelledby={`${id}-name`}
-      aria-describedby={describedBy || undefined}
-    >
-      <span className="flex items-center gap-3">
-        <PluginIcon plugin={plugin} size={40} tile />
-        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span id={`${id}-name`} className="truncate text-w-lg font-semibold" title={plugin.name || plugin.id}>
-            {plugin.name || plugin.id}
-          </span>
-          {plugin.version ? <span className="w-mono truncate text-w-fg-3">{plugin.version}</span> : null}
-        </span>
-        {badges ? (
-          <span id={`${id}-badges`} className="flex max-w-[45%] flex-wrap justify-end gap-1.5 text-w-sm text-w-fg-3">
-            {plugin.builtin ? <span>{t('screen.plugins.builtin')}</span> : null}
-            {broken ? (
-              <Badge tone="red">
-                <Icons.TriangleAlert size={12} />
-                {t('screen.plugins.broken')}
-              </Badge>
-            ) : null}
-          </span>
-        ) : null}
-      </span>
-      {detail && (
-        <span
-          id={`${id}-detail`}
-          className={
-            broken ? 'line-clamp-3 break-words text-w-fg-2' : 'line-clamp-2 break-words break-keep text-w-fg-2'
+    <ul aria-label={t('nav.plugins')} className="pg-tiles">
+      {plugins.map((plugin) => (
+        <PluginCard
+          key={plugin.id}
+          plugin={plugin}
+          source={source(plugin)}
+          status={
+            <PluginStatus plugin={plugin} profiles={byPlugin && (byPlugin.get(plugin.id) ?? [])} failed={isError} />
           }
         >
-          {plugin.error ? t(plugin.error) : description}
-        </span>
-      )}
-      {!broken ? (
-        <span
-          id={id + '-status'}
-          className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-w-line pt-3"
-        >
-          <ProfileStatus plugin={plugin} {...state} />
-          <span className="inline-flex items-center gap-1 text-w-sm text-w-fg-2">
-            {t('screen.plugins.details')}{' '}
-            <Icons.ArrowRight size={13} className="transition-transform group-hover:translate-x-0.5" />
-          </span>
-        </span>
-      ) : null}
-    </Link>
+          <RemovePlugin plugin={plugin} />
+          <PluginDetails />
+        </PluginCard>
+      ))}
+    </ul>
   );
 }
 
-/** Separates profile saving from actual connection verification. Verification does not trigger automatically. */
-function ProfileStatus({ plugin, profiles, failed }: CardProps) {
+/** A saved profile does not imply that the external connection was verified. */
+function PluginStatus({ plugin, profiles, failed }: { plugin: PluginInfo; profiles?: ProfileInfo[]; failed: boolean }) {
   const t = useT();
+  if (plugin.error) return <Badge tone="red">{t('market.broken')}</Badge>;
   if (!plugin.profiles.length) return <Badge tone="green">{t('profile.state.ready')}</Badge>;
   if (failed) return <Badge tone="amber">{t('profile.state.unknown')}</Badge>;
   if (!profiles) return <Badge>{t('common.loading')}</Badge>;

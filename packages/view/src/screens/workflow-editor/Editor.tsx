@@ -7,7 +7,7 @@ import { useAgents, useSaveWorkflow } from '../../api';
 import * as workflow from '../../workflow';
 import { rejected, useValidation } from './useValidation';
 import { WorkflowGraph, type WorkflowGraphHandle, changesLayout, addNode } from '../../graph';
-import { navigate, type Route } from '../../router';
+import { navigate, requestNavigation, type Route } from '../../router';
 import { errorText, useT } from '../../i18n';
 import { IconPicker } from './IconPicker';
 import { Button, Screen, Icons } from '../../ui';
@@ -24,6 +24,7 @@ import { blockFieldDomId, TriggerPanel, triggerDomId, AddTriggerButton, StartPan
 
 interface EditorProps {
   detail?: WorkflowDetail;
+  draft?: WorkflowDefinition;
   tasks?: readonly TaskRecord[];
 }
 
@@ -45,15 +46,16 @@ function focusLater(panelId: string, field?: string) {
   });
 }
 
-export function Editor({ detail, tasks }: EditorProps) {
+export function Editor({ detail, tasks, draft }: EditorProps) {
   const t = useT();
   const id = detail?.id;
   const title = t(detail ? 'screen.editor.editTitle' : 'screen.editor.createTitle');
   const [initial] = useState(() => {
     if (detail) return detail.definition;
-    const draft = newDefinition();
-    const suffix = draft.triggers[0]!.id.slice(-4).toUpperCase();
-    return { ...draft, name: t('screen.editor.newName', { suffix }) };
+    if (draft) return draft;
+    const blank = newDefinition();
+    const suffix = blank.triggers[0]!.id.slice(-4).toUpperCase();
+    return { ...blank, name: t('screen.editor.newName', { suffix }) };
   });
   const openTasks = tasks?.filter((task) => !isFinished(task)).length ?? 0;
   const [definition, setDefinition] = useState(initial);
@@ -77,7 +79,7 @@ export function Editor({ detail, tasks }: EditorProps) {
   const apply = (next: WorkflowDefinition) => setDefinition(changesLayout(definition, next) ? pin(next) : next);
   const { report, count: problemCount } = useProblems();
   const save = useSaveWorkflow(id);
-  const catalog = useCatalog();
+  const catalog = { ...useCatalog(), autoSelectProfile: draft === undefined };
   const agentQuery = useAgents();
   const [nameDraft, setNameDraft] = useState<string | null>(null);
   const missingName = !(nameDraft ?? definition.name).trim();
@@ -99,7 +101,7 @@ export function Editor({ detail, tasks }: EditorProps) {
   const disabled = empty || blockers > 0 || save.isPending;
   const dirty =
     problemCount > 0 || (nameDraft !== null && nameDraft.trim() !== definition.name) || !sameJson(definition, initial);
-  const { destination, confirmLeave, stay } = useLeaveEditor(dirty);
+  const { destination, stay } = useLeaveEditor(dirty);
   const back: Route = id === undefined ? { name: 'home' } : { name: 'workflow', id };
   const selectedNode = selected === null ? undefined : workflow.nodeById(definition, selected);
 
@@ -209,7 +211,7 @@ export function Editor({ detail, tasks }: EditorProps) {
               </span>
             ) : null}
             {id !== undefined ? <DeleteWorkflow tasks={tasks} id={id} name={initial.name.trim() || id} /> : null}
-            <Button onClick={() => confirmLeave(back)}>{t('action.cancel')}</Button>
+            <Button onClick={() => requestNavigation(back)}>{t('action.cancel')}</Button>
             <Button
               variant="primary"
               disabled={disabled}

@@ -4,6 +4,7 @@ import { useT } from '../../i18n';
 import { Link, navigate, type TaskList } from '../../router';
 import { Icons, useEscape } from '../../ui';
 import { WorkflowIcon } from '../../workflow/WorkflowIcon';
+import { ShareWorkflow } from './ShareWorkflow';
 import { useImprovement } from './useImprovement';
 import type { WorkflowActivity } from './tasks';
 
@@ -110,6 +111,7 @@ export function WorkflowPanel({
               {title}
             </h1>
           )}
+          {definition && <ShareWorkflow id={id} definition={definition} />}
           {definition && improvement.toggle}
         </div>
         {definition && improvement.notice}

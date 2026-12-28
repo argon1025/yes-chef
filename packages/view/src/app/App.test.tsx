@@ -153,6 +153,41 @@ describe('App: screen address', () => {
     );
   });
 
+  it('keeps an edited draft until import is confirmed and clears the imported draft on exit', async () => {
+    const definition = workflowDefinition({ name: 'Imported report' });
+    setup('#/new', config(), {
+      'POST /api/workflows/inspect': { definition, plugins: [] },
+    });
+    const name = () => screen.getByTitle('워크플로 이름 변경');
+    await userEvent.click(await screen.findByTitle('워크플로 이름 변경'));
+    await userEvent.keyboard('Unsaved draft{Enter}');
+    const choose = async () => {
+      fireEvent.change(screen.getByLabelText('파일 가져오기'), {
+        target: { files: [new File(['{}'], 'report.json')] },
+      });
+      await userEvent.click(
+        await screen.findByRole('button', { name: '편집기에서 열기' }),
+      );
+    };
+    await choose();
+    await userEvent.click(
+      await screen.findByRole('button', { name: '계속 편집' }),
+    );
+    expect(name()).toHaveTextContent('Unsaved draft');
+    await choose();
+    await userEvent.click(
+      await screen.findByRole('button', { name: '저장하지 않고 나가기' }),
+    );
+    await waitFor(() => expect(name()).toHaveTextContent(definition.name));
+    expect(window.location.hash).toBe('#/new');
+    await userEvent.click(screen.getByRole('button', { name: '취소' }));
+    await waitFor(() => expect(window.location.hash).toBe('#/'));
+    window.location.hash = '#/new';
+    expect(await screen.findByTitle('워크플로 이름 변경')).toHaveTextContent(
+      /새 워크플로/,
+    );
+  });
+
   it('opens a workflow task alongside the workflow information', async () => {
     setup('#/workflows/pr-review/tasks/t1');
 
@@ -718,6 +753,9 @@ describe('App: template', () => {
   it('orders the sidebar links below the search button', async () => {
     setup('#/');
     await within(nav()).findByRole('link', { name: 'PR review' });
+    expect(
+      within(nav()).getByRole('button', { name: '워크플로 추가' }),
+    ).toHaveAttribute('aria-haspopup', 'menu');
 
     expect(
       within(nav()).getByRole('button', { name: '워크플로와 작업 검색' }),
@@ -729,7 +767,6 @@ describe('App: template', () => {
     ).toEqual([
       '#/chats',
       '#/',
-      '#/new',
       '#/workflows/pr-review',
       '#/settings',
       '#/plugins',

@@ -20,7 +20,7 @@ import { at, type LocatedIssue } from '../../workflow';
 
 export interface CatalogProps {
   agents: ReturnType<typeof useAgents>;
-  catalog: PluginCatalog;
+  catalog: PluginCatalog & { autoSelectProfile: boolean };
 }
 export interface PanelProps extends CatalogProps {
   definition: WorkflowDefinition;
@@ -78,7 +78,7 @@ export function feedback(note?: FieldNote, hint?: ReactNode) {
 }
 
 interface ProfileFieldProps {
-  catalog: PluginCatalog;
+  catalog: CatalogProps['catalog'];
   plugin?: PluginInfo;
   type?: string;
   value?: string;
@@ -96,6 +96,7 @@ export function ProfileField({ catalog, plugin, type, value, note, onChange }: P
       <ProfileSelect
         key={plugin.id + '/' + type}
         profiles={catalog.profileQuery}
+        autoSelect={catalog.autoSelectProfile}
         {...feedback(note)}
         plugin={plugin}
         type={type}
